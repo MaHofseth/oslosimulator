@@ -38,6 +38,7 @@
       <button data-key="KeyV">Leave the seat <kbd>V</kbd></button>
       <button data-key="KeyB">Bell <kbd>B</kbd></button>
       <button data-key="KeyC">Camera <kbd>C</kbd></button>
+      <button data-key="KeyN" class="look-mode"></button>
       <button data-key="KeyG">Fast travel <kbd>G</kbd></button>
       <button class="boost">Super boost <kbd>Shift</kbd></button>
       <button class="superbrake">Super brake <kbd>Shift S</kbd></button>
@@ -51,6 +52,7 @@
       <button data-key="KeyB">Bell <kbd>B</kbd></button>
       <button data-hold="KeyH">Horn <kbd>H</kbd></button>
       <button data-key="KeyC">Camera <kbd>C</kbd></button>
+      <button data-key="KeyN" class="look-mode"></button>
       <button data-key="KeyG">Fast travel <kbd>G</kbd></button>
       <button class="boost">Super boost <kbd>Shift</kbd></button>
       <button class="superbrake">Super brake <kbd>Shift S</kbd></button>
@@ -63,19 +65,22 @@
       <button data-hold="KeyH">Horn <kbd>H</kbd></button>
       <button data-key="KeyR">Back on the street <kbd>R</kbd></button>
       <button data-key="KeyC">Camera <kbd>C</kbd></button>
+      <button data-key="KeyN" class="look-mode"></button>
       <button data-key="KeyG">Fast travel <kbd>G</kbd></button>
       <button class="boost">Super boost <kbd>Shift</kbd></button>
       <button class="superbrake">Super brake <kbd>Shift S</kbd></button>
       <button data-hold="Space">Handbrake <kbd>Space</kbd></button>
     </nav>
     <i id="crosshair" aria-hidden="true"></i>
+    <i id="dot" aria-hidden="true" hidden></i>
     <nav id="foot-buttons">
       <div id="foot-pad"><button data-hold="KeyA" aria-label="Step left">←</button><button data-hold="KeyW" aria-label="Walk">↑</button><button data-hold="KeyS" aria-label="Back">↓</button><button data-hold="KeyD" aria-label="Step right">→</button></div>
       <button data-key="KeyE">Use, get in <kbd>E</kbd></button>
       <button data-key="KeyV">Back to driving <kbd>V</kbd></button>
       <button data-key="KeyR">Put record back <kbd>R</kbd></button>
-      <button data-key="KeyQ">Gun <kbd>Q</kbd></button>
-      <button data-key="Space" class="danger">Fire <kbd>Space</kbd></button>
+      <button data-key="KeyQ">Inventory <kbd>Q</kbd></button>
+      <button id="use"><span>Fire</span> <kbd>Space</kbd></button>
+      <button data-key="KeyN" class="look-mode"></button>
       <button data-key="KeyG">Fast travel <kbd>G</kbd></button>
       <button class="boost">Run <kbd>Shift</kbd></button>
     </nav>
@@ -92,6 +97,7 @@
     <p id="summary"></p>
     <table><thead><tr><th>Stop</th><th>Marker</th><th>Timetable</th><th>Points</th></tr></thead><tbody></tbody></table>
     <button id="again">Drive again</button>
+    <button id="home">Back to the menu</button>
   </dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>

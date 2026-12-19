@@ -124,6 +124,10 @@ export const decals = (): THREE.CanvasTexture => canvas(SIZE, SIZE, (c) => {
   for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { c.fillStyle = (i + j) % 2 ? '#f2f0ea' : ['#c9372f', '#2b5f9e', '#3c8a50', '#e0b23a', '#22252a'][Math.floor(noise(i * 8 + j) * 5)]; c.fillRect(512 + i * 14, P + 288 + j * 14, 14, 14); }
 });
 
+let panes: THREE.CanvasTexture | undefined;
+/** The windows once for all streets that use them. */
+export const windows = (): THREE.CanvasTexture => (panes ??= glass());
+
 /** Granite slabs in rows across the street, 6 m square, for where one walks. */
 export const slabs = (): THREE.CanvasTexture => canvas(512, 512, (c) => {
   c.fillStyle = '#a7a49d'; c.fillRect(0, 0, 512, 512);

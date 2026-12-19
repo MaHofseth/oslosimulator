@@ -3,8 +3,9 @@
  * clerkFace.ts on the same bones. Arms reach for places over the counter, so that the hands lie where they should.
  */
 import * as THREE from 'three';
+import { bouquet, indoors } from './bouquet';
 import { HEAD, KEY, SIZE, SKIN, clamp, lerp, lit, makeHair, makeHead, merge, paint, random, smooth, surface, type Mouth, type Weight } from './clerkFace';
-import { CLERK } from './place';
+import { CLERK, OLDER, VASE } from './place';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 /** She stands this much closer to the counter than CLERK, so that her hands reach it. The figure's own frame starts there. */
@@ -149,6 +150,33 @@ function held(side: number, fingers: THREE.Vector3, palm: THREE.Vector3, out: TH
 }
 const ease = (from: number, to: number, rate: number, dt: number) => lerp(to, from, Math.exp(-rate * dt));
 
+// ---- Being given flowers: a little scene, in seconds ----
+/** When she has hold of them, speaks, smells them, lays her hand to her collarbone, looks away, carries them to the vase, and lets go. */
+const CAUGHT = 1.35, ASKS = 0.5, SMELLS = [3.2, 5], THANKS = 5.5, TOUCHED = [5.2, 9.5], SHY = [8.2, 9.2], CARRIES = 9.6, DOWN = CARRIES + 1.45, OVER = DOWN + 0.75;
+type Key = readonly number[];
+/** Between keys of [time, ...values], slow at both ends. */
+function track(keys: readonly Key[], t: number, out: number[]): number[] {
+  let i = 1;
+  while (i < keys.length - 1 && t > keys[i][0]) i++;
+  const p = keys[i - 1], n = keys[i], k = smooth(t, p[0], n[0]);
+  for (let j = 1; j < n.length; j++) out[j - 1] = lerp(p[j], n[j], k);
+  return out;
+}
+const AT_VASE = [VASE.u - CLERK.u, VASE.y + 0.184, CLERK.v - STEP - VASE.v] as const;
+/** The right hand, by what is in it: where the bouquet is held, where the fingers point, and which way the flowers lean. */
+const GRIP: readonly Key[] = [
+  [0, -0.07, 1.24, 0.39, 0.2, 0.1, 1, -0.34, 1, 0.12], [1.5, -0.07, 1.245, 0.39, 0.25, 0.1, 1, -0.34, 1, 0.12], [2.15, -0.05, 1.25, 0.21, 0.6, 0.08, 0.8, -0.18, 1, 0], [2.75, -0.01, 1.14, 0.2, 0.8, 0.05, 0.6, -0.06, 1, -0.08], [SMELLS[0] + 0.5, 0.0, 1.17, 0.195, 0.8, 0.05, 0.6, 0, 1, -0.16], [SMELLS[1] - 0.2, 0.0, 1.17, 0.195, 0.8, 0.05, 0.6, 0, 1, -0.16],
+  [SMELLS[1] + 0.7, -0.13, 1.05, 0.205, 0.85, 0.08, 0.5, -0.24, 1, 0.12], [CARRIES, -0.13, 1.05, 0.205, 0.85, 0.08, 0.5, -0.24, 1, 0.12], [CARRIES + 0.5, -0.33, 1.34, 0.26, 0, 0, 1, 0, 1, 0],
+  [CARRIES + 0.95, AT_VASE[0], 1.4, AT_VASE[2], -0.5, 0, 0.86, 0, 1, 0], [DOWN - 0.1, ...AT_VASE, -0.5, 0, 0.86, 0, 1, 0],
+];
+/** How much she looks at the flowers instead of at the player, and how far to her left of it all. */
+const LOOK: readonly Key[] = [[0.1, 1, 0], [0.55, 1, 0], [0.85, 0, 0], [2.2, 0, 0], [2.7, 1, 0], [SMELLS[1], 1, 0], [SMELLS[1] + 0.45, 0, 0], [SHY[0], 0, 0], [SHY[0] + 0.4, 0, 1], [SHY[1], 0, 1], [SHY[1] + 0.4, 0, 0], [CARRIES, 0, 0], [CARRIES + 0.3, 1, 0], [DOWN, 1, 0], [DOWN + 0.35, 0, 0]];
+const values: number[] = [];
+
+/** The middle of what she holds lies this far before her palm, and this far along her fingers from the wrist. */
+const HELD = { x: 0.036, y: 0.074 }, up = V();
+const UPRIGHT = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2), IN_VASE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.04, Math.atan2(-0.5, 0.86), 0.05));
+
 export class Clerk {
   /** Stands at CLERK in the frame of place.ts, facing the door. */
   readonly group = new THREE.Group();
@@ -165,10 +193,20 @@ export class Clerk {
   private yaw = 0; private pitch = 0; private turnBody = 0; private bow = 0; private tilt = 0;
   private blink = 2; private shut = 0; private nextMouth = 0; private shape: Mouth = 'smile'; private gazeX = 0; private gazeY = 0; private dart = 0; private dartX = 0; private dartY = 0;
   private readonly chance = random(17);
+  /** Flowers on their way to her, in her hands or in the vase, and those she was given before. */
+  readonly flowers: THREE.Mesh;
+  readonly older: THREE.Mesh;
+  /** Seconds into the scene, below 0 while there is none; how fast it runs; whether it has to be cut short. */
+  private gift = -1; private pace = 1; private short = false;
+  private said?: (what: 'asks' | 'thanks') => void;
+  private readonly from = { p: V(), q: new THREE.Quaternion(), s: V(1, 1, 1) };
+  private readonly figure: THREE.Group;
+  /** Seconds that she smiles more than usual, and how red she is. */
+  private warm = 0; private flush = 0; private side = 0;
 
-  constructor() {
+  constructor(geometry = bouquet()) {
     this.group.name = 'Clerk'; this.group.position.set(CLERK.u, 0, -CLERK.v);
-    const figure = new THREE.Group(); figure.position.z = STEP; this.group.add(figure);
+    const figure = new THREE.Group(); figure.position.z = STEP; this.group.add(figure); this.figure = figure;
     const bone = (parent: THREE.Object3D, x: number, y: number, z: number) => { const k = new THREE.Bone(); k.position.set(x, y, z); parent.add(k); this.bones.push(k); return k; };
     const hips = bone(figure, 0, 0.95, 0), chest = bone(hips, 0, WAIST - 0.95, 0), neck = bone(chest, 0, NAPE - WAIST, -0.004), skull = bone(neck, 0, JOINT - NAPE, 0.012);
     this.arms = [1, -1].map((side) => {
@@ -184,6 +222,9 @@ export class Clerk {
     this.head.group.position.set(HEAD.x, HEAD.y - JOINT, HEAD.z - 0.008); this.head.group.scale.setScalar(SIZE); skull.add(this.head.group);
     this.head.group.traverse((o) => { o.raycast = () => {}; });
     const shape = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 1.2, 4, 10), new THREE.MeshBasicMaterial({ visible: false })); shape.position.set(0, 0.87, STEP); shape.name = 'clerk'; this.group.add(shape); this.body = shape;
+    const paper = indoors(); this.flowers = new THREE.Mesh(geometry, paper); this.older = new THREE.Mesh(geometry, paper);
+    for (const f of [this.flowers, this.older]) { f.visible = false; f.raycast = () => {}; figure.add(f); }
+    this.older.position.set(OLDER.u - CLERK.u, OLDER.y + 0.186, CLERK.v - STEP - OLDER.v); this.older.rotation.set(0.05, 2.1, 0.08);
     for (let i = 0; i < 90; i++) this.update(1 / 30); // into her stance before anybody sees her
   }
 
@@ -194,9 +235,41 @@ export class Clerk {
   ring(seconds: number): void { this.ringing = seconds; }
   talk(seconds: number): void { this.talking = seconds; this.pleased = seconds + 1.4; }
 
+  /** Takes flowers from where they are in the world. `said` is called when she has something to say about them. */
+  give(flowers: THREE.Object3D, said?: (what: 'asks' | 'thanks') => void): void {
+    this.settle();
+    flowers.updateWorldMatrix(true, false); this.figure.updateWorldMatrix(true, false);
+    const { p, q: turn, s } = this.from; m.copy(this.figure.matrixWorld).invert().multiply(flowers.matrixWorld).decompose(p, turn, s);
+    this.flowers.position.copy(p); this.flowers.quaternion.copy(turn); this.flowers.scale.copy(s);
+    this.flowers.visible = true; this.gift = 0; this.pace = 1; this.short = false; this.said = said;
+  }
+  get busy(): boolean { return this.gift >= 0; }
+  /** There is something else to do: the flowers go into the vase at once, if quickly. How many seconds that takes. */
+  finish(): number {
+    if (this.gift < 0) return 0;
+    this.pace = 1.5;
+    if (this.gift < CAUGHT) this.short = true; else if (this.gift < CARRIES) this.gift = CARRIES;
+    return ((this.short ? CAUGHT - this.gift + OVER - CARRIES : OVER - this.gift)) / this.pace;
+  }
+  /** Nobody is looking any more: what she was given is in the vase. */
+  settle(): void {
+    if (this.gift < 0) return;
+    this.gift = -1; this.warm = 40;
+    this.flowers.position.set(...AT_VASE); this.flowers.quaternion.copy(IN_VASE); this.flowers.scale.setScalar(1);
+  }
+  /** Makes room in the vase for the next ones. */
+  tidy(): void { if (this.gift < 0 && this.flowers.visible) { this.flowers.visible = false; this.older.visible = true; } }
+
   update(dt: number): void {
-    const t = (this.time += dt), left = this.arms[0], right = this.arms[1], chest = this.bones[CHEST], neck = this.bones[NECK], skull = this.bones[SKULL], waving = this.waving > 0, ringing = this.ringing > 0, talking = this.talking > 0;
-    this.waving -= dt; this.ringing -= dt; this.talking -= dt; this.pleased -= dt;
+    const t = (this.time += dt), left = this.arms[0], right = this.arms[1], chest = this.bones[CHEST], neck = this.bones[NECK], skull = this.bones[SKULL], giving = this.gift >= 0, waving = !giving && this.waving > 0, ringing = !giving && this.ringing > 0, talking = this.talking > 0;
+    this.waving -= dt; if (!giving) this.ringing -= dt; this.talking -= dt; this.pleased -= dt; this.warm -= dt;
+    if (giving) {
+      const was = this.gift, now = (this.gift += dt * this.pace), passed = (at: number) => was < at && now >= at;
+      if (this.short && now >= CAUGHT) { this.short = false; this.gift = CARRIES; }
+      else if (passed(ASKS)) this.said?.('asks'); else if (passed(THANKS)) this.said?.('thanks');
+    }
+    const g = this.gift, smelling = giving && g > SMELLS[0] && g < SMELLS[1];
+    this.flush = clamp(this.flush + (giving && g > 0.9 ? dt / 1.8 : -dt / 60), 0, 1); this.head.blush(smooth(this.flush, 0, 1));
     KEY.value.set(0.35, 0.75, 0.58).normalize().transformDirection(this.group.matrixWorld);
 
     // Where she looks: the eyes first, then the head, the body a little.
@@ -208,29 +281,38 @@ export class Clerk {
     } else this.near = false;
     const glance = ringing && this.ringing > 0.5 && Math.sin(t * 2.1) > -0.45;
     if (glance) { wantYaw = wantYaw * 0.25 + Math.sin(t * 2.6) * 0.16; wantPitch = -0.5; }
-    this.turnBody = ease(this.turnBody, clamp(wantYaw * 0.4, -0.46, 0.46), 2.6, dt); this.bow = ease(this.bow, ringing ? 0.1 : 0.045, 3, dt);
+    let lids = 0;
+    if (giving) {
+      const [there, shy] = track(LOOK, g, values);
+      a.set(0, 0.24, 0).applyQuaternion(this.flowers.quaternion).add(this.flowers.position); a.y -= 1.56; a.z -= 0.08;
+      wantYaw = lerp(wantYaw, clamp(Math.atan2(a.x, Math.max(0.05, a.z)), -1.1, 1.1), there) + shy * 0.62; wantPitch = lerp(wantPitch, clamp(Math.atan2(a.y, Math.hypot(a.x, a.z)), -0.72, 0.2), there) - shy * 0.34;
+      lids = smelling ? 1 : g < 1.5 ? -0.16 : shy * 0.2;
+    }
+    this.turnBody = ease(this.turnBody, clamp(wantYaw * 0.4, -0.46, 0.46), 2.6, dt); this.bow = ease(this.bow, ringing ? 0.1 : !giving ? 0.045 : g < 1.7 ? 0.13 : g > CARRIES + 0.3 && g < DOWN ? 0.2 : 0.03, 3, dt);
+    this.side = ease(this.side, giving && g > CARRIES + 0.3 && g < DOWN ? 0.13 : 0, 3.5, dt);
     const headYaw = clamp(wantYaw - this.turnBody, -0.78, 0.78) * 0.92, headPitch = wantPitch * 0.8;
     this.yaw = ease(this.yaw, headYaw, 5.5, dt); this.pitch = ease(this.pitch, headPitch, 5.5, dt);
-    this.tilt = ease(this.tilt, (waving ? 0.13 : 0.035) + Math.sin(t * 0.37) * 0.035 + (talking ? Math.sin(t * 2.3) * 0.04 : 0), 3, dt);
+    this.tilt = ease(this.tilt, (waving ? 0.13 : giving && g > SMELLS[1] && g < CARRIES ? 0.15 : this.warm > 0 ? 0.075 : 0.035) + Math.sin(t * 0.37) * 0.035 + (talking ? Math.sin(t * 2.3) * 0.04 : 0), 3, dt);
     if ((this.dart -= dt) < 0) { this.dart = 0.6 + this.chance() * 2.6; this.dartX = (this.chance() - 0.5) * 0.16; this.dartY = (this.chance() - 0.5) * 0.12; }
     this.gazeX = ease(this.gazeX, clamp((wantYaw - this.turnBody - this.yaw) / 0.3, -1, 1) + this.dartX, 22, dt); this.gazeY = ease(this.gazeY, clamp((wantPitch - this.pitch) / 0.2, -1, 1) + this.dartY, 22, dt);
     this.head.gaze(this.gazeX, this.gazeY);
 
     const breath = Math.sin(t * 1.55), nod = talking ? Math.sin(t * 5.1) * 0.022 + Math.sin(t * 7.7) * 0.012 : 0;
-    chest.position.y = WAIST - 0.95 + breath * 0.0012; chest.rotation.set(this.bow - breath * 0.006, this.turnBody, Math.sin(t * 0.41) * 0.012);
+    chest.position.y = WAIST - 0.95 + breath * 0.0012; chest.rotation.set(this.bow - breath * 0.006, this.turnBody, Math.sin(t * 0.41) * 0.012 + this.side);
     neck.rotation.set(-this.bow * 0.5 - this.pitch * 0.4 + breath * 0.004, this.yaw * 0.4, this.tilt * 0.4); skull.rotation.set(-this.bow * 0.5 - this.pitch * 0.6 + nod, this.yaw * 0.6, this.tilt * 0.6);
 
     // Lids: a blink takes a seventh of a second; they follow the eyes down.
     if ((this.blink -= dt) < -0.15) this.blink = this.chance() < 0.15 ? 0.12 : 1.8 + this.chance() * 3.6;
     const k = this.blink < 0 ? Math.sin((-this.blink / 0.15) * Math.PI) : 0;
-    this.shut = ease(this.shut, clamp(-this.gazeY * 0.22, -0.06, 0.3) + (this.pleased > 0 && !talking ? 0.1 : 0), 14, dt); this.head.lids(Math.max(this.shut, Math.min(1, k * 1.25)));
-    let mouth: Mouth = this.pleased > 0 ? 'grin' : 'smile';
+    this.shut = ease(this.shut, clamp(-this.gazeY * 0.22, -0.06, 0.3) + (this.pleased > 0 && !talking ? 0.1 : 0) + lids, smelling ? 5 : 14, dt); this.head.lids(Math.max(this.shut, Math.min(1, k * 1.25)));
+    let mouth: Mouth = smelling ? 'smile' : giving ? (g > 0.12 && g < ASKS ? 'oh' : 'grin') : this.pleased > 0 || this.warm > 0 ? 'grin' : 'smile';
     if (talking) { if ((this.nextMouth -= dt) < 0) { this.nextMouth = 0.08 + this.chance() * 0.08; const i = this.chance(); this.shape = i < 0.28 ? 'ah' : i < 0.55 ? 'eh' : i < 0.72 ? 'oh' : i < 0.86 ? 'mm' : 'grin'; } mouth = this.shape; }
     this.head.mouth(mouth);
 
     // Hands: her right one on the counter, the left one down; both at the till; the left one up to wave.
     const f = this.f, p = this.p;
-    if (ringing) {
+    if (giving) this.holds(g, left, right);
+    else if (ringing) {
       const s = Math.sin(t * 3.1), w = Math.cos(t * 3.1);
       right.goal.set(-0.19 + s * 0.11, 1.122 + Math.max(0, w) * 0.03, EDGE + 0.06 + s * 0.015); held(-1, f.set(0.25, -0.2, 1), p.set(0.1, -1, -0.1), right.turnGoal); right.curlGoal = right.at.y < 1.112 ? -0.18 : 0.12 + Math.max(0, w) * 0.35;
       left.goal.set(0.15 + Math.sin(t * 1.9) * 0.06, 1.146 + Math.abs(Math.sin(t * 7.3)) * 0.016, EDGE + 0.035); held(1, f.set(-0.15, -0.3, 1), p.set(-0.1, -1, -0.15), left.turnGoal); left.curlGoal = 0.35;
@@ -243,6 +325,32 @@ export class Clerk {
     if (waving) { const s = Math.sin(t * 10.5) * Math.min(1, this.waving * 2); left.goal.set(0.292 + s * 0.035, 1.475, 0.15); held(1, f.set(0.16 + s * 0.3, 1, 0.04), p.set(-0.12, 0, 1), left.turnGoal); left.curlGoal = 0.04; left.poleGoal.set(0.55, -0.85, -0.1); }
     m.compose(a.set(0, chest.position.y + 0.95, 0), q.setFromEuler(chest.rotation), b.set(1, 1, 1)); this.toChest.copy(m).invert(); this.unturn.copy(q).invert();
     for (const arm of this.arms) this.reach(arm, dt);
+    if (this.gift >= 0) this.carry(g);
+    if (g >= OVER) this.settle();
+  }
+  /** Both hands while there are flowers about. */
+  private holds(g: number, left: Arm, right: Arm): void {
+    const { f, p } = this, [x, y, z, fx, fy, fz, ux, uy, uz] = track(GRIP, g, values);
+    up.set(ux, uy, uz).normalize(); f.set(fx, fy, fz); f.addScaledVector(up, -f.dot(up)).normalize(); p.crossVectors(up, f);
+    right.goal.set(x, y, z).addScaledVector(f, -HELD.y).addScaledVector(p, -HELD.x); held(-1, f, p, right.turnGoal); right.curlGoal = g > CAUGHT - 0.2 && g < DOWN ? 1.25 : 0.15; right.poleGoal.set(-0.5, -0.75, -0.3);
+    if (g > DOWN + 0.12) right.goal.set(-0.42, 1.25, 0.17); // back off from the vase before it goes anywhere else
+    if (g < TOUCHED[0]) { // under the flowers, on the paper
+      f.set(lerp(-0.15, -0.62, smooth(g, 1.5, 2.6)), 0.2, 0.8); f.addScaledVector(up, 0.25 - f.dot(up)).normalize(); p.crossVectors(f, up).normalize();
+      left.goal.set(x, y, z).addScaledVector(up, 0.085).addScaledVector(p, -0.092).addScaledVector(f, -0.085); held(1, f, p, left.turnGoal); left.curlGoal = g < CAUGHT - 0.2 ? 0.1 : 0.42; left.poleGoal.set(0.5, -0.75, -0.3);
+    } else if (g < TOUCHED[1]) { left.goal.set(0.125, 1.335, 0.121); held(1, f.set(-0.93, 0.36, 0.05), p.set(0, 0, -1), left.turnGoal); left.curlGoal = 0.1; left.poleGoal.set(0.4, -0.9, 0.05); }
+    else { left.goal.set(0.2, 0.868, 0.04); held(1, f.set(0.02, -1, 0.12), p.set(-1, 0, -0.25), left.turnGoal); left.curlGoal = 0.42; left.poleGoal.set(0.15, -0.2, -0.9); }
+  }
+  /** The flowers: out of the giver's hand, in hers, and into the vase. */
+  private carry(g: number): void {
+    const { flowers: { position, quaternion, scale }, from } = this, hand = this.bones[HAND + 4];
+    if (g < DOWN) {
+      hand.updateWorldMatrix(true, false);
+      m.copy(this.figure.matrixWorld).invert().multiply(hand.matrixWorld).decompose(position, quaternion, scale);
+      position.add(a.set(HELD.x, -HELD.y, 0).applyQuaternion(quaternion)); quaternion.multiply(UPRIGHT); scale.setScalar(1);
+      const taken = smooth(g, 0, CAUGHT), put = smooth(g, DOWN - 0.4, DOWN - 0.05);
+      if (taken < 1) { position.lerpVectors(from.p, b.copy(position), taken); quaternion.slerpQuaternions(from.q, q.copy(quaternion), taken); scale.lerpVectors(from.s, b.set(1, 1, 1), taken); }
+      if (put > 0) { position.lerp(b.set(...AT_VASE), put); quaternion.slerp(IN_VASE, put); }
+    } else { position.set(...AT_VASE); quaternion.copy(IN_VASE); }
   }
   private readonly toChest = new THREE.Matrix4();
   private readonly unturn = new THREE.Quaternion();

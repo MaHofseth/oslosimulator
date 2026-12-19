@@ -48,15 +48,19 @@ export class Strollers {
   private snow = false;
   /** Further away than this there is only fog. */
   private far = SIGHT;
-  constructor(y: Height, at: THREE.Vector3) {
-    this.crowd = new Crowd(wardrobe(), 90, at); this.mesh = this.crowd.mesh;
-    const rounds = ROUNDS.map((r) => lap(roundOf(...r), y)), total = rounds.reduce((s, r) => s + r.n, 0);
+  private readonly reach: number;
+  /** `lines` are the rounds people walk, at least 2.8 m from any rails; other streets bring their own, with fewer people and no skaters. */
+  constructor(y: Height, at: THREE.Vector3, lines?: [number, number][][], many = MANY) {
+    this.reach = lines ? 75 : SIGHT; this.far = this.reach;
+    this.crowd = new Crowd(wardrobe(), lines ? 36 : 90, at); this.mesh = this.crowd.mesh;
+    const rounds = (lines ?? ROUNDS.map((r) => roundOf(...r))).map((r) => lap(r, y)), total = rounds.reduce((s, r) => s + r.n, 0);
     let who = 0, seed = 7; const dice = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    rounds.forEach((round, i) => { const n = Math.round((MANY * round.n) / total); for (let k = 0; k < n && who < MANY; k++) this.list.push({ round, at: ((k + dice() * 0.7) / n) * round.n, v: (i % 2 ? 1.35 : 1.15) + dice() * 0.35, who: who++, px: 0, pz: 0 }); });
+    rounds.forEach((round, i) => { const n = Math.round((many * round.n) / total); for (let k = 0; k < n && who < MANY; k++) this.list.push({ round, at: ((k + dice() * 0.7) / n) * round.n, v: (i % 2 ? 1.35 : 1.15) + dice() * 0.35, who: who++, px: 0, pz: 0 }); });
+    if (lines) return;
     const [w] = levels(y), ice = lap(Array.from({ length: 24 }, (_, i) => { const a = (i / 24) * Math.PI * 2; return pool(19.3 + Math.cos(a) * 15, 8.8 + Math.sin(a) * 6); }), () => w - 0.04);
     for (let k = 0; k < SKATERS; k++) this.list.push({ round: ice, at: ((k + dice() * 0.8) / SKATERS) * ice.n, v: 2.6 + dice() * 0.5, who: MANY + k, px: 0, pz: 0 });
   }
-  dress(w: Weather): void { this.folk.dress(w); this.share = { clear: 1, rain: 0.5, snow: 0.7 }[w]; this.snow = w === 'snow'; this.far = w === 'snow' ? 90 : SIGHT; }
+  dress(w: Weather): void { this.folk.dress(w); this.share = { clear: 1, rain: 0.5, snow: 0.7 }[w]; this.snow = w === 'snow'; this.far = w === 'snow' ? Math.min(90, this.reach) : this.reach; }
 
   update(camera: THREE.Vector3, dt: number, passing: readonly Passing[] = []): void {
     this.crowd.begin();

@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import * as A from './atlas';
+import { hut, shed } from './hut';
 import { EDGE, hash, random, surface, type Frame, type Item, type Platform } from './layout';
 import { floor, railing, SHORT, type Design, type Floor } from './special';
 
 type V = [number, number, number];
-/** How a surface is drawn: plain, slabs, kerb stones, tactile studs, asphalt, tactile ribs, boards, roof tiles; in glass also striped coloured panes and the light they let through. */
-export const enum Finish { plain, slabs, kerb, tactile, tinted, cast, asphalt, ribs, boards, tiles }
+/** How a surface is drawn: plain, slabs, kerb stones, tactile studs, asphalt, tactile ribs, boards, roof tiles, sawn timber, glazed tiles, rough render; in glass also striped coloured panes and the light they let through. */
+export const enum Finish { plain, slabs, kerb, tactile, tinted, cast, asphalt, ribs, boards, tiles, timber, glazed, rough }
 interface Surf { kind?: Finish; /** How much snow and rain reach it, 0 to 1. */ top?: number }
 
 const rgb = (() => { const known = new Map<string, V>(); return (hex: string): V => { let v = known.get(hex); if (!v) { const c = new THREE.Color(hex); known.set(hex, v = [c.r, c.g, c.b]); } return v; }; })();
@@ -112,7 +113,7 @@ const place = (p: Frame, r: number, u: number, f: number): V => [p.x + p.nx * r 
 const STEEL = '#4a5156', GREY = '#9aa0a3', WOOD = '#b98c55', GLASS = '#bcd3d8', FROST = '#dfe9e8', GREEN = '#2f4a43';
 
 /** What a shelter or a sign is drawn with: across the platform, along it and to both readers. */
-interface Site { p: Platform; i: Item; s: Builder; g: Builder; faces: Faces; atlas: A.Atlas;
+export interface Site { p: Platform; i: Item; s: Builder; g: Builder; faces: Faces; atlas: A.Atlas;
   /** A sign that faces along the track: 1 for people looking against the traffic, -1 for an arriving driver. */
   front(r: number, u: number, f: number, w: number, h: number, rect: A.Rect, way: 1 | -1): void;
   /** A sign that faces the track (-1) or away from it (1). */
@@ -128,6 +129,7 @@ export function buildPlatform(p: Platform, a: Area, atlas: A.Atlas): void {
       side: (r, u, f, w, h, rect, way) => a.faces.face(place(i, r, u, f), [i.nx * way, i.nz * way], w, h, rect) };
     switch (i.kind) {
       case 'shelter': if (p.design) glassShelter(p, p.design, i, a, atlas); else BUILD[p.look](at); break;
+      case 'house': hut(at); break;
       case 'portal':
         if (p.design) for (const [x, u, dx, du] of [[r + i.across / 2 - 0.1, 1.6, 0.18, 3.2], [r, 3.28, i.across, 0.18]]) s.box(i, x, u, 0, dx, du, 0.16, p.design.steel, 1);
         break;
@@ -237,7 +239,7 @@ function slab(p: Platform, b: Builder, g: Floor): void {
   if (r1 - r0 > 0.8) lie(r0 + 0.5, r1, 0.17, Finish.ribs, true);
 }
 
-function bench(s: Builder, p: Frame, r: number, f: number, along: number, color = WOOD, backrest = false): void {
+export function bench(s: Builder, p: Frame, r: number, f: number, along: number, color = WOOD, backrest = false): void {
   for (const k of [-0.15, 0, 0.15]) s.box(p, r + k, 0.46, f, 0.13, 0.04, along, color, 0.5);
   if (backrest) for (const u of [0.68, 0.82]) s.box(p, r + 0.24, u, f, 0.03, 0.1, along, color);
   for (const k of [-along / 2 + 0.3, along / 2 - 0.3]) { s.box(p, r + 0.1, 0.22, f + k, 0.12, 0.44, 0.09, GREY); s.box(p, r, 0.42, f + k, 0.42, 0.04, 0.06, GREY); if (backrest) s.box(p, r + 0.22, 0.65, f + k, 0.03, 0.46, 0.05, GREY); }
@@ -248,7 +250,9 @@ function fence(p: Platform, color: string, s: Builder): void {
   for (const run of p.runs) for (let i = 1; i < run.length; i++) {
     const a = run[i - 1], b = run[i];
     if (a.q < 1.8 || b.q > p.length - 1.8) continue;
-    const { f, l } = along(a, b, 0.07), last = i === run.length - 1 || run[i + 1].q > p.length - 1.8;
+    const gap = (q: number): boolean => p.items.some((o) => o.plan && o.kind === 'shelter' && Math.abs(q - o.q) < o.plan.half + 0.5); // a house stands there
+    if (gap((a.q + b.q) / 2)) continue;
+    const { f, l } = along(a, b, 0.07), last = i === run.length - 1 || run[i + 1].q > p.length - 1.8 || gap((b.q + run[i + 1].q) / 2);
     for (const u of [0.38, 0.72, 1.06]) s.box(f, 0, u, 0, 0.045, 0.045, l, color, 0.6);
     for (const end of last ? [-l / 2, l / 2] : [-l / 2]) s.box(f, 0, 0.55, end, 0.07, 1.1, 0.07, color, 0.6);
   }
@@ -335,7 +339,7 @@ function climbers(p: Platform, d: Design, s: Builder): void {
 const BUILD: Record<Platform['look'], (at: Site) => void> = { steel, wing, dark: (at) => older(at, '#3d454c', '#d9b62a', WOOD), blue: (at) => older(at, '#2453a6', '#2453a6', '#4fae86'), pillar, modern, hut, shed };
 
 /** A clear pane from [outward, along] to another, between two heights, with the white band that keeps people from walking into it. */
-function pane({ i, g }: Site, r0: number, f0: number, r1: number, f1: number, low: number, high: number, band = true, color = GLASS): void {
+export function pane({ i, g }: Site, r0: number, f0: number, r1: number, f1: number, low: number, high: number, band = true, color = GLASS): void {
   const n: V = [Math.abs(f1 - f0) > Math.abs(r1 - r0) ? -1 : 0, 0, Math.abs(f1 - f0) > Math.abs(r1 - r0) ? 0 : -1];
   g.flat(i, [r0, low, f0], [r1, low, f1], [r1, high, f1], [r0, high, f0], n, color);
   if (band && low < 1.3 && high > 1.5) g.flat(i, [r0, 1.42, f0], [r1, 1.42, f1], [r1, 1.48, f1], [r0, 1.48, f0], n, '#ffffff', { top: -1 });
@@ -469,64 +473,4 @@ function modern(at: Site): void {
   bench(s, i, wall - 0.42, 0, third + 0.5, '#c79b5e', true);
   const w = Math.min(1.3, wall - inn - 0.3);
   if (w > 0.7) board(at.faces, at, wall - 0.12 - w / 2, 2.36, L / 2 - 0.5, w);
-}
-
-const RED = '#8a5244', OCHRE = '#c98d33', TILE = '#3b3735';
-/** A wall of upright boards, `t` thick, between two [outward, along] corners that differ in one of them only. */
-function boards({ i, s }: Site, r0: number, r1: number, f0: number, f1: number, low: number, high: number, color = RED): void {
-  for (const way of [-1, 1]) {
-    const uv: [number, number][] = [[r0 + f0, low], [r1 + f1, low], [r1 + f1, high], [r0 + f0, high]], o = 0.04 * way, across = r0 === r1;
-    const at = (r: number, u: number, f: number): V => (across ? [r + o, u, f] : [r, u, f + o]);
-    s.flat(i, at(r0, low, f0), at(r1, low, f1), at(r1, high, f1), at(r0, high, f0), across ? [way, 0, 0] : [0, 0, way], color, { kind: Finish.boards }, uv);
-  }
-}
-/** Ochre frame with six small panes. */
-function casement({ i, s }: Site, r: number, u: number, f: number, along: boolean, way: number): void {
-  const bar = (x: number, v: number, w: number, h: number) => s.box(i, along ? r + x : r, u + v, along ? f : f + x, along ? w : 0.05, h, along ? 0.05 : w, OCHRE), z = 0.035 * way;
-  s.flat(i, along ? [r - 0.42, u - 0.24, f + z] : [r + z, u - 0.24, f - 0.42], along ? [r + 0.42, u - 0.24, f + z] : [r + z, u - 0.24, f + 0.42], along ? [r + 0.42, u + 0.24, f + z] : [r + z, u + 0.24, f + 0.42], along ? [r - 0.42, u + 0.24, f + z] : [r + z, u + 0.24, f - 0.42], along ? [0, 0, way] : [way, 0, 0], '#2a3134');
-  for (const v of [-0.26, 0, 0.26]) bar(0, v, 0.94, v ? 0.07 : 0.03);
-  for (const x of [-0.45, -0.15, 0.15, 0.45]) bar(x, 0, Math.abs(x) > 0.4 ? 0.07 : 0.03, 0.56);
-}
-
-/** Red waiting hut with a tiled gable roof and ochre boards, open towards the track. */
-function hut(at: Site): void {
-  const { p, i, s, atlas } = at, L = i.along, wall = i.wall!, face = wall - i.ends!, out = i.r + i.across / 2, inn = i.r - i.across / 2, mid = (out + inn) / 2, eave = 2.12, top = 3.1, half = L / 2, over = 0.35;
-  s.box(i, (wall + face) / 2, -0.17, 0, i.ends! + 0.2, 0.36, L + 0.2, '#9d9a93', 0.5);
-  boards(at, wall, wall, -half, half, 0, eave + 0.1); boards(at, face, face, half - 1.5, half, 0, eave);
-  const slope = (r: number) => top - (Math.abs(r - mid) * (top - eave)) / (i.across / 2);
-  for (const f of [-half, half]) {
-    boards(at, wall, face, f, f, 0, eave);
-    for (const way of [-1, 1]) s.flat(i, [wall, eave, f + 0.04 * way], [face, eave, f + 0.04 * way], [face, slope(face) - 0.02, f + 0.04 * way], [mid, top - 0.02, f + 0.04 * way], [0, 0, way], RED, { kind: Finish.boards }, [[wall, eave], [face, eave], [face, 2.3], [mid, top]]),
-      s.flat(i, [wall, eave, f + 0.04 * way], [wall, slope(wall) - 0.02, f + 0.04 * way], [mid, top - 0.02, f + 0.04 * way], [mid, eave, f + 0.04 * way], [0, 0, way], RED, { kind: Finish.boards }, [[wall, eave], [wall, 2.3], [mid, top], [mid, eave]]);
-  }
-  for (const [a, b] of [[mid, inn], [mid, out]]) {
-    const n: V = [(b - mid > 0 ? 1 : -1) * (top - eave), i.across / 2, 0], l = Math.hypot(b - a, top - eave);
-    s.flat(i, [a, top + 0.06, -half - over], [a, top + 0.06, half + over], [b, eave + 0.02, half + over], [b, eave + 0.02, -half - over], n, TILE, { kind: Finish.tiles, top: 1 }, [[-half, 0], [half, 0], [half, l], [-half, l]]);
-    s.flat(i, [a, top, -half - over], [a, top, half + over], [b, eave - 0.04, half + over], [b, eave - 0.04, -half - over], [-n[0], -n[1], 0], '#6b4a30');
-    for (const f of [-half - over, half + over]) s.beam(i, [a, top + 0.08], [b, eave + 0.04], f, 0.05, [0.17, 0.17], OCHRE, 1);
-    s.box(i, b, eave - 0.02, 0, 0.04, 0.13, L + 2 * over, OCHRE, 1);
-  }
-  s.box(i, face, eave - 0.07, 0, 0.12, 0.16, L, RED); for (const f of [-half + 0.05, half - 1.5]) s.box(i, face, eave / 2, f, 0.12, eave, 0.12, RED);
-  casement(at, face, 1.45, half - 0.75, false, -1); casement(at, mid, 1.5, -half, true, -1); casement(at, mid, 1.5, half, true, 1);
-  bench(s, i, wall - 0.4, -0.6, L - 1.9, '#a35a3c');
-  at.side(wall - 0.06, 1.35, -0.9, 0.75, 1.05, A.plan(atlas), -1);
-  s.box(i, face - 0.08, eave - 0.27, -0.6, 0.03, 0.25, 1.5, '#1d44a0'); at.side(face - 0.11, eave - 0.27, -0.6, 1.46, 0.23, A.plate(atlas, p.site.name), -1);
-  roadSign(at, face + 0.3, eave - 0.52, -half - 0.1, 0.5);
-}
-
-/** Brick-red shelter with a lean-to roof on square posts, one end closed. */
-function shed(at: Site): void {
-  const { p, i, s, atlas } = at, L = i.along, wall = i.wall!, face = wall - i.ends!, out = i.r + i.across / 2, inn = i.r - i.across / 2, half = L / 2, brick = '#8e5143', line = (r: number) => 2.3 + (0.45 * (out - r)) / i.across;
-  s.box(i, (wall + face) / 2, -0.17, 0, i.ends! + 0.2, 0.36, L + 0.2, '#9d9a93', 0.5);
-  boards(at, wall, wall, -half, half, 0, line(wall), brick);
-  for (const f of [-half, -half + 1.3, half]) for (const way of [-1, 1]) s.flat(i, [wall, 0, f + 0.05 * way], [face, 0, f + 0.05 * way], [face, line(face), f + 0.05 * way], [wall, line(wall), f + 0.05 * way], [0, 0, way], brick, { kind: Finish.boards }, [[wall, 0], [face, 0], [face, 2.6], [wall, 2.4]]);
-  boards(at, face, face, -half, -half + 1.3, 0, line(face), brick); s.box(i, face - 0.05, 1.05, -half + 0.65, 0.05, 2.0, 0.85, '#2b4f93');
-  for (const f of [-half + 2.6, half - 1.3, half - 0.1]) s.box(i, face, line(face) / 2, f, 0.2, line(face), 0.2, brick);
-  s.flat(i, [out, line(out) + 0.22, -half - 0.2], [out, line(out) + 0.22, half + 0.2], [inn, line(inn) + 0.22, half + 0.2], [inn, line(inn) + 0.22, -half - 0.2], [0, 1, 0], '#4a4643', { top: 1 });
-  s.flat(i, [out, line(out), -half - 0.2], [out, line(out), half + 0.2], [inn, line(inn), half + 0.2], [inn, line(inn), -half - 0.2], [0, -1, 0], '#77483c');
-  for (const f of [-half - 0.2, half + 0.2]) s.beam(i, [out, line(out) + 0.24], [inn, line(inn) + 0.24], f, 0.05, [0.26, 0.26], '#995a4a', 1);
-  for (const r of [out, inn]) s.box(i, r, line(r) + 0.11, 0, 0.05, 0.26, L + 0.4, '#995a4a', 1);
-  bench(s, i, wall - 0.4, 0.75, L - 2, '#a35a3c', true);
-  s.box(i, inn - 0.03, line(inn) + 0.1, 0.6, 0.03, 0.27, 1.7, '#1d44a0'); at.side(inn - 0.06, line(inn) + 0.1, 0.6, 1.66, 0.25, A.plate(atlas, p.site.name), -1);
-  roadSign(at, (wall + inn) / 2, line((wall + inn) / 2) + 0.2, 0.2, 0.5);
 }

@@ -20,6 +20,8 @@ export interface Pose { x: number; y: number; z: number; dx: number; dz: number 
 export interface Run { edge: number; from: number; to: number }
 interface Sign { edge: number; s: number; dir: 1 | -1; v: number }
 
+/** Nybrua (x and z from and to) is wider than its tracks; its railings are drawn in areas/lokka/street.ts. */
+const NYBRUA = [1724, 60, 1762, 98];
 export interface Surroundings { road(x: number, z: number): boolean; /** `least` leaves out lower ones. */ building(x: number, z: number, least?: number): boolean; height(x: number, z: number): number }
 
 /** Points all over the platforms as they get built, for the constructor below. */
@@ -27,7 +29,11 @@ export const platformPoints = (platforms: Platform[]): number[] => platforms.fla
   const out: number[] = [];
   for (let r = s.e; r < s.w + 1; r += 1) { const q = Math.min(r, s.w); out.push(s.x + s.nx * q, s.z + s.nz * q); }
   return out;
-});
+}).concat(platforms.flatMap((p) => p.items.filter((i) => i.house)).flatMap((i) => { // and over the houses behind them
+  const out: number[] = [];
+  for (let r = -i.across / 2; r < i.across / 2 + 1; r += 1) for (let q = -i.along / 2; q < i.along / 2 + 1; q += 1) { const a = i.r + Math.min(r, i.across / 2), b = Math.min(q, i.along / 2); out.push(i.x + i.nx * a + i.tx * b, i.z + i.nz * a + i.tz * b); }
+  return out;
+}));
 
 /** Everything about the railway that can be worked out once from network.json, sorted by chunk. */
 export class Tracks {
@@ -356,6 +362,7 @@ export class Tracks {
         if (!(side > 0 ? a.right.end && b.right.end : a.left.end && b.left.end)) continue;
         const [rx, , rz] = beside(b.p, side * (side > 0 ? b.right : b.left).w);
         if (this.platform(rx, rz) < 1.3) continue; // a platform has its own railing
+        if (rx > NYBRUA[0] && rz > NYBRUA[1] && rx < NYBRUA[2] && rz < NYBRUA[3]) continue;
         strip(out, from, to, [side, 1.05], [side, 0.02], CONCRETE);
         strip(out, to, from, [side, 1.05, -0.2], [side, 0.02, -0.2], CONCRETE);
         strip(out, a, b, side > 0 ? [side, 1.05, -0.2] : [side, 1.05], side > 0 ? [side, 1.05] : [side, 1.05, -0.2], CONCRETE);

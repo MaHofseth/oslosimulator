@@ -15,8 +15,9 @@ export class Company {
   private readonly courses: Course[];
   private rest = 0;
 
-  constructor(private readonly network: Network, at: { x: number; z: number }, private readonly weather: Weather, private readonly random: () => number = Math.random) {
-    this.courses = network.data.lines.flatMap((l) => l.dirs.map((d, dir) => ({ line: l.id, dir: dir as 0 | 1, at: course(network.data, d.path) })));
+  /** `runs` tells the lines that trams are out on from those that are closed. */
+  constructor(private readonly network: Network, at: { x: number; z: number }, private readonly weather: Weather, private readonly random: () => number = Math.random, runs: (line: string) => boolean = () => true) {
+    this.courses = network.data.lines.filter((l) => runs(l.id)).flatMap((l) => l.dirs.map((d, dir) => ({ line: l.id, dir: dir as 0 | 1, at: course(network.data, d.path) })));
     this.service = this.send(at);
   }
 

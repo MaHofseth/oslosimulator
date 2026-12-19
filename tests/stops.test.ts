@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { NetworkData } from '../src/map';
-import { CLEAR, layout, Tracks } from '../src/world/stops/layout';
+import { CityGround } from '../src/car/ground';
+import { Footing, Walker } from '../src/car/walker';
+import { around, EKEBERG, off } from '../src/world/stops/ekeberg';
+import { CLEAR, layout, surface, Tracks } from '../src/world/stops/layout';
 import { DESIGNS } from '../src/world/stops/special';
 
 const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8'));
@@ -93,7 +96,74 @@ describe('stops', () => {
 
   it('gives the pair of platforms at a stop the same look', () => {
     const looks = new Map<string, string>();
-    for (const p of platforms) { expect(looks.get(p.site.name) ?? p.look).toBe(p.look); looks.set(p.site.name, p.look); }
+    for (const p of platforms) if (!EKEBERG[`${p.site.name} in`]) { expect(looks.get(p.site.name) ?? p.look).toBe(p.look); looks.set(p.site.name, p.look); }
+  });
+
+  describe('on the Ekeberg line', () => {
+    const own = platforms.filter((p) => EKEBERG[`${p.site.name} in`]), way = (p: (typeof own)[number]) => (p.calls.some((c) => c.to !== 'Ljabru') ? 'in' : 'out');
+    const homes = own.flatMap((p) => p.items.filter((i) => i.plan && i.kind === 'shelter').map((i) => ({ p, i, plan: i.plan!, name: `${p.site.name} ${way(p)}` })));
+    const local = (i: (typeof homes)[number]['i'], x: number, z: number): [number, number] => [(x - i.x) * i.nx + (z - i.z) * i.nz, (x - i.x) * i.tx + (z - i.z) * i.tz];
+
+    it('has the houses, the glass and the empty platforms where they really are', () => {
+      const red = 'red house', glass = 'glass', none = 'nothing', real: Record<string, string[]> = {
+        Ekebergparken: ['masonry', glass], Jomfrubråten: [red], Sportsplassen: [red, red], Holtet: [glass, `${glass} and an old house`], Sørli: ['long red house', none], Kastellet: [red, none], Bråten: ['long red house', none], Sæter: [red, none], Ljabru: [red, `${none} and an old house`],
+      };
+      const seen: Record<string, string[]> = {};
+      for (const p of own) {
+        const s = p.items.filter((i) => i.kind === 'shelter'), also = p.items.some((i) => i.kind === 'house') ? ' and an old house' : '';
+        expect(s.length, label(p.site.id)).toBeLessThan(2);
+        (seen[p.site.name] ??= [])[way(p) === 'in' ? 0 : 1] = (!s[0] ? none : s[0].plan ? (s[0].house!.shut ? `long ${red}` : red) : p.look === 'shed' ? 'masonry' : p.look === 'steel' ? glass : p.look) + also;
+      }
+      expect(seen).toEqual(real);
+      for (const row of Object.values(EKEBERG)) expect(row.known).toMatch(/photo|map|air/);
+    });
+
+    it('lets people wait inside and get in and out without going through a wall', () => {
+      expect(homes).toHaveLength(8);
+      for (const { p, i, plan, name } of homes) {
+        expect(p.slots.filter((s) => s.sheltered).length, name).toBeGreaterThan(2);
+        const solid = plan.walls.slice(0, -1), start = p.runs[0][1], ramp = local(i, start.x + start.nx * 2.6 - start.tx, start.z + start.nz * 2.6 - start.tz);
+        for (const s of p.slots) {
+          const at = local(i, s.x, s.z);
+          expect(Math.min(...plan.walls.map((w) => off(w, ...at))), `${name}: somebody in a wall`).toBeGreaterThan(0.25);
+          for (const [from, to] of [[ramp, at], [at, [1.9, at[1] + 4]], [at, [1.9, at[1] - 4]]] as [[number, number], [number, number]][]) {
+            const w = [...from] as [number, number]; let near = 9, steps = 0;
+            for (; steps < 900 && Math.hypot(to[0] - w[0], to[1] - w[1]) > 0.06; steps++) {
+              const [a, b] = around(plan, w, to) ?? to, l = Math.hypot(a - w[0], b - w[1]), k = Math.min(1, 0.06 / l);
+              w[0] += (a - w[0]) * k; w[1] += (b - w[1]) * k; near = Math.min(near, ...solid.map((s) => off(s, ...w)));
+            }
+            expect(steps, `${name}: somebody gets stuck`).toBeLessThan(900);
+            expect(near, `${name}: through a wall from ${from.map((v) => v.toFixed(1))} to ${to.map((v) => v.toFixed(1))}`).toBeGreaterThan(0.12);
+          }
+        }
+      }
+    });
+
+    it('lets the player in by the opening but not through the walls', () => {
+      const ground = new CityGround(net, platforms, () => undefined);
+      for (const { i, plan, name } of homes) {
+        const walker = new Walker(new Footing(ground, platforms)), mid = (plan.open[0] + plan.open[1]) / 2, at = (r: number, q: number) => ({ x: i.x + i.nx * r + i.tx * q, z: i.z + i.nz * r + i.tz * q });
+        const walk = (r0: number, q0: number, r1: number, q1: number): [number, number] => {
+          const a = at(r0, q0), b = at(r1, q1); walker.place(a.x, i.y, a.z, Math.atan2(a.x - b.x, a.z - b.z));
+          for (let t = 0; t < 5; t += 0.05) if (Math.hypot(walker.x - b.x, walker.z - b.z) > 0.1) walker.step(0.05, { ahead: 1, side: 0, run: false });
+          return local(i, walker.x, walker.z);
+        };
+        const inside = (plan.face + plan.wall) / 2 - 0.1;
+        expect(walk(plan.face - 0.8, mid, inside, mid)[0], `${name}: in`).toBeGreaterThan(inside - 0.15);
+        expect(Math.abs(walker.y - i.y), `${name}: floor`).toBeLessThan(0.02);
+        expect(walk(inside, mid, plan.wall + 2, mid)[0], `${name}: out at the back`).toBeLessThan(plan.wall - 0.2);
+        expect(walk(inside, mid, inside, -plan.half - 2)[1], `${name}: out at the rear`).toBeGreaterThan(-plan.half + 0.2);
+        expect(walk(inside, mid, inside, plan.half + 2)[1], `${name}: out at the front`).toBeLessThan(plan.open[1] + 0.1);
+      }
+    });
+
+    it('stands on the platform, with room to pass in front', () => {
+      for (const { p, i, plan, name } of homes) for (let q = -plan.half; q <= Math.min(plan.half, p.length - 2 - i.q); q += 0.5) {
+        const s = surface(p, i.q + q);
+        expect(plan.face - s.e, `${name}: room in front`).toBeGreaterThan(1.1);
+        expect(s.w, `${name}: gap before the house`).toBeGreaterThan(plan.face - 0.05);
+      }
+    });
   });
 
   it('gives stops with their own design one shelter per platform and matching portals', () => {

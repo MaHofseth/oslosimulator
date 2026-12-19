@@ -1,5 +1,6 @@
 import type { EdgeData, Link, NetworkData, StopSite } from '../../map';
-import { DESIGNS, LETTERED, look, SHEDS, SHELTERED, WALLS, SHELTERS, type Design, type Look } from './special';
+import { off, plan, spot, type House, type Plan, type Wall } from './ekeberg';
+import { DESIGNS, LETTERED, look, SHELTERED, WALLS, SHELTERS, type Design, type Look } from './special';
 
 /**
  * Where everything on a platform goes. Plain numbers, no three.js, so the tests can check the real map.
@@ -33,13 +34,17 @@ export interface Section extends Frame {
   h: number;
 }
 export interface Item extends Frame {
-  /** `column` is the slim stop post with name, lines and timetable, `pole` the blue road sign on its own post, `advert` a poster stand. */
-  kind: 'shelter' | 'column' | 'pole' | 'display' | 'bin' | 'lamp' | 'marker' | 'bench' | 'advert' | 'portal';
+  /** `column` is the slim stop post with name, lines and timetable, `pole` the blue road sign on its own post, `advert` a poster stand, `house` a wooden house beside the platform. */
+  kind: 'shelter' | 'house' | 'column' | 'pole' | 'display' | 'bin' | 'lamp' | 'marker' | 'bench' | 'advert' | 'portal';
   q: number; r: number;
   /** Size across the platform and along it. Signs are `across` wide. */
   across: number; along: number;
   /** Shelters: where the back wall stands, and how far the end walls reach from it. */
   wall?: number; ends?: number;
+  /** Wooden houses, and where their walls are. */
+  house?: House & { crew?: true }; plan?: Plan;
+  /** What people cannot walk through, if it is more than the back wall, and a level floor to walk on: from and to, across and along. */
+  walls?: Wall[]; floor?: Wall;
 }
 export interface Slot { x: number; y: number; z: number; yaw: number; q: number; r: number; sheltered: boolean }
 export interface Call { line: string; to: string }
@@ -54,7 +59,7 @@ export interface Platform {
   slots: Slot[];
   calls: Call[];
   big: boolean;
-  /** The kind of shelter, shared by all platforms of a stop. */
+  /** The kind of shelter, shared by all platforms of a stop but for those in ekeberg.ts. */
   look: Look;
   letter?: string;
   /** Set for a stop with its own look. */
@@ -252,6 +257,12 @@ export function layout(net: NetworkData): Platform[] {
       const ramp = Math.min(1, f.q / RAMP, (length - f.q) / RAMP);
       return { ...f, e, w: Math.min(Math.max(w, e + 1.2), room), h: 0.04 + (RISE - 0.04) * ramp };
     });
+    // Paved up to the front of a house that stands further back.
+    const row = spot(site.name, calls[site.id] ?? []);
+    if (row?.house) {
+      const { face, half } = plan(row.house), middle = marker - row.house.back;
+      sections.forEach((s, i) => { if (Math.abs(s.q - middle) < half + 0.9) s.w = Math.max(s.w, Math.min(face + 0.12, reach(frames[i], face + 0.2)[1])); });
+    }
     const runs: Section[][] = [];
     let run: Section[] = [];
     for (const s of sections) {
@@ -261,7 +272,7 @@ export function layout(net: NetworkData): Platform[] {
     }
     if (run.length > 1) runs.push(run);
 
-    const platform: Platform = { site, length, marker, runs, items: [], slots: [], calls: calls[site.id] ?? [], big, look: look(site.name), letter: LETTERED.has(site.name) ? 'ABCDEF'[family.indexOf(site)] : undefined, design: DESIGNS[site.name] };
+    const platform: Platform = { site, length, marker, runs, items: [], slots: [], calls: calls[site.id] ?? [], big, look: row?.look ?? look(site.name), letter: LETTERED.has(site.name) ? 'ABCDEF'[family.indexOf(site)] : undefined, design: DESIGNS[site.name] };
     furnish(platform, tracks, at);
     platform.slots = standing(platform, at);
     return platform;
@@ -322,8 +333,6 @@ export function surface(p: Platform, q: number): { e: number; w: number; h: numb
   return { e: EDGE, w: 0, h: 0 };
 }
 
-const shed = (x: number, z: number): boolean => SHEDS.some(([a, b]) => Math.hypot(x - a, z - b) < 2.9);
-
 /** The part of an item that stands on the ground: a portal's beam is overhead. */
 const foot = (o: Item): Item => (o.kind === 'portal' ? { ...o, r: o.r + o.across / 2 - 0.1, across: 0.2 } : o);
 
@@ -332,21 +341,26 @@ function furnish(p: Platform, tracks: Tracks, at: (q: number) => Frame): void {
   /** The innermost line that is on the platform all the way. */
   const inner = (q: number, half: number): number => Math.max(...[-1, -0.5, 0, 0.5, 1].map((k) => surface(p, q + k * half).e));
   const free = (q: number, r: number, along: number, across: number, gap = 0.15): boolean => p.items.map(foot).every((o) => o.kind === 'marker'
-    || Math.abs(o.q - q) > (o.along + along) / 2 + gap || Math.abs(o.r - r) > (o.across + across) / 2 + gap);
+    || // nothing stands before the open front of a house
+     Math.abs(o.q - q) > (o.along + along) / 2 + gap || (!o.house && Math.abs(o.r - r) > (o.across + across) / 2 + gap));
+  /** Clear of every track, all over. */
+  const clear = (f: Frame, r: number, across: number, along: number): boolean => {
+    const near = tracks.near(f.x + f.nx * r, f.z + f.nz * r, f.y, 10);
+    return [-0.5, 0, 0.5].every((i) => [-0.5, -0.25, 0, 0.25, 0.5].every((j) => {
+      const a = r + across * i, b = along * j, x = f.x + f.nx * a + f.tx * b, z = f.z + f.nz * a + f.tz * b;
+      return near.distance(x, z) >= CLEAR && near.gap(x, z) >= GAP;
+    }));
+  };
   /** Adds an item if its whole footprint is on the platform and clear of every track. `behind` lets it stand partly behind the platform. */
   const put = (kind: Item['kind'], q: number, r: number, across: number, along: number, behind = false, more: Partial<Item> = {}): boolean => {
-    const f = at(q), near = tracks.near(f.x + f.nx * r, f.z + f.nz * r, f.y, 10);
-    for (const i of [-0.5, 0, 0.5]) for (const j of [-0.5, -0.25, 0, 0.25, 0.5]) {
-      const a = r + across * i, b = along * j, x = f.x + f.nx * a + f.tx * b, z = f.z + f.nz * a + f.tz * b;
-      if (near.distance(x, z) < CLEAR || near.gap(x, z) < GAP || shed(x, z)) return false;
-    }
-    if (!behind && r + across / 2 > narrowest(q, along / 2) + 0.02) return false;
+    const f = at(q);
+    if (!clear(f, r, across, along) || (!behind && r + across / 2 > narrowest(q, along / 2) + 0.02)) return false;
     p.items.push({ kind, ...f, y: f.y + surface(p, q).h, q, r, across, along, ...more });
     return true;
   };
   const first = (qs: number[], place: (q: number) => boolean): boolean => qs.some(place);
   const steps = (from: number, to: number, by = 0.5): number[] => Array.from({ length: Math.max(0, Math.floor((to - from) / by) + 1) }, (_, i) => from + i * by);
-  const L = p.length, rear = RAMP + 0.3, fore = Math.min(L - 0.3, Math.max(p.marker, RAMP)), wooden = p.look === 'hut' || p.look === 'shed';
+  const L = p.length, rear = RAMP + 0.3, fore = Math.min(L - 0.3, Math.max(p.marker, RAMP)), row = spot(p.site.name, p.calls);
 
   // The stopping marker stands exactly at s, a little further back only where a merging track leaves no room for it.
   for (const q of [p.marker, ...steps(0.5, p.marker).reverse()]) {
@@ -365,16 +379,34 @@ function furnish(p: Platform, tracks: Tracks, at: (q: number) => Frame): void {
     first(steps(0, 6).flatMap((d) => [middle + d, middle - d]), (q) => put('shelter', q, ...roof(q, design.length), design.length));
     const s = p.items.find((i) => i.kind === 'shelter');
     if (s) for (const dir of [-1, 1]) for (let q = s.q + dir * (half + 1.6); q > rear && q < fore - 0.6; q += dir * design.portals) put('portal', q, ...roof(q, 0.2), 0.2);
-  } else if (wooden ? p.calls.some((c) => c.to !== 'Ljabru') : p.site.shelter || SHELTERED.has(p.site.name)) { // the huts stand on the side towards town
-    const size = SHELTERS[p.look], wanted = !p.big || wooden ? 1 : L > 60 ? 3 : L > 33 ? 2 : 1;
+  } else if (row) {
+    const { house, also, look: kind, back = 0 } = row;
+    /** The floor is level, as high as the platform at its upper end. */
+    const build = (kind: 'shelter' | 'house', h: NonNullable<Item['house']>): void => {
+      const q = p.marker - h.back, m = at(p.marker), f = q > L ? { ...m, x: m.x - m.tx * h.back, z: m.z - m.tz * h.back, y: at(q).y } : at(q);
+      const [out] = steps(h.out, h.out + 2, 0.1).filter((r) => clear(f, r, h.deep, h.long));
+      if (out === undefined) return;
+      const at0 = { ...h, out }, pl = plan(at0), y = Math.max(...steps(q - pl.half, q + pl.half, 0.4).map((c) => { const s = surface(p, c); return at(c).y + (s.w > pl.face - 0.3 ? s.h : 0.1); })) + 0.015;
+      p.items.push({ kind, ...f, y, q, r: out, across: h.deep, along: h.long, wall: pl.wall, house: at0, plan: pl, walls: pl.walls, floor: [pl.face, -pl.half, pl.wall, pl.half] });
+    };
+    if (house) build('shelter', house);
+    else if (kind) first([0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 3, -3, 4, -4].map((d) => p.marker - back + d), (q) => {
+      const size = SHELTERS[kind], long = row.along ?? size.along, e = inner(q, long / 2 + 0.2), w = narrowest(q, long / 2 + 0.2), roof = row.roof ?? size.roof;
+      if (kind === 'shed') { // leave a way past in front, and stand behind the platform if need be
+        const wall = Math.max(e + 1.6, w - size.roof) + size.roof - size.behind, post = wall - size.ends, half = long / 2 - 0.2, room = half - 1.25;
+        return put('shelter', q, wall + size.behind - size.roof / 2, size.roof, long, true, { wall, ends: size.ends, floor: [post - 0.1, -half, wall, half],
+          walls: [[wall, -half, wall, half], [post, half, wall, half], [post + 0.45, room, post + 0.45, half], [post + 0.45, room, wall, room], ...[-half + 0.15, -0.35, half - 0.15].map((f): Wall => [post, f - 0.1, post, f + 0.1]), [wall - 0.5, -half + 0.8, wall - 0.5, room - 0.2]] });
+      }
+      const deep = Math.min(roof, w - e - 0.3), wall = w - 0.05 - Math.min(size.behind, Math.max(0, deep - 1.4));
+      return deep >= 0.95 && q + long / 2 < L - 0.5 && q - long / 2 > 0.5 && put('shelter', q, w - 0.05 - deep / 2, deep, long, false, { wall, ends: Math.max(0.1, Math.min(size.ends, wall - e - 1)) });
+    });
+    if (also) build('house', also);
+  } else if (p.site.shelter || SHELTERED.has(p.site.name)) {
+    const size = SHELTERS[p.look], wanted = !p.big ? 1 : L > 60 ? 3 : L > 33 ? 2 : 1;
     let from = p.marker - (L > 30 ? 7 : 4);
     for (let n = 0; n < wanted; n++) {
       const q = steps(rear + size.along / 2, from - size.along / 2).reverse().find((c) => {
         const e = inner(c, size.along / 2 + 0.2), w = narrowest(c, size.along / 2 + 0.2), room = w - e;
-        if (wooden) { // leave a way past in front, and stand behind the platform if need be
-          const front = Math.max(e + 1.5, w - size.roof);
-          return put('shelter', c, front + size.roof / 2, size.roof, size.along, true, { wall: front + size.roof - size.behind, ends: size.ends });
-        }
         const deep = Math.min(size.roof, room - 0.3), wall = w - 0.05 - Math.min(size.behind, Math.max(0, deep - 1.4));
         return deep >= 0.95 && free(c, w - 0.05 - deep / 2, size.along, deep) && put('shelter', c, w - 0.05 - deep / 2, deep, size.along, false, { wall, ends: Math.max(0.1, Math.min(size.ends, wall - e - 1)) });
       });
@@ -400,12 +432,12 @@ function furnish(p: Platform, tracks: Tracks, at: (q: number) => Frame): void {
       return w - e - 0.25 >= across && free(q, w - 0.15, 0.2, 0.3) && put('display', q, r, across, 0.2);
     }));
   }
-  back('bin', [...steps(ahead - 0.3, fore - 1), ...steps(rear, ahead).reverse()], 0.42, 0.42);
+  if (!main?.house) back('bin', [...steps(ahead - 0.3, fore - 1), ...steps(rear, ahead).reverse()], 0.42, 0.42);
   if (p.big) for (const s of shelters.slice(1)) back('bin', steps(s.q + s.along / 2 + 0.6, s.q + s.along / 2 + 2), 0.42, 0.42);
   if (p.look === 'pillar' && main) back('advert', steps(rear, main.q - main.along / 2 - 1.5).reverse(), 1.3, 0.2);
   if (!main) for (const q of p.big ? [p.marker - 12, p.marker - 18] : [p.marker - 12]) back('bench', [...steps(Math.max(rear + 1, q), fore - 2), ...steps(rear + 1, q).reverse()], 0.5, 1.9);
   // Streets in town are lit from wires and poles that are not the stop's own.
-  if (!design && !wooden && p.look !== 'pillar' && p.look !== 'modern') return;
+  if (!design && !row && p.look !== 'pillar' && p.look !== 'modern') return;
   const lamps = Math.max(1, Math.round(L / 15));
   for (let i = 0; i < lamps; i++) { const q = ((i + 0.5) * L) / lamps; back('lamp', [0, 1, -1, 2, -2, 3, -3, 4, -4].map((d) => q + d * 0.7).filter((v) => v > rear && v < L - rear), 0.16, 0.16, 0.06); }
 }
@@ -417,11 +449,22 @@ function standing(p: Platform, at: (q: number) => Frame): Slot[] {
     const dq = Math.abs(o.q - q) - o.along / 2, dr = Math.abs(o.r - r) - o.across / 2;
     if (o.kind === 'display') return dq < 0.35 && r > o.r + o.across / 2 - 0.4; // only its post reaches the ground
     // Under the roof, but not in the walls or on the bench.
+    if (o.plan) return dq < -0.04 && r > o.plan.face - 0.35; // those inside are placed apart
+    if (o.walls?.some((w) => off(w, r, q - o.q) < 0.38)) return true;
     if (o.kind === 'shelter') { const wall = o.wall ?? o.r + o.across / 2; return dq < 0.3 && r > wall - (o.ends ?? o.across) - 0.3 && !(dq < -0.35 && r < wall - 0.85); }
     return dq < 0.35 && dr < 0.35;
   });
-  const want = p.big ? 34 : 26;
+  const want = p.big ? 34 : 26, home = shelters.find((s) => s.plan);
+  /** Now and then somebody waits in the house, before the bench. */
+  const indoors = (): boolean => {
+    const { face, wall, open } = home!.plan!, q = open[0] + 0.35 + rnd() * (open[1] - open[0] - 0.7), r = face + 0.35 + rnd() * (wall - face - 1.25), turn = -Math.PI / 2 - (rnd() - 0.4) * 1.6;
+    if (out.some((o) => Math.hypot(o.q - home!.q - q, o.r - r) < 0.7)) return false;
+    const i = home!, dq = Math.cos(turn), dr = Math.sin(turn);
+    out.push({ x: i.x + i.nx * r + i.tx * q, y: i.y, z: i.z + i.nz * r + i.tz * q, yaw: Math.atan2(-(i.tx * dq + i.nx * dr), -(i.tz * dq + i.nz * dr)), q: i.q + q, r, sheltered: true });
+    return true;
+  };
   for (let tries = 0; tries < 900 && out.length < want; tries++) {
+    if (home && out.length % 3 === 1 && tries < 250 && indoors()) continue;
     const s = shelters[Math.floor(rnd() * shelters.length)], mate = out.length % 4 === 3 ? out[out.length - 1] : undefined;
     let q: number, r: number, turn: number;
     if (mate && tries % 3) { // company for the last one, face to face
@@ -439,11 +482,10 @@ function standing(p: Platform, at: (q: number) => Frame): Slot[] {
     if (!r) r = low + (high - low) * rnd(); else if (r < low || r > high) continue;
     if (blocked(q, r) || out.some((o) => Math.hypot(o.q - q, o.r - r) < 0.62)) continue;
     const f = at(q), dq = Math.cos(turn), dr = Math.sin(turn);
-    if (shed(f.x + f.nx * r, f.z + f.nz * r)) continue;
     const dx = f.tx * dq + f.nx * dr, dz = f.tz * dq + f.nz * dr;
     out.push({
       x: f.x + f.nx * r, y: f.y + here.h, z: f.z + f.nz * r, yaw: Math.atan2(-dx, -dz), q, r,
-      sheltered: shelters.some((o) => Math.abs(o.q - q) < o.along / 2 && r > o.r - o.across / 2),
+      sheltered: shelters.some((o) => !o.plan && Math.abs(o.q - q) < o.along / 2 && r > o.r - o.across / 2),
     });
   }
   return out;

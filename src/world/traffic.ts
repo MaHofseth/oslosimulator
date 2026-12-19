@@ -76,7 +76,8 @@ export class Traffic {
       at.makeRotationFromEuler(turn.set(o.pitch, o.yaw, o.roll, 'YXZ')).setPosition(o.x, o.y + lift, o.z);
       if (lift) at.multiply(down.makeTranslation(0, -lift, 0)); // tumbles about its middle
       for (const m of list) m.setMatrixAt(i, at);
-      list[0].setColorAt(i, colorOf(o));
+      list[0].setColorAt(i, o.wet ? mixed.copy(colorOf(o)).multiplyScalar(1 - 0.45 * o.wet) : colorOf(o));
+      if (o.wet) o.wet = Math.max(0, o.wet - dt / 25); // it dries
     };
     for (const o of movers) put(o, 0);
     for (const o of parked) put(o, 0);

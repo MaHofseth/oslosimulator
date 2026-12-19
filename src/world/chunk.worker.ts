@@ -20,7 +20,7 @@ export type Request =
   | { type: 'chunk' | 'paint' | 'tile'; id: number; key: string; weather: Weather }
   | { type: 'forget'; x: number; z: number; beyond: number };
 
-let terrain: Terrain, scenery: Scenery, tracks: Tracks, /** Outlines of buildings with their own models. */ halls: number[][] = [], shelters: { x: number; z: number }[] = [];
+let terrain: Terrain, scenery: Scenery, tracks: Tracks, /** Outlines of buildings with their own models. */ halls: number[][] = [], shelters: { x: number; z: number; /** Its own middle, and how far from there a corner of the map's hut may be. */ at: [number, number]; reach: number }[] = [];
 const painters = new Map<string, Painter>(), indices = new Map<string, Index2d>();
 const post = self as unknown as { postMessage(m: Result, transfer: Transferable[]): void };
 
@@ -43,7 +43,7 @@ const surroundings = {
 };
 
 /** The map's own waiting huts: left out where src/world/stops.ts puts up a shelter close by, else painted like its red huts. */
-const huts = (list: ChunkData['buildings']) => list.flatMap((b) => b.k !== 2 || b.h > 3.5 || tracks.platform(b.p[0], b.p[1]) > 2.5 ? [b]
+const huts = (list: ChunkData['buildings']) => list.flatMap((b) => b.k === 2 && b.h <= 3.5 && shelters.some((s) => Math.hypot(s.at[0] - b.p[0], s.at[1] - b.p[1]) < s.reach) ? [] : b.k !== 2 || b.h > 3.5 || tracks.platform(b.p[0], b.p[1]) > 2.5 ? [b]
   : shelters.some((s) => Math.hypot(s.x - b.p[0], s.z - b.p[1]) < 14) ? [] : [{ ...b, c: '#8a5244' }]);
 
 async function painter(key: string): Promise<Painter> {
@@ -97,7 +97,7 @@ async function handle(m: Request): Promise<void> {
     scenery = new Scenery(m.net, terrain);
     const network = new Network(m.net), platforms = layout(m.net);
     tracks = new Tracks(m.net, [...placePointSignals(network), ...placeLineSignals(network)].flatMap((s) => [s.x, s.z]), platformPoints(platforms));
-    shelters = platforms.flatMap((p) => p.items.filter((i) => i.kind === 'shelter'));
+    shelters = platforms.flatMap((p) => p.items.filter((i) => i.kind === 'shelter' || i.kind === 'house').map((i) => ({ x: i.x, z: i.z, at: [i.x + i.nx * i.r, i.z + i.nz * i.r], reach: i.house ? i.along / 2 + 2.5 : 0 })));
     halls = [...m.net.depots.flatMap((d) => d.buildings.map((b) => b.p)), ...(m.net.landmarks ?? []).map((l) => l.p)];
   } else if (m.type === 'forget') {
     terrain.forget(m.x, m.z, m.beyond);

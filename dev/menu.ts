@@ -9,8 +9,7 @@ const load = async (url: string): Promise<NetworkData> => {
 };
 const net = await load('/map/network.json');
 const menu = new Menu(net), log: unknown[] = [];
-const sky = { clear: '#8fb6d4', rain: '#7f8c95', snow: '#dfe6ea' };
-menu.onWeather = (w) => { log.push(w); document.body.style.background = sky[w]; };
+menu.onWeather = (w) => log.push(w);
 menu.onChoice = (m) => log.push(m);
 menu.onStart = (mode, weather) => { log.push({ start: mode, weather }); menu.hide(); setTimeout(() => menu.show(), 1500); };
 menu.show();

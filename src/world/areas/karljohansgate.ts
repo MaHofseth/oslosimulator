@@ -14,7 +14,7 @@ import { dressPark } from './karljohansgate/park';
 import { paving } from './karljohansgate/paving';
 import { SPECIAL } from './karljohansgate/special';
 import { alongS, dressStreet, sets, type Sets } from './karljohansgate/street';
-import { decals, glass, setts, slabs } from './karljohansgate/textures';
+import { decals, setts, slabs, windows } from './karljohansgate/textures';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, SMALL = 260;
 /** The street is cut into pieces, in metres along it, so that only those in view are drawn. */
@@ -67,7 +67,7 @@ export class KarlJohansGate implements Area {
 
   private *build(terrain: Terrain): Generator<void> {
     const y = (x: number, z: number): number => terrain.height(x, z) ?? 0, make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
-    const panes = glass(); yield;
+    const panes = windows(); yield;
     this.mat = {
       ...this.square.mat, glass: make({ map: panes, roughness: 0.3 }),
       decal: make({ map: decals(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),

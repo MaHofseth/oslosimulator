@@ -16,11 +16,17 @@ interface Slab { x: number; z: number; tx: number; tz: number; nx: number; nz: n
 export class Footing implements Ground {
   private readonly slabs = new Map<string, Slab[]>();
 
-  constructor(private readonly city: Pick<CityGround, 'height' | 'walls'>, platforms: readonly Pick<Platform, 'runs'>[], private readonly floors: readonly Floor[] = []) {
+  constructor(private readonly city: Pick<CityGround, 'height' | 'walls'>, platforms: readonly (Pick<Platform, 'runs'> & Partial<Pick<Platform, 'items'>>)[], private readonly floors: readonly Floor[] = []) {
+    const add = (s: Slab, ...at: (readonly [number, number])[]): void => { for (const k of new Set(at.map(([x, z]) => cell(x, z)))) { const list = this.slabs.get(k); if (list) list.push(s); else this.slabs.set(k, [s]); } };
+    // The floors of waiting houses come first, as they lie on the platforms.
+    for (const { items = [] } of platforms) for (const i of items) if (i.floor) {
+      const [e, q0, w, q1] = i.floor, { tx, tz, nx, nz, y } = i, at = (r: number, q: number) => [i.x + nx * r + tx * q, i.z + nz * r + tz * q] as const, [x, z] = at(0, q0);
+      add({ x, z, tx, tz, nx, nz, l: q1 - q0, e, w, y0: y, y1: y }, at(e, q0), at(e, q1), at(w, q0), at(w, q1));
+    }
     for (const { runs } of platforms) for (const run of runs) for (let i = 1; i < run.length; i++) {
       const a = run[i - 1], b = run[i], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
       const s: Slab = { x: a.x, z: a.z, tx: dx / l, tz: dz / l, nx: a.nx, nz: a.nz, l, e: Math.min(a.e, b.e), w: Math.max(a.w, b.w), y0: a.y + a.h, y1: b.y + b.h };
-      for (const k of new Set([a.e, a.w, b.w].flatMap((r) => [a, b].map((p) => cell(p.x + p.nx * r, p.z + p.nz * r))))) { const list = this.slabs.get(k); if (list) list.push(s); else this.slabs.set(k, [s]); }
+      add(s, ...[a.e, a.w, b.w].flatMap((r) => [a, b].map((p) => [p.x + p.nx * r, p.z + p.nz * r] as const)));
     }
   }
 

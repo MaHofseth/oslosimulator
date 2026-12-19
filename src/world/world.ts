@@ -42,18 +42,22 @@ export class World {
   /** Finished objects, brought into the scene a few at a time so the graphics card never gets a big upload at once. */
   private readonly queue: { bytes: number; chunk?: Chunk; show: () => THREE.Object3D }[] = [];
   private fresh: THREE.Object3D[] = [];
+  /** The last of those that have been in a picture since. */
+  private drawn: THREE.Object3D[] = [];
   private readonly last = new THREE.Vector3(Infinity, 0, 0);
   private readonly speed = new THREE.Vector2();
   private readonly forgot = new THREE.Vector2(Infinity, 0);
   private focus: { x: number; z: number }[] = [];
   /** A place being prepared by ready(). Kept loaded until the camera has arrived. */
   private anchor: { x: number; z: number } | undefined;
+  private calls = 0;
   private tick = 0;
   private readonly chosen = new Map<number, number>();
   private readonly bars: THREE.InstancedMesh;
   private readonly esses: THREE.InstancedMesh;
   private posts: SignalPost[] = [];
   private warm: THREE.Group | undefined;
+  private pictures = 0;
   /** For tests: what streaming cost on the main thread in the last update, in ms. */
   cost = 0;
   private received = 0;
@@ -95,7 +99,10 @@ export class World {
     const ahead = Math.min(3, 250 / (this.speed.length() + 1)); // load a little more in the direction of travel
     this.focus = [{ x: camera.x, z: camera.z }, { x: camera.x + this.speed.x * ahead, z: camera.z + this.speed.y * ahead }];
     if (this.anchor && Math.hypot(this.anchor.x - camera.x, this.anchor.z - camera.z) < 150) this.anchor = undefined;
+    for (const o of this.drawn) o.frustumCulled = true;
+    if (this.warm && ++this.pictures > 4) { this.warm.removeFromParent(); this.warm = undefined; }
     this.stream();
+    this.drawn = this.fresh; this.fresh = [];
     if (this.tick % 15 === 0) this.posts = [...this.chunks.values()].flatMap((c) => c.signals.filter((s) => Math.hypot(s.x - camera.x, s.z - camera.z) < SIGNAL_RANGE)).slice(0, MAX_LAMPS);
     if (Math.hypot(camera.x - this.forgot.x, camera.z - this.forgot.y) > 400) {
       this.forgot.set(camera.x, camera.z);
@@ -105,14 +112,20 @@ export class World {
     this.received = 0;
   }
 
-  /** Resolves once everything the fog does not hide around a point is in the scene. Works without update() being called. */
+  /**
+   * Resolves once everything the fog does not hide around a point is in the scene, or once another place is asked for.
+   * Works without update() being called, as behind the menu.
+   */
   async ready(x: number, z: number): Promise<void> {
-    const here = { x, z };
+    const here = { x, z }, call = ++this.calls;
     this.anchor = here;
     while (!this.complete(here)) {
       const before = this.tick;
       await new Promise((r) => setTimeout(r, 30));
-      if (this.tick === before) this.stream(4); // nobody is drawing yet
+      if (call !== this.calls) return;
+      if (this.tick !== before) continue;
+      this.focus = []; // nobody is looking, so wherever the camera was does not matter
+      this.stream(Infinity); // nor can a picture be held up
     }
   }
 
@@ -166,9 +179,6 @@ export class World {
 
   private stream(hurry = 1): void {
     this.tick++;
-    for (const o of this.fresh) o.frustumCulled = true;
-    this.fresh = [];
-    if (this.warm && this.tick > 4) { this.warm.removeFromParent(); this.warm = undefined; }
     let left = BYTES_PER_FRAME * hurry;
     while (this.queue.length && left > 0) {
       const q = this.queue.shift()!;

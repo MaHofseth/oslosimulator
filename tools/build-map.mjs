@@ -43,6 +43,7 @@ osm.routes = osm.routes.map((route) => CORRECTIONS.filter((c) => c.routes.includ
   }
   return { ...r, tags: { ...r.tags, from, to, name: `${r.tags.ref} ${from} → ${to}` }, members: [...members.slice(0, at), ...extra, ...members.slice(at)] };
 }, route));
+// Line 11 is there to be driven, though it does not run now and so has no timetable.
 // Line 15 runs in place of 11 while the Briskeby line is rebuilt (Ruter's timetable from 5 January 2026; SL18s may not use
 // the Briskeby line, D02421 part 8). OSM has no relation for it: it is line 12 with the stretch between two stops taken from 13.
 const splice = (base, via, id, [a, b]) => {
@@ -60,7 +61,7 @@ const splice = (base, via, id, [a, b]) => {
 };
 {
   const route = (id) => osm.routes.find((r) => r.id === id);
-  osm.routes = [...osm.routes.filter((r) => r.tags.ref !== '11'), splice(route(3221098), route(3201249), 15.1, [338425780, 1100442073]), splice(route(3221099), route(3449391), 15.2, [4703406041, 1180687348])];
+  osm.routes = [...osm.routes, splice(route(3221098), route(3201249), 15.1, [338425780, 1100442073]), splice(route(3221099), route(3449391), 15.2, [4703406041, 1180687348])];
 }
 // Modelled by hand in src/world. `h` is a rough overall height; the models use their own sources.
 const LANDMARKS = [{ id: 'radhuset', way: 24900009, h: 66 }, { id: 'stortinget', way: 29132806, h: 22 }, { id: 'nationaltheatret', way: 4368869, h: 15 },
@@ -84,10 +85,52 @@ const STREET = {
     112507914, 669476330, 112509661, 112509646, 112509649, 669476310, 112500582, 112500575, 112500566, 112495453, 112495391, 112495428, 112495411, 111830206, 111830208, 980237644, 1040907151],
   relation: [13931030, 13943073, 9313000, 9312397, 7008092, 9312995, 9313003, 8593888, 9313004, 9312413, 9312402, 7008088],
 };
-const PART = 1041933866; // the higher part of Arkaden, drawn inside the outline of the whole
-for (const [type, list] of Object.entries(STREET)) for (const n of list) {
+// Drawn inside the outline of another: the higher part of Arkaden, the round hall on Bogstadveien 36, a shed behind 37, and Riddervolds gate 2 as part of a pair.
+const PARTS = [1041933866, 129247130, 671348250, 15088321];
+// The same for Bogstadveien, Holtegata, Briskeby, Riddervolds gate and Inkognitogata, along line 11 (src/world/areas/briskeby/).
+const BRISKEBY = {
+  way: [129148706, 129148703, 129148712, 129149048, 129149042, 129149791, 129149794, 129247154, 129247132, 129247145, 129247135, 129247161, 129247157, 129247315, 129247323, 116386886, 116386889, 116386916, 116268946, 116268940,
+    116315837, 116315829, 116315838, 116315851, 116315834, 415270740, 128799194, 128799190, 128799181, 128799179, 128824953, 128824994, 128824949, 128824948, 128824964, 128824947, 128825366, 671348254, 671348252, 671348242,
+    128825371, 128825375, 128825370, 128825349, 128825348, 128825593, 128846247, 116315314, 116315305, 116268942, 116268956, 116268949, 108570400, 108522799, 668983369, 108522794, 108570402, 108522801, 108570399, 108522800,
+    108570411, 668983368, 116268955, 129367164, 129367182, 129367167, 129367177, 129367176, 129367162, 108570417, 129376652, 129376609, 129376631, 129376620, 129376623, 129376628, 129376625, 132876524, 669210853, 132876526,
+    132846076, 132846075, 132846073, 132846080, 124456523, 132846038, 124456524, 124456521, 132841721, 668983397, 132690909, 132690915, 132841729, 132841743, 132691922, 132691934, 132841709, 132841716,
+    132766140, 132841720, 668983406, 132841764, 132841725, 132766143, 132766100, 132766107, 132766113, 836037901, 132766375, 132766365, 132766142, 132766120, 132766122, 132766131, 132766367, 132766125, 132766145, 132766377],
+  relation: [1742892, 9308450, 13920122],
+};
+// Solli plass and Frognerveien (src/world/areas/frogner/).
+const FROGNER = {
+  way: [88580249, 88580316, 88580259, 88580281, 88580288, 88580296, 88639595, 88639609, 88639608, 88639604, 88639590, 134563624, 88639599, 253145762,
+    1040016659, 669285220, 669285261, 669285221, 88639594, 132766720, 132766713, 88561782, 132844449, 132844458, 132844468, 132844470, 88561802, 88270540,
+    132844452, 132844471, 88270542, 88270533, 88270538, 132873852, 669155388, 669155382, 88267391, 88267399, 88267396, 132966232, 132966849, 132966235,
+    133196330, 133196360, 133196384, 132846427, 133328240, 133328225, 133196349, 133196388, 133328226, 133328232, 133198339, 133325175, 133325182, 133325185,
+    133325189, 133325167, 133325188, 133319758, 133319744, 88051947, 669155317, 669155314, 669155319],
+  relation: [9305699],
+};
+// Grünerløkka and Torshov, along lines 11, 12 and 18 (src/world/areas/lokka/).
+const LOKKA = {
+  way: [
+    105615401, 105615393, 105721053, 105721044, 105721033, 105721048, 105872945, 105872954, 105873017, 105872952, 105872995, 105872957, 105873000, 105872990, 106090830, 106090828, 106090804, 106090807, 106090816,
+    106090822, 106090811, 106090806, 113080246, 1031362260, 113080238, 113080232, 113080263, 113080252, 113080241, 113071918, 113071897, 113071894, 1031362537, 113071875, 113071912, 113500978, 113500990, 113500980, 113500993,
+    113500973, 113500970, 113071885, 113071908, 113071880, 113067693, 113067720, 113067794, 113067762, 113067740, 113067681, 70228013, 70228001, 70228015, 70228018, 70228011, 70228005, 70498502, 70498508, 70498509,
+    70498512, 70498506, 70498505, 113486608, 113486594, 113486619, 113486635, 113113969, 113113948, 113113966, 113113963, 113485499, 113485501, 113485513, 113485498, 113485496, 113485492, 113113535, 113113538,
+    113113556, 113113537, 113113555, 113127056, 113131247, 113131235, 113131218, 113131250, 113131274, 1031362559, 113503303, 113503326, 113503297, 113503306, 113628784, 1031709206, 72756639, 1031709192,
+    1031709194, 1031709191, 72756620, 1031709199, 1031709190, 72756607, 1031709310, 1031709209, 72756616, 1031709208, 1031709193, 1031709202, 72756634, 1031709197, 1031709198, 1031709195, 129296266, 113486604,
+    108228045, 105872949, 108324384, 124634170],
+  relation: [13803838],
+};
+// Lines 17 and 18 from the court house to Blindern (src/world/areas/bislett/).
+const BISLETT = {
+  way: [32448520, 5042466, 301901698, 671603525, 116408554, 116316726, 115277339, 115277341, 115277922, 114997221, 114997216, 114997211, 114895773, 115011568, 941809262, 114727813, 5012016, 5012028, 5012029, 69214589, 94984893],
+  relation: [13920123, 1603739],
+};
+// Between Middelalderparken and Holtet, along lines 13 and 19 (src/world/areas/ekeberg.ts).
+const EKEBERG = {
+  way: [111546665, 111546660, 111548124, 111548130, 111548135, 111548115, 111548126, 111548131, 111548119, 111548138, 111548122, 111548125, 111548118,
+    111555053, 111555033, 111555050, 111556682, 115901284, 115901299, 1285854246, 258334865, 720699886, 137620239],
+};
+for (const [short, street] of Object.entries({ kj: STREET, br: BRISKEBY, fr: FROGNER, gl: LOKKA, bi: BISLETT, ek: EKEBERG })) for (const [type, list] of Object.entries(street)) for (const n of list) {
   const e = osm.index.get(`${type}/${n}`);
-  LANDMARKS.push({ id: `kj-${n}`, [type]: n, h: Math.round(heightOf(e, area(geo.polygons(e)[0].outer)) * 10) / 10 });
+  LANDMARKS.push({ id: `${short}-${n}`, [type]: n, h: Math.round(heightOf(e, area(geo.polygons(e)[0].outer)) * 10) / 10 });
 }
 
 // ---------- railway ----------
@@ -114,7 +157,7 @@ log(`track solved, ${edges.length} edges, moved at most ${plan.moved.toFixed(2)}
 const landmarks = LANDMARKS.map((l) => ({ ...l, shape: geo.polygons(osm.index.get(l.relation ? `relation/${l.relation}` : `way/${l.way}`))[0] }));
 // Big Dipper's floor as a fine net of points, in the frame of src/world/areas/bigdipper/place.ts.
 const shopFloor = Array.from({ length: 11 * 20 }, (_, i) => { const u = i % 11, v = Math.floor(i / 11); return [969.2 + 0.6273 * u - 0.7788 * v, 538.6 - 0.7788 * u - 0.6273 * v]; });
-const world = buildWorld({ osm, geo, edges, heights, skip: new Set([...DEPOT_WAYS, PART, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }] });
+const world = buildWorld({ osm, geo, edges, heights, skip: new Set([...DEPOT_WAYS, ...PARTS, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }] });
 const round = (v) => Math.round(v * 10) / 10, ring = (r) => r.slice(0, -1).flatMap(([x, z]) => [round(x), round(z)]);
 
 const link = ({ edge, dir }) => ({ edge, dir });

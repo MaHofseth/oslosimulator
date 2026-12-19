@@ -137,6 +137,13 @@ export class Sound {
   hinge(): void { this.burst(1800, 700, 0.07, 0.5); this.strike([620, 655], 0.03, 0.4, 0.05); this.burst(420, 120, 0.12, 0.12); }
   scan(): void { this.strike([1980], 0.1, 0.09); }
   paid(): void { this.strike([1320], 0.12, 0.14); this.strike([1760], 0.14, 0.3, 0.13); }
+  /** What the hands do: water out of a toy, water landing, a mouthful, a lighter, breath through a cigarette, and a glass being filled. */
+  squirt(): void { this.burst(6200, 3100, 0.045, 0.16); }
+  splash(): void { this.burst(3200, 900, 0.035, 0.12); }
+  sip(): void { for (const d of [0.62, 0.95]) { this.burst(1500, 420, 0.06, 0.2, d); this.strike([190, 260], 0.05, 0.12, d + 0.14); } }
+  lighter(): void { this.burst(9000, 3500, 0.12, 0.05); this.burst(9000, 3500, 0.1, 0.05, 0.16); this.burst(900, 260, 0.07, 0.5, 0.2); }
+  puff(): void { this.burst(3800, 2600, 0.03, 0.55, 0.45); this.burst(1700, 500, 0.055, 0.9, 1.45); }
+  pour(): void { for (let i = 0; i < 6; i++) { this.burst(1100 + i * 190, 500 + i * 120, 0.045, 0.2, i * 0.11); this.strike([300 + i * 55], 0.02, 0.1, i * 0.11); } }
   alarm(): void { for (const d of [0, 0.24, 0.48]) this.strike([2350, 2810], 0.14, 0.2, d); }
 
   /** `loose`: off its rails, where the wheels grind along the street. */
@@ -188,9 +195,9 @@ export class Sound {
   }
 
   /** A burst of noise that closes down from one pitch to another. */
-  private burst(from: number, to: number, level: number, decay: number): void {
+  private burst(from: number, to: number, level: number, decay: number, delay = 0): void {
     if (!this.ctx || !this.noise) return;
-    const t = this.ctx.currentTime, src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    const t = this.ctx.currentTime + delay, src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass';
     f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + decay);
     g.gain.setValueAtTime(level, t); g.gain.exponentialRampToValueAtTime(0.0001, t + decay);

@@ -33,6 +33,7 @@ interface Narrow { sides: { edge: number; from: number; to: number }[]; holder?:
 const NEAR = 1000, GONE = 1300; // metres: where a tram becomes real, and stops being so
 const EARLY = 75, DWELL = 18, LINGER = 25; // seconds before departure at the first stop, at a stop, and after the last
 const STEP = 2.5, GAP = 3, TOUCH = 2.1, CROSS = 1.9; // metres: between places looked at, kept to the next tram, and from middle to middle where trams would meet
+const BEHIND = 90; // seconds after another tram has left a stop until the next can be done there
 const CLEAR = 14; // metres before a place where tracks meet that a tram must stop to leave room for another
 const THINK = 0.2, REDRAW = 0.1, JAM = 60; // seconds: between looks ahead, between notes of where everybody is, and until a jam is cleared
 
@@ -40,6 +41,8 @@ export class Fleet {
   readonly runners: Runner[] = [];
   /** Seconds of the timetable's day, which may go on past midnight. */
   clock = 0;
+  /** Times for a line that has no timetable, as `begin` was given them but with room for the trams ahead. */
+  planned?: number[];
   /** What the player does instead, as a trip's key. */
   private own = '';
   private trips: Trip[] = [];
@@ -56,23 +59,49 @@ export class Fleet {
   constructor(private readonly network: Network, private readonly table: Timetable, private readonly random: () => number = Math.random, private readonly near = NEAR) { this.narrows = narrows(network); }
 
   /**
-   * A new shift at a certain time. Whoever drives a line gets its nearest departure, and the clock is set by it.
-   * At night, when hardly any tram is out, it is noon instead. Returns the departure, in seconds of the day.
+   * A new shift at a certain time. Whoever drives a line gets the nearest departure from stop `from` of it, and the clock is
+   * set by that. At night, when hardly any tram is out, it is noon instead. Returns the departure, in seconds of the day, or
+   * nothing for a line that has none: that one starts within a quarter of an hour, where `times` (seconds from the start to
+   * each of its stops) fit best between the other trams, and `planned` says when it can be where.
    */
-  begin(now: { day: number; seconds: number }, line?: { line: string; dir: 0 | 1 }): number | undefined {
+  begin(now: { day: number; seconds: number }, line?: { line: string; dir: 0 | 1; from?: number }, times: number[] = []): number | undefined {
     this.clear();
     this.load(now.day);
     this.clock = now.seconds;
     if (this.trips.filter((t) => t.at[0] <= this.clock && t.at[t.at.length - 1] >= this.clock).length < 8) this.clock = 12 * 3600 + (this.clock % 3600);
-    this.own = '';
+    this.own = ''; this.planned = undefined;
     if (!line) return undefined;
-    const mine = this.trips.filter((t) => t.line === line.line && t.dir === line.dir && t.from === 0), off = (t: Trip) => Math.abs(t.at[0] - this.clock);
-    if (!mine.length) return undefined;
+    const { from = 0 } = line, leaves = (t: Trip) => t.at[from - t.from], off = (t: Trip) => Math.abs(leaves(t) - this.clock);
+    const mine = this.trips.filter((t) => t.line === line.line && t.dir === line.dir && t.from <= from && from < t.from + t.at.length - 1);
+    if (!mine.length) { this.clock += this.fit(line.line, line.dir, from, times); return undefined; }
     const trip = mine.reduce((a, b) => (off(b) < off(a) ? b : a));
     this.own = trip.key;
-    this.clock = trip.at[0] - DWELL;
-    return trip.at[0];
+    this.clock = leaves(trip) - DWELL;
+    return leaves(trip);
   }
+  /**
+   * For a line without a timetable. The others keep to the real one, which is slower than the player's, so whoever comes along is
+   * soon behind somebody. Tries every half minute to start, and keeps the one held up least, with what is left of it in `planned`.
+   */
+  private fit(line: string, dir: 0 | 1, from: number, times: number[]): number {
+    const { lines } = this.network.data, sites = lines.find((l) => l.id === line)!.dirs[dir].stops.slice(from), calls = new Map<number, { t: Trip; at: number }[]>(sites.map((s) => [s, []]));
+    for (const t of this.trips) { const { stops } = lines.find((l) => l.id === t.line)!.dirs[t.dir]; t.at.forEach((at, i) => calls.get(stops[t.from + i])?.push({ t, at })); }
+    let best = Infinity, wait = 0;
+    for (let w = 0; w < 900; w += 30) {
+      const plan: number[] = []; let held = 0, first = new Set<Trip>();
+      times.forEach((t, i) => {
+        const now = this.clock + w + t + held, before = new Set<Trip>();
+        let free = now;
+        for (const c of calls.get(sites[i]) ?? []) if (first.has(c.t) || c.at < now) { before.add(c.t); free = Math.max(free, c.at + BEHIND); }
+        held += free - now; first = before;
+        plan.push(t + held);
+      });
+      if (held < best) { best = held; wait = w; this.planned = plan; }
+    }
+    return wait;
+  }
+  /** Whether a line has trams of its own in the timetable. Without a timetable nobody knows, so they all do. */
+  runs(line: string): boolean { const has = this.table.days.some((d) => Object.keys(d).length); return !has || this.table.days.some((d) => d[line]?.some((dir) => dir.trips.length)); }
   clear(): void { this.runners.length = 0; this.shapes.length = 0; this.finished.clear(); for (const n of this.narrows) n.holder = undefined; this.scan = 0; this.last = undefined; }
 
   /** `me` is the tram that is not the fleet's own: the player's, or the one the fagleder looks after. */

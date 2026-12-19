@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { STOP_MARGIN, type Service } from '../sim/service';
 import type { Weather } from '../sim/tram';
+import { crowds } from '../world/stops/manners';
 import { dress, FIELDS, LOOK, wardrobe } from '../world/stops/people';
 import { CUSHION, FLOOR, K, SECTIONS } from './plan';
 import { Cabin, CROWD, OUTSIDE, PLACES, SEATED, doorstep, type Rider } from './riders/plan';
@@ -52,6 +53,7 @@ export class Riders {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 21);
     this.mesh.count = 0; this.mesh.visible = false; this.mesh.matrixAutoUpdate = false;
+    crowds.add(this.mesh);
     this.matrices = this.mesh.instanceMatrix.array as Float32Array;
   }
 

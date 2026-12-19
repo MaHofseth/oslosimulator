@@ -4,7 +4,7 @@ import { CLEAR, CROSS, LENGTH, LINE, TRAMS, along } from './line';
 
 type Spot = [x: number, z: number];
 /** A patch of paving: corners in order, and the directions its courses follow. `css` tints it. */
-interface Patch { p: Spot[]; s0: number; dx: number; dz: number; css: string }
+export interface Patch { p: Spot[]; s0: number; dx: number; dz: number; css: string }
 
 const PALE = '#ffffff', KERB = '#d9d6cf', ROAD = 3.9;
 /** Pedestrian from here on; before it cars drive in the middle. */
@@ -25,7 +25,7 @@ function cut(p: Spot[], a: number, b: number, c: number): Spot[] {
 }
 
 /** Lies exactly on the ground: every patch is cut along the same triangles as the terrain (see ground.ts). `tile` is the size of the texture in metres. */
-function drape(terrain: Terrain, patches: Patch[], tile: number): THREE.BufferGeometry {
+export function drape(terrain: Terrain, patches: Patch[], tile: number): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [], css = new THREE.Color(), G = 10, h = (x: number, z: number): number => terrain.height(x, z) ?? 0;
   for (const { p, s0, dx, dz, css: tint } of patches) {
     const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), [ox, oz] = p[0];

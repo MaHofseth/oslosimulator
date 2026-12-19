@@ -7,6 +7,8 @@ import { STOP_WINDOW, type Notice, type Service } from './sim/service';
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector<T>(q)!;
 const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function text(el: HTMLElement, value: string): void { if (el.textContent !== value) el.textContent = value; }
+/** The stretch that the row of dots covers: this trip, wherever on the line it starts. */
+const span = ({ route }: Service) => { const first = route[0]?.s ?? 0; return { first, length: (route.at(-1)?.s ?? first + 1) - first || 1 }; };
 const ARROW = { left: '↰', straight: '↑', right: '↱' } as const;
 
 export class Hud {
@@ -22,6 +24,7 @@ export class Hud {
   private basket = document.createElement('section');
   private basketShown = '';
   private offer = document.createElement('p');
+  private dot = $('#dot');
   /** Set by main: the player clicked an option. */
   onPoints: (option: number) => void = () => {};
 
@@ -42,11 +45,11 @@ export class Hud {
 
   begin(service: Service): void {
     this.el.notices.replaceChildren();
-    const last = service.route.at(-1)?.s ?? 1;
+    const { first, length } = span(service);
     this.el.line.hidden = service.mode.kind === 'free';
     this.el.line.replaceChildren(...service.route.map((r) => {
       const li = document.createElement('li');
-      li.style.left = `${(r.s / last) * 100}%`;
+      li.style.left = `${((r.s - first) / length) * 100}%`;
       li.title = r.site.name;
       return li;
     }));
@@ -61,6 +64,17 @@ export class Hud {
     this.points.hidden = true;
     this.show(true);
   }
+
+  /** Which way to look and point is on. The dot stands in the middle while the mouse is locked. */
+  look(first: boolean, locked: boolean): void {
+    for (const b of document.querySelectorAll<HTMLElement>('.look-mode')) {
+      b.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${first ? '<circle cx="8" cy="8" r="5"/><path d="M8 0v4M8 12v4M0 8h4M12 8h4"/>' : '<path d="M4 1.5v11l3-2.6 1.9 4.4 1.9-.8L8.9 9.2h4z"/>'}</svg>${first ? 'First person' : 'Mouse mode'} <kbd>N</kbd>`;
+      b.title = first ? 'The mouse turns the view. Change to a free cursor' : 'The cursor is free, drag to look. Change to first person';
+    }
+    this.dot.hidden = !locked;
+  }
+  /** The dot grows while a click would do something. From outside there is nothing to click, so it is `shown` only by those who look with their own eyes. */
+  ready(on: boolean, shown = true): void { this.dot.classList.toggle('on', on); this.dot.classList.toggle('off', !shown); }
 
   /** Says what the thing under the pointer is for. */
   label(text?: string, x = 0, y = 0): void {
@@ -83,8 +97,8 @@ export class Hud {
 
   /** Switches between the panels for the vehicle and those for going on foot, which are the van's with a few changes. */
   walk(on: boolean, tram = false): void { const { classList } = this.el.root; classList.toggle('foot', on); if (tram) { classList.toggle('car', on); classList.remove('cab'); } this.basket.hidden = this.offer.hidden = true; this.basketShown = ''; }
-  /** Crosshairs and a trigger, while the gun is out. */
-  gun(on: boolean): void { this.el.root.classList.toggle('gun', on); }
+  /** Something in the hand, with a button that says what using it does, and crosshairs if it is for aiming. */
+  holds(what?: { use: string; aims: boolean }): void { const { classList } = this.el.root; classList.toggle('holds', !!what); classList.toggle('gun', !!what?.aims); if (what) text($('#use span'), what.use); }
   /** On foot: where one is, what E does right now, and the records in the hand. */
   updateWalk(place: string, offer: string | undefined, sale: Sale): void {
     if (place) { text(this.el.name, 'Big Dipper'); text(this.el.info, place); }
@@ -150,8 +164,8 @@ export class Hud {
     text(e.pax, String(tram.passengers));
     e.line.hidden = free;
     if (!free) {
-      const last = service.route.at(-1)!.s;
-      e.line.style.setProperty('--done', `${Math.min(100, (tram.s / last) * 100).toFixed(1)}%`);
+      const { first, length } = span(service);
+      e.line.style.setProperty('--done', `${Math.max(0, Math.min(100, ((tram.s - first) / length) * 100)).toFixed(1)}%`);
       service.results.forEach((r, i) => { if (e.line.children[i]) e.line.children[i].className = r.skipped ? 'skipped' : r.error === null ? 'missed' : 'done'; });
     }
     this.drawPoints(service, free);

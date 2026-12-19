@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Weather } from '../../sim/tram';
 import { random } from './layout';
+import { crowds, MANNERS, uniforms } from './manners';
 
 /**
  * One low-poly person with every garment in it. Each copy switches garments off and picks its colours,
@@ -128,8 +129,10 @@ vec3 settle(vec3 p) {
   return p;
 }
 #endif
+${MANNERS}
 vec3 dress(vec3 p) {
   if (!worn(part.y)) return vec3(0.);
+  p = look(p, iLook.z, uTime);
 #ifdef ABOARD
   if (part.y > 7.5 && part.y < 8.5) return vec3(0.); // umbrellas are down
 #endif
@@ -142,7 +145,7 @@ vec3 dress(vec3 p) {
   p = settle(p); still = 1. - .6 * iPose.x;
 #endif
   p.x += sin(t) * .012 * p.y * p.y * still; p.z += sin(t * .73 + 1.) * .008 * p.y * p.y * still;
-  return p;
+  return hop(p);
 }`;
 const COLOR = `
 float k = part.x;
@@ -201,14 +204,14 @@ export class Wardrobe {
   constructor() {
     this.aboard.defines = { ABOARD: '' };
     this.aboard.onBeforeCompile = (s) => {
-      s.uniforms.uTime = this.time;
+      Object.assign(s.uniforms, { uTime: this.time }, uniforms);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${HEAD}`)
         .replace('#include <begin_vertex>', `vec3 transformed = dress(position);\n${COLOR}`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <color_fragment>', 'diffuseColor.rgb = vCloth;');
     };
     this.material = new THREE.MeshStandardMaterial({ roughness: 0.92 });
     this.material.onBeforeCompile = (s) => {
-      s.uniforms.uTime = this.time;
+      Object.assign(s.uniforms, { uTime: this.time }, uniforms);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${HEAD}`)
         .replace('#include <begin_vertex>', `vec3 transformed = dress(position);\n${COLOR}`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;')
@@ -216,7 +219,7 @@ export class Wardrobe {
     };
     this.depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     this.depth.onBeforeCompile = (s) => {
-      s.uniforms.uTime = this.time;
+      Object.assign(s.uniforms, { uTime: this.time }, uniforms);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${HEAD}`).replace('#include <begin_vertex>', 'vec3 transformed = dress(position); vCloth = vec3(0.);');
     };
   }
@@ -241,6 +244,7 @@ export class Crowd {
     this.mesh.position.copy(origin);
     this.mesh.castShadow = true; this.mesh.receiveShadow = true;
     this.mesh.count = 0; this.mesh.visible = false;
+    crowds.add(this.mesh);
     if (sphere) this.mesh.boundingSphere = sphere; else this.mesh.frustumCulled = false;
   }
 

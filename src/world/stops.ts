@@ -3,7 +3,8 @@ import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
 import { Atlas, MINUTE_STEP, MINUTES } from './stops/atlas';
 import { buildPlatform, Builder, Faces, type Area } from './stops/build';
-import { layout, surface, type Platform } from './stops/layout';
+import { around } from './stops/ekeberg';
+import { layout, surface, type Item, type Platform } from './stops/layout';
 import { Crowd, Folk, wardrobe } from './stops/people';
 import { DOORS, K } from '../vehicle/plan';
 import type { Alighted, Riders } from '../vehicle/riders';
@@ -23,6 +24,8 @@ interface Place {
   folk: Folk;
   area: Block;
   x: number; z: number;
+  /** A house with walls to walk around. */
+  house?: Item;
   /** Who stands where; someone walking has left their slot. */
   here: Uint8Array;
   walkers: Walker[];
@@ -85,7 +88,7 @@ export class Stops {
       group.add(crowd.mesh);
       const block: Block = { group, sphere: new THREE.Sphere(sphere.center.clone().add(origin), sphere.radius), crowd, places: [], stale: true };
       for (const p of list) {
-        const m = middle(p), place: Place = { p, folk: new Folk(p.slots, p.site.id), area: block, x: m.x, z: m.z, here: new Uint8Array(p.slots.length), walkers: [], boarding: false, shown: -1 };
+        const m = middle(p), place: Place = { p, folk: new Folk(p.slots, p.site.id), area: block, x: m.x, z: m.z, house: p.items.find((i) => i.kind === 'shelter' && i.plan), here: new Uint8Array(p.slots.length), walkers: [], boarding: false, shown: -1 };
         block.places.push(place); byId[p.site.id] = place;
       }
       this.blocks.push(block);
@@ -265,7 +268,7 @@ export class Stops {
     const { car } = this;
     p.walkers = p.walkers.filter((w) => {
       if (w.goal === 'board' && car && !car.passable) this.send(p, w, 'place'); // the doors are closing
-      const dx = w.gx - w.x, dz = w.gz - w.z, left = Math.hypot(dx, dz), step = WALK * (w.goal === 'board' ? 1.3 : 1) * dt, slot = p.p.slots[w.slot];
+      const [tx, tz] = p.house ? past(p.house, w) : [w.gx, w.gz], dx = tx - w.x, dz = tz - w.z, left = Math.hypot(dx, dz), step = WALK * (w.goal === 'board' ? 1.3 : 1) * dt, slot = p.p.slots[w.slot];
       let face = w.yaw, moving = left > 0.03;
       if (moving) {
         const k = Math.min(1, step / left);
@@ -315,11 +318,17 @@ float seam(float g, float width, float px) { float d = abs(fract(g - .5) - .5); 
   else if (kind > 6.5 && kind < 7.5) { // ribs along the strip
     float far = clamp(px.y / .03, 0., 1.);
     diffuseColor.rgb *= mix(.72 + .5 * smoothstep(.3, .12, abs(fract(uv.y / .05) - .5)), .93, far) * (1. - .3 * seam(uv.x / .5, .012, px.x / .5));
-  } else if (kind > 7.5 && kind < 8.5) diffuseColor.rgb *= (.9 + .16 * mix(rnd2(vec2(floor(uv.x / .14), 3.)), .5, clamp(px.x * 8., 0., 1.))) * (1. - .45 * seam(uv.x / .14, .05, px.x / .14));
-  else if (kind > 8.5) { // rows of tiles
-    vec2 g = uv / vec2(.22, .32), w = px / vec2(.22, .32);
-    float far = clamp(max(w.x, w.y) * 1.6, 0., 1.);
-    diffuseColor.rgb *= mix(.72 + .5 * abs(sin(g.x * 3.1416)) * (.75 + .25 * fract(g.y)), 1., far);
+  } else if (kind > 9.5 && kind < 10.5) { // sawn wood: streaks along the grain, some bleached, and a little darker in the rain
+    float fine = clamp(px.x * 45., 0., 1.);
+    diffuseColor.rgb *= (.86 + .2 * cloud(vec2(uv.x * 7.5, uv.y * .35)) + .14 * mix(cloud(vec2(uv.x * 90., uv.y * 1.6)), .5, fine)) * (1. - .16 * uWet);
+  } else if (kind > 11.5) diffuseColor.rgb *= .8 + .2 * cloud(uv * 5.) + .24 * mix(cloud(uv * 34.), .5, clamp(max(px.x, px.y) * 30., 0., 1.)); // render
+  else if (kind > 7.5 && kind < 8.5) diffuseColor.rgb *= (.94 + .12 * mix(cloud(vec2(uv.x * 90., uv.y * 1.6)), .5, clamp(px.x * 45., 0., 1.))) * (.9 + .16 * mix(rnd2(vec2(floor(uv.x / .14), 3.)), .5, clamp(px.x * 8., 0., 1.))) * (1. - .45 * seam(uv.x / .14, .05, px.x / .14));
+  else if (kind > 8.5) { // rows of curved tiles; see below for how they catch the light
+    if (uv.x > -50.) {
+      vec2 g = uv / vec2(.21, .33), w = px / vec2(.21, .33);
+      float far = clamp(max(w.x, w.y) * 1.6, 0., 1.), tone = rnd2(floor(g + vec2(.5, 0.)));
+      diffuseColor.rgb *= mix((.8 + .4 * tone) * (1. - .6 * seam(g.x + .32, .035, w.x)) * (.62 + .38 * smoothstep(0., .1, fract(g.y))), .9, far);
+    }
   } else if (kind > 2.5) {
     vec2 g = uv / .075; float far = clamp(max(px.x, px.y) / .05, 0., 1.);
     float stud = smoothstep(.36, .24, length(fract(g) - .5));
@@ -332,7 +341,14 @@ float seam(float g, float width, float px) { float d = abs(fract(g - .5) - .5); 
   float lying = uSnow * smoothstep(.0, .22, top - .62 * patches) * step(.01, top);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .89, .93) * (.93 + .07 * patches), lying * mix(.82, 1., step(.95, top)));
 }`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .38, uWet * (1. - uSnow) * step(.01, vSurf.w));');
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (vSurf.z > 10.5 && vSurf.z < 11.5) roughnessFactor = mix(.3, .9, uSnow);\nroughnessFactor = mix(roughnessFactor, .38, uWet * (1. - uSnow) * step(.01, vSurf.w));')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if (((vSurf.z > 8.5 && vSurf.z < 9.5) || (vSurf.z > 10.5 && vSurf.z < 11.5)) && vSurf.x > -50.) { // each tile is a wave across, and lies on the one below
+  vec2 u = vSurf.xy, a = dFdx(u), b = dFdy(u); vec3 p = dFdx(vViewPosition), q = dFdy(vViewPosition);
+  float turn = a.x * b.y - a.y * b.x; vec3 across = (p * b.y - q * a.y) * -sign(turn);
+  float l = length(across), far = clamp(max(length(vec2(a.x, b.x)) / .21, length(vec2(a.y, b.y)) / .33) * 1.4, 0., 1.);
+  if (l > 1e-9) normal = normalize(normal + across / l * cos(u.x / .21 * 6.2832) * .62 * (1. - far) * (1. - .75 * uSnow));
+}`);
     };
     return m;
   }
@@ -399,6 +415,11 @@ function point(p: Platform, q: number) {
   if (i < 0) i = all.length - 1;
   const a = all[Math.max(0, i - 1)], b = all[i], f = b.q > a.q ? Math.max(0, Math.min(1, (q - a.q) / (b.q - a.q))) : 0;
   return { x: a.x + (b.x - a.x) * f, y: a.y + a.h + (b.y + b.h - a.y - a.h) * f, z: a.z + (b.z - a.z) * f, nx: b.nx, nz: b.nz, tx: b.tx, tz: b.tz, e: a.e + (b.e - a.e) * f, w: a.w + (b.w - a.w) * f, from: all[0].q, to: all[all.length - 1].q };
+}
+/** Where to go first on the way to the goal, so as to get in and out of a house by its opening. */
+function past({ x, z, nx, nz, tx, tz, plan }: Item, w: Walker): [number, number] {
+  const own = (a: number, b: number): [number, number] => [(a - x) * nx + (b - z) * nz, (a - x) * tx + (b - z) * tz], via = around(plan!, own(w.x, w.z), own(w.gx, w.gz));
+  return via ? [x + nx * via[0] + tx * via[1], z + nz * via[0] + tz * via[1]] : [w.gx, w.gz];
 }
 const turned = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const OUT = new THREE.Vector3(), ONE: { looks: Float32Array; tall: Float32Array } = { looks: new Float32Array(0), tall: new Float32Array(1) };

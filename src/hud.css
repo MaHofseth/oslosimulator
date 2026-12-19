@@ -46,6 +46,7 @@ dialog::backdrop { background: rgb(10 18 24 / .35); }
 dialog h1 { margin-bottom: 10px; }
 dialog > button { width: 100%; background: var(--blue); color: #071018; font-weight: 600; padding: 13px; }
 dialog > button:hover { background: #7cbcec; } dialog > button:disabled { background: #2a3b45; color: var(--dim); cursor: wait; }
+#home { margin-top: 10px; background: #22323c; color: var(--ink); } #home:hover { background: #2c404c; }
 table { width: 100%; border-collapse: collapse; margin: 16px 0 22px; font-variant-numeric: tabular-nums; }
 th { text-align: left; color: var(--dim); font-weight: 500; } td, th { padding: 4px 0; } td:not(:first-child), th:not(:first-child) { text-align: right; }
 @media (max-width: 720px) { #line { display: none; } #next { min-width: 0; max-width: 55vw; } #buttons, #car-buttons, #loose-buttons { bottom: 150px; } #notices { top: 130px; width: 90vw; } kbd { display: none; } }
@@ -85,7 +86,7 @@ th { text-align: left; color: var(--dim); font-weight: 500; } td, th { padding: 
   #hud.cab #buttons { bottom: 6px; max-width: none; opacity: .7; }
   #hud.cab #buttons:is(:hover, :focus-within) { opacity: 1; }
   #hud.cab #buttons button { padding: 3px 9px; font-size: 13px; }
-  #hud.cab #buttons button:not(.boost, .superbrake, [data-key='KeyC'], [data-key='KeyV'], [data-key='KeyJ'], [data-key='KeyG']) { display: none; }
+  #hud.cab #buttons button:not(.boost, .superbrake, [data-key='KeyC'], [data-key='KeyV'], [data-key='KeyJ'], [data-key='KeyG'], [data-key='KeyN']) { display: none; }
 }
 #tip { position: absolute; left: 0; top: 0; background: var(--panel); border-radius: 8px; padding: 4px 10px; font-size: 14px; white-space: nowrap; }
 #tip[hidden] { display: none; }
@@ -117,8 +118,32 @@ th { text-align: left; color: var(--dim); font-weight: 500; } td, th { padding: 
 #basket .total { border-top: 1px solid rgb(255 255 255 / .18); margin-top: 4px; padding-top: 4px; font-size: 16px; } #basket .bag { color: var(--green); }
 #hud.foot #offer:not([hidden]) { display: block; position: absolute; left: 50%; top: 62%; translate: -50%; background: var(--panel); border-radius: 8px; padding: 7px 14px; max-width: calc(100vw - 32px); text-align: center; }
 #offer kbd { display: inline-block; margin: 0 8px 0 0; padding: 0 8px; border-radius: 5px; background: var(--ink); color: #111b21; font-weight: 700; }
-#crosshair, #hud:not(.gun) #foot-buttons [data-key='Space'] { display: none; }
+#crosshair, #hud:not(.holds) #use { display: none; }
+#use { background: #1f5f8d; touch-action: none; user-select: none; } #use:hover { background: #2876ad; } #use kbd { color: #cfe6f7; }
 #hud.foot.gun #crosshair { display: block; position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; translate: -50% -50%; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / .5), inset 0 0 0 1px rgb(0 0 0 / .5); pointer-events: none; }
+/* First person: a dot in the middle, and a ring where a click would do something. The button says which way of looking is on. */
+#dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; translate: -50% -50%; border-radius: 50%; background: rgb(255 255 255 / .8); box-shadow: 0 0 0 1px rgb(0 0 0 / .4); }
+#dot.on { width: 14px; height: 14px; background: none; border: 2px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .5), inset 0 0 0 1px rgb(0 0 0 / .5); }
+#dot[hidden], #dot.off, #hud.gun #dot:not(.on) { display: none; }
+.look-mode svg { width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+@media (hover: none), (pointer: coarse) { #hud .look-mode { display: none; } }
 #foot-pad { display: none; gap: 6px; width: 100%; } #foot-pad button { flex: 1; min-height: 56px; }
 @media (pointer: coarse) { #foot-pad { display: flex; } }
 @media (max-width: 720px) { #hud.foot #foot-buttons { bottom: 16px; } #hud.foot #basket:not([hidden]) { bottom: auto; top: 110px; width: min(230px, 55vw); } #offer kbd { display: none !important; } }
+
+/* The wheel of things to have in the hand. It covers the picture, so that the mouse does nothing else meanwhile. */
+#wheel { position: fixed !important; inset: 0; z-index: 4; padding: 0 !important; border-radius: 0 !important; background: radial-gradient(circle, rgb(10 18 24 / .42), rgb(10 18 24 / .16) 70%) !important; display: grid; place-content: center; justify-items: center; gap: 14px; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; animation: wheel-in .13s ease-out; }
+#wheel[hidden] { display: none; }
+#wheel .face { position: relative; width: min(400px, 92vw, 72dvh); aspect-ratio: 1; }
+#wheel .face > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#wheel path { transition: fill .1s; } #wheel .face > svg path { fill: var(--panel); stroke: transparent; stroke-width: 1.6; }
+#wheel .face > svg .held { stroke: var(--amber); } #wheel .face > svg .at { fill: #24506f; }
+#wheel button { position: absolute; translate: -50% -50%; width: 29%; padding: 4px 0; background: none; display: grid; justify-items: center; gap: 2px; font-size: clamp(12.5px, 3.4vw, 15px); line-height: 1.15; font-weight: 600; cursor: inherit; }
+#wheel button svg { width: clamp(30px, 10vw, 42px); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#wheel button kbd { margin: 0; line-height: 1; font-weight: 400; } #wheel button.at kbd { color: #cfe6f7; }
+#wheel button.no { color: var(--dim); } #wheel button.no:not(.middle) svg { opacity: .55; }
+#wheel button[aria-pressed='true'] { color: var(--amber); }
+#wheel .middle { left: 50%; top: 50%; width: 33%; aspect-ratio: 1; align-content: center; border-radius: 50%; background: var(--panel); font-size: clamp(12px, 3.1vw, 14px); } #wheel .middle svg { width: 24px; } #wheel .middle.at { background: #24506f; color: var(--ink); }
+#wheel > p { background: var(--panel); border-radius: 8px; padding: 7px 14px; min-height: 37px; max-width: 92vw; text-align: center; }
+@keyframes wheel-in { from { opacity: 0; scale: .96; } }
+@media (prefers-reduced-motion: reduce) { #wheel { animation: none; } #wheel path { transition: none; } }

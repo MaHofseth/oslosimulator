@@ -43,6 +43,13 @@ export const CLERK = { u: 6.5, v: 13.45 };
 /** Where the till is, on the counter. */
 export const TILL = { u: 6.9, v: 12.45, y: 1.05 };
 
+/** A bucket with a bouquet on the pavement, between the window and the door. */
+export const BUCKET = { u: 4.92, v: -0.36, y: PAVEMENT - 0.015 };
+/** Where the assistant puts flowers she is given: at her end of the counter, clear of the records and within her reach. */
+export const VASE = { u: 5.98, v: 12.71, y: 1.05 };
+/** Where she has moved them by the time she is given some more. */
+export const OLDER = { u: 5.64, v: 12.7, y: 1.05 };
+
 /** The way to the back office, a hole in the back wall of ROOM: [u0, u1, y0, y1]. Its leaf hangs on the u0 side and swings inwards. */
 export const STAFF_DOOR = [4.52, 5.38, 0, 2.08] as const;
 /** Inside of the office: free space between its walls. */

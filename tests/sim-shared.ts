@@ -41,7 +41,7 @@ export function testLines(weather: Weather): void {
   describe.skipIf(!hasMap)(`all lines in ${weather} weather`, () => {
     const network = hasMap ? loadMap() : undefined!;
     const routes = hasMap ? network.data.lines.flatMap((l) => ([0, 1] as const).map((dir) => ({ line: l.id, dir, to: l.dirs[dir].to }))) : [];
-    it('has twelve routes', () => expect(routes).toHaveLength(12));
+    it('has fourteen routes', () => expect(routes).toHaveLength(14));
     it.each(routes)('$line to $to', ({ line, dir }) => {
       const service = new Service(network, { kind: 'line', line, dir }, weather, () => 0.5);
       const slips = drive(service, () => service.finished), best = (service.route.length - 1) * 100;

@@ -1,5 +1,5 @@
 import type { NetworkData } from '../map';
-import { nearestStreet, type Spot } from '../sim/travel';
+import { besideStreet, nearestStreet, railsNear, type Spot } from '../sim/travel';
 import type { Weather } from '../sim/tram';
 import type { TramView, VanView } from '../world/traffic/drivers';
 import { HALF_TRAM, type Around, type City } from './around';
@@ -9,6 +9,7 @@ import { CarModel } from './model';
 import { Car, HULL, type Controls } from './physics';
 
 const WET = 0.25; // below this the fjord begins
+const OFF_RAILS = HALF_TRAM + HULL.r + 0.2; // metres from the middle of a track for a tram to get by
 
 /** The fagleder's van in the city: what it bumps into, how it gets back on the road, and how it looks. */
 export class Fagleder implements VanView {
@@ -38,8 +39,18 @@ export class Fagleder implements VanView {
 
   setWeather(w: Weather): void { this.car.weather = w; }
 
-  /** Puts the van down at rest on the street nearest to a place, or on the tracks if there is none. The city must be loaded there. */
+  /** Puts the van down at rest by the side of a street near a place, out of the way of trams. The city must be loaded there. */
   park(to: Spot): void {
+    this.around.gather(to, 'now');
+    const rails = railsNear(this.net.edges, to), at = besideStreet((x, z) => this.city.streets(x, z), to, ({ x, z, dx, dz }) => HULL.at.some((f) => {
+      const px = x + dx * f, pz = z + dz * f, y = this.city.height(px, pz);
+      return y === undefined || rails.some((r) => Math.hypot(r.x - px, r.z - pz) < OFF_RAILS) || !!this.ground.touch(px, pz, HULL.r + 0.15, y + 0.4, y + 2);
+    }));
+    if (!at) return this.recover(to);
+    this.stand(at.x, at.z, at);
+  }
+  /** Back on the very nearest street, whatever runs there, or on the tracks if there is none. */
+  recover(to: Spot = this): void {
     this.around.gather(to, 'now');
     const at = nearestStreet((x, z) => this.city.streets(x, z), to) ?? this.track(to);
     // Along the street until nothing is in the way.
@@ -49,10 +60,12 @@ export class Fagleder implements VanView {
       const px = at.x + at.dx * d, pz = at.z + at.dz * d, y = this.city.height(px, pz);
       if (y !== undefined && clear(px, pz, y)) { x = px; z = pz; break; }
     }
-    this.car.place(x, this.city.height(x, z) ?? 0, z, Math.atan2(-at.dx, -at.dz));
+    this.stand(x, z, at);
+  }
+  private stand(x: number, z: number, { dx, dz }: Spot): void {
+    this.car.place(x, this.city.height(x, z) ?? 0, z, Math.atan2(-dx, -dz));
     this.swim = 0;
   }
-  recover(): void { this.park(this); }
 
   private track({ x, z, dx, dz }: Spot): Spot {
     let best = Infinity, out: Spot = { x, z, dx, dz };

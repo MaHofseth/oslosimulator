@@ -27,7 +27,8 @@ export const DESIGNS: Record<string, Design> = {
  * dark: the older one, charcoal with chamfered front and yellow corner posts. `blue` is the same in blue.
  * pillar: flat white roof carried by an information pillar, on the rebuilt Lilleaker line.
  * modern: frosted panels, lit posters and a black totem, from 2020 on.
- * hut: red wooden waiting hut with a tiled roof, on the Ekeberg line. `shed` has a lean-to roof.
+ * hut: the red wooden house of the Ekeberg line. `shed` is the one of masonry with a lean-to roof at Ekebergparken. Which
+ * platform there has what is in ekeberg.ts.
  */
 export type Look = 'steel' | 'wing' | 'dark' | 'blue' | 'pillar' | 'modern' | 'hut' | 'shed';
 interface Size {
@@ -44,8 +45,8 @@ export const SHELTERS: Record<Look, Size> = {
   blue: { along: 4.2, roof: 1.5, behind: 0.05, ends: 1.2 },
   pillar: { along: 4.4, roof: 1.6, behind: 0.05, ends: 0.55 },
   modern: { along: 5.4, roof: 2.1, behind: 0.25, ends: 1.2 },
-  hut: { along: 4.2, roof: 2.7, behind: 0.3, ends: 2 },
-  shed: { along: 5.2, roof: 2.8, behind: 0.25, ends: 2.1 },
+  hut: { along: 5.1, roof: 3.2, behind: 0.34, ends: 2.52 },
+  shed: { along: 5.4, roof: 3.1, behind: 0.15, ends: 2.4 },
 };
 
 const list = <T extends string>(names: Record<T, string>): Map<string, T> => new Map(Object.entries<string>(names).flatMap(([k, v]) => v.split(', ').map((n) => [n, k as T] as const)));
@@ -66,8 +67,6 @@ export const SHELTERED = new Set(['Gaustadalléen', 'Sinsenterrassen']);
 
 /** Where a house wall stands closer to the track than the platform would reach: metres from the track's centreline. */
 export const WALLS: Record<string, number> = { Tinghuset: 3.6, 'Oslo Hospital': 3.85, 'Biermanns gate': 4.4, Rosenborg: 3.3, Stortorvet: 5.2, 'Niels Juels gate': 4.8 };
-/** Small sheds on the map that stand in on a platform, as x, z. The map draws them, so everything else keeps away. */
-export const SHEDS: [number, number][] = [[3958.2, 6350.4]]; // Sæter
 
 /** Stops where every platform has a letter. */
 export const LETTERED = new Set(['Jernbanetorget', 'Stortorvet', 'Storgata', 'Nybrua', 'Middelalderparken']);
@@ -83,10 +82,13 @@ const FLOORS = {
   pavers: { paving: '#a19f9b', slabs: true, kerb: '#d3d0c8', kerbWidth: 0.36, warn: 'ribs', strip: '#5d6064', width: 0.34, gap: 0 },
   /** Asphalt, broad concrete kerb and a yellow line: lines on their own track outside town. */
   suburb: { paving: '#7d7c7b', slabs: false, kerb: '#d8d5cc', kerbWidth: 0.42, warn: 'line', strip: '#e2b422', width: 0.1, gap: 0.06 },
+  /** Asphalt with a white concrete kerb and pale studs right behind it: the Ekeberg line since it was rebuilt. */
+  garden: { paving: '#6f6f70', slabs: false, kerb: '#d5d3ca', kerbWidth: 0.38, warn: 'studs', strip: '#b7b4aa', width: 0.36, gap: 0 },
   quay: { paving: '#c3c1bb', slabs: true, kerb: '#cfccc4', kerbWidth: 0.3, warn: 'ribs', strip: '#5a5c5e', width: 0.34, gap: 0.2 },
 } satisfies Record<string, Floor>;
 const GROUND = list<keyof typeof FLOORS>({
   granite: 'Jernbanetorget, Nationaltheatret, Stortorvet, Øvre Slottsgate, Dronningens gate, Tinghuset, Tullinløkka, Bogstadveien, Majorstuen, Storgata, Nybrua, Middelalderparken, Aker brygge, Kontraskjæret',
+  garden: 'Sportsplassen, Holtet, Sørli, Kastellet, Bråten, Sæter, Ljabru',
   quay: 'Bjørvika', street: '', pavers: '', suburb: '',
 });
 export const floor = (name: string): Floor => {

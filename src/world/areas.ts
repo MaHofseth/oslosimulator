@@ -2,10 +2,15 @@ import * as THREE from 'three';
 import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
 import { BigDipper } from './areas/bigdipper';
+import { Bislett } from './areas/bislett';
 import { Bjorvika } from './areas/bjorvika';
+import { Briskeby } from './areas/briskeby';
+import { Ekeberg } from './areas/ekeberg';
+import { Frogner } from './areas/frogner';
 import { KarlJohan } from './areas/karljohan';
 import { KarlJohansGate } from './areas/karljohansgate';
 import type { Passing } from './areas/karljohansgate/crowd';
+import { Lokka } from './areas/lokka';
 import { Stortorvet } from './areas/stortorvet';
 import { Vestbanen } from './areas/vestbanen';
 
@@ -29,7 +34,7 @@ export class Areas implements Area {
   constructor(net: NetworkData) {
     this.dipper = new BigDipper(net);
     const square = new KarlJohan(net);
-    this.all = [this.dipper, square, new KarlJohansGate(net, square), new Vestbanen(net), new Bjorvika(net), new Stortorvet(net)];
+    this.all = [this.dipper, square, new KarlJohansGate(net, square), new Lokka(net, square), new Frogner(net, square), new Vestbanen(net), new Bjorvika(net), new Stortorvet(net), new Briskeby(net, square), new Bislett(net, square), new Ekeberg(net, square)];
     this.solids = this.all.flatMap((a) => a.solids);
     this.group.add(...this.all.map((a) => a.group));
   }

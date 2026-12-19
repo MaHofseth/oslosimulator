@@ -5,11 +5,13 @@ import { Company } from './car/company';
 import { Aboard, type Door } from './car/aboard';
 import { Around } from './car/around';
 import { Fagleder } from './car/fagleder';
-import { Gun } from './car/gun';
 import { Loose } from './car/loose';
 import { IDLE, type Controls } from './car/physics';
 import { Footing, WALK, Walker } from './car/walker';
+import { Hands } from './hands';
+import { thing } from './hands/kit';
 import { Hud } from './hud';
+import { Look, steady, turn } from './look';
 import type { NetworkData } from './map';
 import { color, Menu, type CarShift, type Livery } from './menu';
 import { lineFile } from './shop/lines';
@@ -17,12 +19,13 @@ import { Visit, type Offer } from './shop/visit';
 import { autopilot } from './sim/autopilot';
 import { Fleet, inOslo, type Runner, type Timetable } from './sim/fleet';
 import { Network, pointsKey } from './sim/network';
-import { Service, STOP_MARGIN } from './sim/service';
+import { Service, startOf, STOP_MARGIN } from './sim/service';
 import { TRAM, type Weather } from './sim/tram';
-import { toStop, toTrack } from './sim/travel';
+import { spotOf, toTrack } from './sim/travel';
 import type { Mode } from './sim/types';
 import { Travel, type Spot } from './travel';
 import { Vehicle } from './vehicle';
+import { DOORS, HALF, K } from './vehicle/plan';
 import { Areas } from './world/areas';
 import { ORIGIN as DIPPER, toPlace } from './world/areas/bigdipper/place';
 import { Depots } from './world/depots';
@@ -45,9 +48,9 @@ const SKY: Record<Weather, { top: string; haze: string; fog: [number, number]; s
 };
 const CAMERAS = ['cab', 'orbit', 'lineside', 'free'] as const;
 /** Vertical field of view, degrees. Wider in the cab, so that the panels and the platform edge are in sight. */
-/** Where the camera stands behind the menu, and what it looks at, in metres from the middle of the tram at Stortorvet. */
-const HOME = { x: -41.5, y: 12, z: 35, toX: -2, toY: 3, toZ: -2 };
 const FOV = { cab: 72, orbit: 62, lineside: 62, free: 62 };
+/** The middle of the view, and then a little to each side. */
+const BESIDE = [[0, 0], [0, -0.08], [0, 0.08], [-0.07, 0], [0.07, 0], [0, -0.18], [-0.14, -0.1], [0.14, -0.1], [0, 0.18]];
 /** In the van there is nothing to stand beside, so these follow each other. */
 const CAR_CAMERAS = [1, 0, 3];
 
@@ -92,7 +95,7 @@ async function main(): Promise<void> {
     const node = network.exit(at), back = realPoints(node.x, node.z)?.returns;
     if (back) network.returns.set(pointsKey(exits), back === 'left' ? 0 : 1);
   }
-  let service = postcard();
+  let service = new Service(network, { kind: 'free', depot: net.depots[0].id }); // stands in until the first drive
   const world = new World(net, { anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()), baseUrl: import.meta.env.BASE_URL });
   const stops = new Stops(net), depots = new Depots(net), landmarks = new Landmarks(net), square = new Jernbanetorget(net), areas = new Areas(net), pointSignals = new PointSignals(network), lineSignals = new LineSignals(network), traffic = new Traffic(net, world);
   // Points nobody has moved lie the way their signals say.
@@ -123,8 +126,20 @@ async function main(): Promise<void> {
     say: (line, meaning) => { void sound.say(lineFile(line)); hud.notice({ text: `“${meaning}”`, tone: 'info' }); },
     sound: (what) => sound[what](),
   });
-  const gun = new Gun();
-  scene.add(visit.hands, gun.group);
+  const hands = new Hands({
+    notice: (n) => hud.notice(n), sound: (what) => sound[what](), fire: () => fire(),
+    changed: (id) => hud.holds(id && thing(id)),
+    where: () => ({ shop: visit.inside, tram: inTram(), full: visit.sale.hand.length > 0 }),
+    town: () => {
+      const { ground } = surroundings(), feet = walker!;
+      return { feet, height: (x, z, y) => footing?.height(x, z, y) ?? world.height(x, z), clear: (ax, az, bx, bz, y) => ground.walls.clear(ax, az, bx, bz, y), car: (from, dir, far) => traffic.drivers.meets(from, dir, far).far, trams: [ours(), ...othersNear(feet)], roof: inTram() ? saloon : undefined };
+    },
+    soak: (at) => traffic.drivers.soak(at),
+  });
+  /** What whoever is on foot stands on. */
+  let footing: Footing | undefined;
+  $('#hud').append(hands.wheel.el);
+  scene.add(visit.hands, hands.group);
   hud.map.marks = [{ x: DIPPER.x, z: DIPPER.z, r: 10, color: '#3fd0a4' }];
 
   let weather: Weather = 'clear', running = false, paused = false, auto = false, autoUsed = false, cam = 0, leaving = false, announced = -1;
@@ -162,33 +177,51 @@ async function main(): Promise<void> {
   /** Where the doors open away from a platform: 1 right, -1 left. */
   let side = 1;
 
-  /** Behind the menu, a tram stands at Stortorvet. */
-  function postcard(): Service {
-    const s = new Service(network, { kind: 'line', line: '17', dir: 0 });
-    toStop(s, s.route.findIndex((r) => r.site.name === 'Stortorvet'));
-    return s;
-  }
-  /** True from when the menu opens until a drive has loaded: the camera then keeps to the postcard. */
-  let home = true;
+  /** True from when the menu opens until a drive has loaded. The menu hides everything, so nothing is drawn or driven. */
+  let home = true, loading = false;
+  /** What the menu stands at, and the line or the roam being driven, to do it again. */
+  let choice: Mode | CarShift | undefined, trip: Mode | undefined;
   function goHome(): void {
     running = driving = paused = leaving = false;
-    letGo(); board();
-    service = postcard();
-    fleet.clear(); trams.clear();
-    vehicle.setDestination('17', 'Grefsen stasjon');
+    letGo(); board(); point();
     home = true;
+    canvas.style.visibility = 'hidden'; // or the last picture could show through
     hud.show(false);
     menu.show();
+  }
+  /** Where a drive starts: at a platform, or in a depot or at a base. */
+  function where(mode: Mode | CarShift): Spot {
+    const dir = mode.kind === 'line' ? net.lines.find((l) => l.id === mode.line)!.dirs[mode.dir] : undefined;
+    const site = mode.kind === 'line' ? net.stops[dir!.stops[startOf(mode, dir!.stops.length)]] : net.stops.find((s) => s.id === mode.site);
+    if (site) return spotOf(network, site);
+    if (mode.kind === 'car') { const { x, z } = places.find((b) => b.id === mode.from) ?? places[0]; return { x, z, dx: 0, dz: -1 }; }
+    return spotOf(network, (net.depots.find((d) => mode.kind === 'free' && d.id === mode.depot) ?? net.depots[0]).start);
+  }
+  /** While the menu is open, the streets at the place chosen are fetched, so that there is less to wait for after the click. */
+  function prepare(): void {
+    if (!home || loading || !choice) return;
+    const { x, z } = where(choice);
+    void world.ready(x, z);
+  }
+  /** Out from behind the menu, once the first picture is there. */
+  function reveal(): void {
+    home = false; running = true;
+    advance(1 / 60); draw(1 / 60);
+    canvas.style.visibility = '';
+    menu.hide();
   }
 
   async function begin(mode: Mode): Promise<void> {
     running = driving = false;
     boost(false); board();
     sound.start(); // must happen inside the click that got us here
-    const trip = new Service(network, mode, weather), start = trip.path.pose(trip.tram.s);
+    const start = where(mode);
     await world.ready(start.x, start.z);
-    service = trip;
-    home = false;
+    trip = mode;
+    service = new Service(network, mode, weather);
+    trams.clear();
+    stops.overshoot = jolt = 0;
+    vehicle.update(service.tram, service.limit, false, 3); // whatever its doors did last
     service.onNotice = (n) => hud.notice(n);
     service.onDoors = (open) => { sound.doors(); doors(open); };
     service.onPoints = () => sound.points();
@@ -196,43 +229,43 @@ async function main(): Promise<void> {
     service.onLeftLine = () => vehicle.setDestination('', 'Ikke i trafikk');
     const line = mode.kind === 'line' ? net.lines.find((l) => l.id === mode.line)!.dirs[mode.dir] : undefined;
     vehicle.setDestination(mode.kind === 'line' ? mode.line : '', line?.to ?? 'Ikke i trafikk');
-    auto = autoUsed = paused = leaving = false; announced = -1; postAt = -Infinity; cam = 0;
-    menu.hide();
-    if (mode.kind === 'line') { announced = service.current?.site.id ?? -1; service.toggleDoors(); }
+    auto = autoUsed = paused = leaving = false; postAt = -Infinity; cam = 0; look = { yaw: 0, pitch: 0 };
+    announced = service.atStop ? service.current!.site.id : -1; // nobody has to be told where they are
+    if (mode.kind === 'line') service.toggleDoors();
     hud.begin(service);
-    const leaves = fleet.begin(inOslo(new Date()), mode.kind === 'line' ? mode : undefined);
+    const leaves = fleet.begin(inOslo(new Date()), mode.kind === 'line' ? { ...mode, from: startOf(mode, line!.stops.length) } : undefined, service.timetable);
+    if (fleet.planned) service.timetable = fleet.planned;
     if (leaves !== undefined) hud.notice({ text: `You drive the ${new Date(leaves * 1000).toISOString().slice(11, 16)} departure`, tone: 'info' });
-    running = true;
+    reveal();
   }
 
   /** A shift for the fagleder: the van is driven, and a tram nearby drives itself. */
-  async function patrol(from: Spot | string): Promise<void> {
+  async function patrol(from: string, site?: number): Promise<void> {
     running = false;
     boost(false); board();
-    const base = places.find((b) => b.id === from) ?? places[0], to = typeof from === 'string' ? { x: base.x, z: base.z, dx: 0, dz: -1 } : from;
+    const to = where({ kind: 'car', from, site });
     if (!van) {
-      const parked: THREE.Matrix4[] = [];
-      for (const site of depots.group.children) { const m = site.children.find((o) => o.name === 'parked') as THREE.InstancedMesh | undefined; for (let i = 0; m && i < m.count; i++) { const at = new THREE.Matrix4(); m.getMatrixAt(i, at); parked.push(at); } }
       van = new Fagleder(net, world, surroundings(), hud.map.canvas);
       van.onNotice = (text, tone) => hud.notice({ text, tone });
       van.onBump = (speed) => sound.crash(Math.min(0.9, speed / 14));
       scene.add(van.model.group);
       warm();
     }
-    van.setWeather(weather);
     sound.start();
     await world.ready(to.x, to.z);
-    home = false;
-    company = new Company(network, to, weather);
+    van.setWeather(weather);
+    trams.clear();
+    stops.overshoot = jolt = 0;
+    company = new Company(network, to, weather, Math.random, (line) => fleet.runs(line));
     tend();
     auto = autoUsed = paused = leaving = false; cam = 1; look = { yaw: 0, pitch: 0 };
     van.park(to);
     van.beacon = van.horn = false;
     trail.yaw = van.car.yaw;
-    menu.hide();
     hud.beginCar();
     fleet.begin(inOslo(new Date()));
-    driving = running = true;
+    driving = true;
+    reveal();
   }
   function tend(): void {
     service = company!.service;
@@ -241,8 +274,10 @@ async function main(): Promise<void> {
     vehicle.setDestination(line, to);
   }
   async function start(mode: Mode | CarShift): Promise<void> {
+    if (loading) return;
+    loading = true;
     menu.busy('Loading the streets…'); // or a second click would start all over again
-    try { await (mode.kind === 'car' ? patrol(mode.from) : begin(mode)); } finally { menu.busy(); }
+    try { await (mode.kind === 'car' ? patrol(mode.from, mode.site) : begin(mode)); } finally { loading = false; menu.busy(); }
   }
 
   /** The tram while it is off its rails. */
@@ -269,12 +304,12 @@ async function main(): Promise<void> {
     hud.notice({ text: 'Off the tracks! W and S to drive, A and D to steer, Space for the handbrake, J to get back on', tone: 'info' });
   }
   function rerail(text = 'Back on the tracks'): void {
-    const at = service.path.pose(service.tram.s);
+    const { tram, path, mode } = service;
     letGo();
-    toTrack(service, at);
+    toTrack(service, (back) => path.pose(tram.s - back));
     postAt = -Infinity;
     sound.points();
-    hud.notice({ text, tone: 'info' });
+    if (mode.kind === service.mode.kind) hud.notice({ text, tone: 'info' }); // else it has been said that the line is left
     void settle(service.path.pose(service.tram.s));
   }
   /** The tram has been put down somewhere else on the tracks. */
@@ -289,7 +324,7 @@ async function main(): Promise<void> {
   /** Out of the van, or up from the driver's seat into the saloon, to go on foot. The tram is left with the brakes on. */
   function alight(): void {
     if (driving ? van!.car.speed > 1 : service.tram.v > 0.05) return hud.notice({ text: driving ? 'Stop before you get out' : 'Stop before you leave the seat', tone: 'bad' });
-    const about = surroundings(), w = new Walker(new Footing(about.ground, stops.platforms, [areas.dipper.floor]));
+    const about = surroundings(), w = new Walker(footing = new Footing(about.ground, stops.platforms, [areas.dipper.floor]));
     if (driving) { if (!van!.alight(w)) return hud.notice({ text: 'No room to get out here', tone: 'bad' }); }
     else {
       const { tram, path } = service;
@@ -304,13 +339,13 @@ async function main(): Promise<void> {
     walker = w; cam = 1;
     if (driving) sound.doors();
     hud.walk(true, !driving);
-    hud.notice({ text: driving ? 'On foot: WASD to walk, drag to look, Shift to run, E to use things and to get back in' : 'You are in the saloon: WASD to walk, drag to look. E at a door opens and closes them, V puts you back in the seat', tone: 'info' });
+    hud.notice({ text: driving ? `On foot: WASD to walk, ${gaze.how} to look, Shift to run, E to use things and to get back in` : `You are in the saloon: WASD to walk, ${gaze.how} to look. E at a door opens and closes them, V puts you back in the seat`, tone: 'info' });
   }
   /** Back in the vehicle, or out of the game altogether. */
   function board(): void {
     if (!walker) return;
     letGo(); point();
-    draws(false); gun.group.visible = false;
+    using = false; hands.drop(); hands.group.visible = false;
     visit.leave();
     walker = undefined; look = { yaw: 0, pitch: 0 };
     if (van) { van.out = false; trail.yaw = van.car.yaw; }
@@ -320,20 +355,45 @@ async function main(): Promise<void> {
   /** What E does right now: what is in the middle of the view, the counter close by, or the van. */
   function offer(): Offer | undefined {
     if (!walker || CAMERAS[cam] === 'free') return undefined;
+    return (seen = aimed()) ?? visit.nearby(walker) ?? vehicleNear();
+  }
+  /** What was in the middle of the view when last looked into, as that is work. */
+  let seen: Offer | undefined;
+  /** What is in the middle of the view, of what one has to point at. */
+  function aimed(): Offer | undefined {
     // Sleeves are small and have gaps between them: if the very middle meets nothing, whatever is just beside it will do.
-    for (const [x, y] of visit.inside ? [[0, 0], [0, -0.08], [0, 0.08], [-0.07, 0], [0.07, 0], [0, -0.18], [-0.14, -0.1], [0.14, -0.1], [0, 0.18]] : []) {
+    for (const [x, y] of BESIDE) {
       pointer.setFromCamera(spot.set(x, y), camera);
-      const aimed = visit.aim(pointer);
-      if (aimed) return aimed;
+      const there = visit.aim(pointer);
+      if (there) return there;
     }
-    if (visit.atCounter(walker)) return visit.counter();
-    return vehicleNear();
+    return undefined;
+  }
+  /** What a click uses in first person: the same as E, but only what one looks at, as the click may be meant for what is in the hand. */
+  function faced(again = true): Offer | undefined {
+    if (!walker || paused || CAMERAS[cam] === 'free') return undefined;
+    const o = (again ? aimed() : seen) ?? (visit.inside ? undefined : vehicleNear());
+    if (!o || !/^(vehicle|doors|seat)$/.test(o.key)) return o;
+    const { position: from } = camera, way = camera.getWorldDirection(eye);
+    if (o.key === 'seat') return Math.abs(way.y) < 0.8 ? o : undefined;
+    /** Does the middle of the view pass within `r` metres of a place that is ahead? */
+    const past = (x: number, y: number, z: number, r: number) => { const dx = x - from.x, dy = y - from.y, dz = z - from.z, t = dx * way.x + dy * way.y + dz * way.z; return t > 0.6 * Math.hypot(dx, dy, dz) && Math.hypot(dx - way.x * t, dy - way.y * t, dz - way.z * t) < r; };
+    if (driving) { const { x, y, z, dx, dz } = van!; return [-1.4, 0, 1.4].some((d) => past(x + dx * d, y + 1, z + dz * d, 1.2)) ? o : undefined; }
+    if (saloon.inside) { const { index, side: on } = saloon.door(walker), at = saloon.at(on * HALF, DOORS[index].d * K); return past(at.x, at.y + 1.1, at.z, 1.1) ? o : undefined; }
+    for (let d = 0.2; d < 5; d += 0.2) if (saloon.covers(from.x + way.x * d, from.y + way.y * d, from.z + way.z * d)) return o;
+    return undefined;
   }
 
-  /** Takes the gun out or puts it away. */
-  function draws(out: boolean): void { gun.out = out; hud.gun(out); }
+  /** Uses what is in the hand. Water runs until it is let go of; for the rest it is the press that counts. */
+  function useHand(on: boolean): void {
+    if (on && (!walker || !running || paused || CAMERAS[cam] === 'free')) return;
+    using = on;
+    if (on) hands.use();
+  }
+  let using = false;
+  /** The gun goes off. */
   function fire(): void {
-    if (!walker || CAMERAS[cam] === 'free' || !gun.fire()) return;
+    if (!walker) return;
     const from = camera.position.clone(), dir = camera.getWorldDirection(new THREE.Vector3());
     sight.set(from, dir); sight.far = 150;
     let far = sight.intersectObjects(solids(), false)[0]?.distance ?? 150;
@@ -377,9 +437,9 @@ async function main(): Promise<void> {
       hud.notice({ text: 'Driving from the other cab', tone: 'info' });
     },
     Escape: () => {
+      if (gaze.justLost) return; // the same press has given the cursor back
       if (leaving && paused) return goHome();
-      letGo(); paused = leaving = true;
-      hud.notice({ text: 'Paused. Esc again for the menu, P to carry on', tone: 'info' });
+      rest();
     },
     KeyW: () => notch(1), ArrowUp: () => notch(1), KeyS: () => { if (!kicked) notch(-1); }, ArrowDown: () => { if (!kicked) notch(-1); }, // with Shift it is the super brake
     KeyX: () => { release(); service.tram.setNotch(0); },
@@ -388,12 +448,18 @@ async function main(): Promise<void> {
     KeyB: () => sound.bell(),
     KeyZ: () => { if (!service.tram.sand()) hud.notice({ text: 'No more sand for now: it needs 20 s at a standstill', tone: 'info' }); },
     KeyG: () => travel.show(),
+    KeyN: () => gaze.toggle(),
     KeyM: () => hud.notice({ text: sound.toggleMute() ? 'Sound off' : 'Sound on', tone: 'info' }),
     KeyP: () => { letGo(); paused = !paused; leaving = false; },
     KeyT: () => { auto = !auto; autoUsed ||= auto; if (auto) service.tram.emergency = service.tram.farebrems = false; hud.notice({ text: auto ? 'Autopilot driving' : 'You have control', tone: 'info' }); },
     KeyC: () => view(cam + 1),
     KeyF: () => view(CAMERAS[cam] === 'free' ? 0 : CAMERAS.indexOf('free')),
   };
+  /** Pauses, on the way to the menu. */
+  function rest(): void {
+    letGo(); paused = leaving = true;
+    hud.notice({ text: `Paused. Esc again for the menu, P${gaze.first ? ' or a click' : ''} to carry on`, tone: 'info' });
+  }
   /** The same in the van. Steering, the pedals and the horn are held, and read in `drive`. */
   const carKeys: typeof keys = {
     KeyE: () => alight(), KeyV: () => alight(),
@@ -401,30 +467,26 @@ async function main(): Promise<void> {
     KeyR: () => { van!.recover(); trail.yaw = van!.car.yaw; hud.notice({ text: 'Back on the street', tone: 'info' }); },
     KeyC: () => view(CAR_CAMERAS[(CAR_CAMERAS.indexOf(cam) + 1) % CAR_CAMERAS.length]),
     KeyF: () => view(CAMERAS[cam] === 'free' ? 1 : CAMERAS.indexOf('free')),
-    KeyM: keys.KeyM, KeyP: keys.KeyP, KeyG: keys.KeyG, Escape: keys.Escape,
+    KeyM: keys.KeyM, KeyN: keys.KeyN, KeyP: keys.KeyP, KeyG: keys.KeyG, Escape: keys.Escape,
   };
   /** And in the tram off its rails. */
   const looseKeys: typeof keys = {
     KeyJ: () => rerail(), KeyR: () => rerail(), KeyV: () => alight(), KeyE: () => alight(),
     KeyO: () => { if (loose()!.v) hud.notice({ text: 'Stop before you open the doors', tone: 'bad' }); else service.toggleDoors(); },
-    KeyC: carKeys.KeyC, KeyF: keys.KeyF, KeyB: keys.KeyB, KeyM: keys.KeyM, KeyP: keys.KeyP, KeyG: keys.KeyG, Escape: keys.Escape,
+    KeyC: carKeys.KeyC, KeyF: keys.KeyF, KeyB: keys.KeyB, KeyM: keys.KeyM, KeyN: keys.KeyN, KeyP: keys.KeyP, KeyG: keys.KeyG, Escape: keys.Escape,
   };
   /** And on foot. */
   const footKeys: typeof keys = {
     KeyE: () => { const o = offer(); if (o) o.use(); else hud.notice({ text: visit.inside ? 'Nothing in reach: look at a record, or go to the till' : inTram() ? 'Nothing to use here. The doors and the cab are what there is' : `Nothing to use here. Your ${driving ? 'van' : 'tram'} is where you left it`, tone: 'info' }); },
     KeyV: () => { if (driving) vehicleNear()?.use(); else if (saloon.close(walker!, 3)) board(); else hud.notice({ text: 'Your tram is too far away', tone: 'info' }); },
     KeyJ: () => { if (inTram()) { board(); handlers().KeyJ?.(); } },
-    KeyQ: () => {
-      if (visit.inside || inTram()) return hud.notice({ text: visit.inside ? 'Not in the shop' : 'Not in the tram', tone: 'info' });
-      draws(!gun.out);
-      if (gun.out) hud.notice({ text: 'Click or Space to fire, Q to put it away', tone: 'info' });
-    },
-    Space: () => fire(),
+    KeyQ: () => { letGo(); hands.toggle(quick); },
+    Space: () => { useHand(true); if (!down.has('Space')) using = false; },
     KeyR: () => visit.putBack(), KeyF: carKeys.KeyF, KeyL: () => { if (driving) carKeys.KeyL(); },
-    KeyM: keys.KeyM, KeyP: keys.KeyP, KeyG: keys.KeyG, Escape: keys.Escape,
+    KeyM: keys.KeyM, KeyN: keys.KeyN, KeyP: keys.KeyP, KeyG: keys.KeyG, Escape: keys.Escape,
   };
   const handlers = () => (walker ? footKeys : driving ? carKeys : loose() ? looseKeys : keys);
-  const ALWAYS = ['KeyP', 'KeyC', 'KeyF', 'KeyM', 'KeyG', 'Escape'], LEVER = /^(Key[WS]|Arrow(Up|Down))$/;
+  const ALWAYS = ['KeyP', 'KeyC', 'KeyF', 'KeyM', 'KeyN', 'KeyG', 'Escape'], LEVER = /^(Key[WS]|Arrow(Up|Down))$/;
   /** Does what a key is for, whether it was pressed, or stands on a button in the HUD or in the cab. */
   function act(code: string): void {
     if (!running || (paused && !ALWAYS.includes(code))) return;
@@ -437,7 +499,7 @@ async function main(): Promise<void> {
     // Take off from wherever the last camera was.
     fly.setFromQuaternion(camera.quaternion, 'YXZ');
     fly.z = 0;
-    hud.notice({ text: 'Free camera: WASD to fly, Q and E down and up, Shift faster, drag to look. F goes back', tone: 'info' });
+    hud.notice({ text: `Free camera: WASD to fly, Q and E down and up, Shift faster, ${gaze.how} to look. F goes back`, tone: 'info' });
   }
   /** Flies the free camera by the keys held down. Works while paused too. */
   function flyCamera(dt: number): void {
@@ -494,9 +556,10 @@ async function main(): Promise<void> {
   for (const b of document.querySelectorAll<HTMLElement>('[data-hold]')) holdable(b, (on) => { const code = b.dataset.hold!; if (code === 'KeyH') horn(on); else if (on) held.add(code); else held.delete(code); });
 
   const FLY = /^(Key[WASDQE]|Arrow\w+|Shift\w+)$/, STROLL = /^(Key[WASD]|Arrow\w+)$/, DRIVE = /^(Key[WASD]|Arrow\w+|Space)$/;
-  function letGo(): void { held.clear(); down.clear(); clamp(false); boost(false); horn(false); loosen(); }
+  function letGo(): void { held.clear(); down.clear(); using = false; clamp(false); boost(false); horn(false); loosen(); }
   addEventListener('keyup', (e) => {
     held.delete(e.code); down.delete(e.code);
+    if (e.code === 'Space') useHand(false);
     if (e.key === 'Shift') boost(false);
     if (e.code === 'KeyH') horn(false);
     if (!grip) cabin.press?.(undefined, false);
@@ -513,8 +576,11 @@ async function main(): Promise<void> {
     e.preventDefault();
     if (e.repeat && !LEVER.test(e.code)) return;
     if (!driving && !walker && !paused && !loose()) cabin.press?.(e.code, true);
-    act(e.code);
+    quick = e.code === 'KeyQ'; act(e.code); quick = false;
   });
+  /** It is a key that is pressed, which can be held, and not a button in the HUD. */
+  let quick = false;
+  holdable($('#use'), useHand);
   for (const nav of ['#buttons', '#car-buttons', '#loose-buttons', '#foot-buttons']) $(nav).addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
     if (!b?.dataset.key) return;
@@ -528,17 +594,19 @@ async function main(): Promise<void> {
   /** What the pointer holds in the cab. For the controller: where it was taken, and the notch it stood at. */
   let grip: { action: string; y: number; notch: number } | undefined, hovering: PointerEvent | undefined;
   const pointer = new THREE.Raycaster(), spot = new THREE.Vector2(), PER_NOTCH = 14 / 541; // of the window's height
-  function reach(e: PointerEvent): CabControl | undefined {
+  /** What is at a place in the picture, from -1 to 1 across and up. The very middle is 0, 0. */
+  function reach(x: number, y: number): CabControl | undefined {
     if (walker && running && !paused && CAMERAS[cam] !== 'free') {
-      pointer.setFromCamera(spot.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), camera);
+      pointer.setFromCamera(spot.set(x, y), camera);
       under = visit.aim(pointer);
       return under && { action: under.key, label: under.label };
     }
     if (!running || driving || CAMERAS[cam] !== 'cab' || !cabin.pick) return undefined;
     camera.updateMatrixWorld();
-    pointer.setFromCamera(spot.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), camera);
+    pointer.setFromCamera(spot.set(x, y), camera);
     return cabin.pick(pointer);
   }
+  const beneath = (e: PointerEvent) => reach((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
   /** What the mouse is over in the shop. */
   let under: Offer | undefined;
   /** One step beyond full brake is farebrems. */
@@ -585,37 +653,92 @@ async function main(): Promise<void> {
   function point(to?: CabControl): void {
     cabin.hover?.(to?.action);
     canvas.style.cursor = to ? 'pointer' : '';
-    hud.label(to?.label, hovering?.clientX, hovering?.clientY);
+    hud.label(to?.label, hovering?.clientX ?? innerWidth / 2, hovering?.clientY ?? innerHeight / 2);
   }
 
   const canvas = renderer.domElement;
+  /** Who has the mouse: the picture, or the player with a cursor. */
+  const gaze = new Look(canvas, document, {
+    wants: () => running && !paused && !travel.open,
+    lost: rest,
+    changed: () => { loosen(); useHand(false); hovering = pressed = undefined; point(); hud.ready(false); hud.look(gaze.first, gaze.locked); },
+    tell: (text) => hud.notice({ text, tone: 'info' }),
+  }, matchMedia('(hover: hover) and (pointer: fine)').matches);
+  hud.look(gaze.first, false);
+  function take(on: CabControl, y: number): void {
+    grip = { action: on.action, y, notch: lever() }; pulled = 0;
+    cabin.press?.(on.action, true);
+    use(on.action);
+  }
   canvas.addEventListener('pointerdown', (e) => {
-    const on = e.button === 0 ? reach(e) : undefined;
-    if (walker) pressed = { x: e.clientX, y: e.clientY, what: on && under };
-    else if (on) {
-      grip = { action: on.action, y: e.clientY, notch: lever() };
-      cabin.press?.(on.action, true);
-      use(on.action);
+    if (gaze.locked) {
+      if (e.button !== 0) return;
+      if (hands.wheel.open) return hands.wheel.choose();
+      const to = walker ? faced() : undefined, on = walker ? undefined : reach(0, 0);
+      if (to) to.use(); else if (on) take(on, 0); else useHand(true);
+      return;
     }
+    if (e.button === 0 && e.pointerType === 'mouse' && gaze.click()) return; // it only takes the mouse
+    const on = e.button === 0 ? beneath(e) : undefined;
+    pressed = { x: e.clientX, y: e.clientY, what: walker && on && under };
+    if (walker) { if (!on && e.button === 0 && e.pointerType === 'mouse' && hands.held === 'water') useHand(true); }
+    else if (on) take(on, e.clientY);
     try { canvas.setPointerCapture(e.pointerId); } catch { /* a very quick tap */ }
   });
   // On foot a drag looks around, wherever it starts, so things are only taken with a click.
   let pressed: { x: number; y: number; what?: Offer } | undefined;
-  canvas.addEventListener('pointerup', (e) => { if (walker && pressed && !paused && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 6) { if (gun.out) fire(); else pressed.what?.use(); } pressed = undefined; });
-  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(end, () => { pressed = undefined; loosen(); });
+  canvas.addEventListener('pointerup', (e) => {
+    const still = pressed && e.button === 0 && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 6;
+    if (still && paused && running && gaze.first && e.pointerType === 'mouse') act('KeyP');
+    else if (still && walker && pressed && !paused) {
+      if (pressed.what) pressed.what.use(); else if (!using) { useHand(true); if (hands.held === 'water') setTimeout(() => useHand(false), 350); else useHand(false); return void (pressed = undefined); } // a finger looks around, too, so it squirts by tapping
+    }
+    useHand(false); pressed = undefined;
+  });
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(end, () => { if (pressed) useHand(false); pressed = undefined; loosen(); });
   canvas.addEventListener('pointerleave', () => { hovering = undefined; point(); });
   canvas.addEventListener('pointermove', (e) => {
+    if (gaze.locked) return;
     if (!canvas.hasPointerCapture(e.pointerId)) { hovering = e; return; } // looked into once a frame
     if (grip) { if (grip.action === 'notch') drag(grip, grip.y - e.clientY); return; }
-    if (walker && running && CAMERAS[cam] !== 'free') { walker.yaw += e.movementX * 0.0035; walker.pitch = THREE.MathUtils.clamp(walker.pitch + e.movementY * 0.0035, -1.35, 1.35); return; }
-    if (CAMERAS[cam] === 'free' && running) { fly.y += e.movementX * 0.003; fly.x = THREE.MathUtils.clamp(fly.x + e.movementY * 0.003, -1.5, 1.5); return; }
-    trail.turned = performance.now();
-    if (driving && CAMERAS[cam] !== 'cab') { look.yaw -= e.movementX * 0.005; look.pitch = THREE.MathUtils.clamp(look.pitch + e.movementY * 0.004, -0.2, 1.1); return; }
-    look.yaw = THREE.MathUtils.clamp(look.yaw + e.movementX * 0.003, -2, 2);
-    look.pitch = THREE.MathUtils.clamp(look.pitch + e.movementY * 0.003, -0.7, 0.6);
-    orbit.yaw -= e.movementX * 0.005;
-    orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + e.movementY * 0.004, 0.05, 1.4);
+    swing(e.movementX, e.movementY, walker && CAMERAS[cam] !== 'free' ? 0.0035 : 0.003, 0.005);
   });
+  // While the mouse is locked the cursor stands still, and only how far it would have gone is told.
+  document.addEventListener('mousemove', (e) => {
+    if (!gaze.locked) return;
+    const dx = steady(e.movementX), dy = steady(e.movementY);
+    if (hands.wheel.open) hands.wheel.steer(dx, dy);
+    else if (!grip) swing(dx, dy, -0.0022, 0.0025);
+    else if (grip.action === 'notch') {
+      const step = innerHeight * PER_NOTCH; // no further than the controller goes, so that it turns back at once
+      pulled = THREE.MathUtils.clamp(pulled - dy, (-6 - grip.notch) * step, (5 - grip.notch) * step);
+      drag({ y: 0, notch: grip.notch }, pulled);
+    }
+  });
+  /** Finding the button in the middle is some work, so it is done every third frame. A click looks again. */
+  let frame = 0;
+  /** How far up the controller has been pulled without a cursor. */
+  let pulled = 0;
+  /**
+   * Turns the view by pixels of the mouse. `eyes` is radians for each where one looks from a place: more than 0 pulls the picture along,
+   * less turns the way the mouse goes. `round` is the same for cameras that go round something.
+   */
+  function swing(dx: number, dy: number, eyes: number, round: number): void {
+    const mode = CAMERAS[cam];
+    if (mode === 'free') {
+      if (!running) return;
+      const to = { yaw: fly.y, pitch: fly.x };
+      turn(to, dx * eyes, dy * eyes, -1.5, 1.5);
+      fly.y = to.yaw; fly.x = to.pitch;
+    } else if (walker) { if (running) turn(walker, dx * eyes, dy * eyes, -1.35, 1.35); }
+    else {
+      trail.turned = performance.now();
+      // With only the middle to point with, one has to look further down for the pedal and the lowest buttons.
+      if (mode === 'cab') turn(look, dx * eyes, dy * eyes, eyes < 0 && !driving ? -1.2 : Math.min(-0.7, look.pitch), 0.6, 2);
+      else if (driving) turn(look, -dx * round, dy * round * 0.8, -0.2, 1.1);
+      else turn(orbit, -dx * round, dy * round * 0.8, 0.05, 1.4);
+    }
+  }
   canvas.addEventListener('wheel', (e) => { if (driving) trail.dist = THREE.MathUtils.clamp(trail.dist * (1 + e.deltaY * 0.001), 4.5, 60); else orbit.dist = THREE.MathUtils.clamp(orbit.dist * (1 + e.deltaY * 0.001), 12, 160); }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden && running && !paused) { letGo(); paused = true; } });
 
@@ -629,12 +752,14 @@ async function main(): Promise<void> {
 
   const report = $<HTMLDialogElement>('#report');
   report.addEventListener('cancel', (e) => e.preventDefault());
-  menu.onWeather = setWeather;
+  menu.onWeather = (w) => { if (w !== weather) setWeather(w); prepare(); };
+  menu.onChoice = (mode) => { choice = mode; prepare(); };
   traffic.onSound = (what, level) => sound[what](level);
   menu.onTram = (tram) => cabin.setLivery?.(tram);
   menu.onStart = (mode, w, tram) => { if (w !== weather) setWeather(w); cabin.setLivery?.(tram); void start(mode); };
   hud.onPoints = (option) => service.setPoints(option);
-  $('#again').addEventListener('click', () => { report.close(); goHome(); });
+  $('#again').addEventListener('click', () => { report.close(); goHome(); void start(trip!); });
+  $('#home').addEventListener('click', () => { report.close(); goHome(); });
 
   /** Around whom the other trams are real, and what can be seen: they come and go where nobody looks. */
   function watch(at: { x: number; z: number }) {
@@ -671,7 +796,7 @@ async function main(): Promise<void> {
     const struck = surroundings().stroll(walker, t, { ahead: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), side: on('KeyD') - on('KeyA'), run: kicked }, about, driving ? van!.car : undefined);
     if (struck && performance.now() - struckAt > 4000) { struckAt = performance.now(); sound.crash(0.4); hud.notice({ text: 'Hit by a tram. Look both ways: trams always win', tone: 'bad' }); }
     visit.step(t, walker);
-    if ((visit.inside || inTram()) && gun.out) draws(false);
+    hands.step(t, using && CAMERAS[cam] !== 'free');
     if (Math.floor(was / 0.78) !== Math.floor(walker.walked / 0.78)) sound.footstep(visit.inside || (weather === 'snow' && !inTram()));
   }
   let work = 0;
@@ -763,7 +888,7 @@ async function main(): Promise<void> {
     camera.lookAt(target);
   }
   function aim(dt: number): void {
-    const { tram, path: track } = service, mode = !home && (running || service.finished) ? CAMERAS[cam] : 'orbit';
+    const { tram, path: track } = service, mode = CAMERAS[cam];
     // The view stretches in a boost, and eases back.
     const push = mode === 'free' || walker ? 0 : driving ? (clamping() ? (van!.car.speed > 1 ? -0.5 : 0) : Number(kicked)) : tram.superbrake ? (tram.v > 1 ? -0.5 : 0) : Number(tram.boost);
     rush += (push - rush) * Math.min(1, dt * 5);
@@ -773,8 +898,7 @@ async function main(): Promise<void> {
     if ((driving || walker) && mode !== 'free') return follow(dt);
     const mid = track.pose(tram.s - TRAM.length / 2);
     target.set(mid.x, mid.y + 1.8, mid.z);
-    if (home) { camera.position.set(target.x + HOME.x, target.y + HOME.y, target.z + HOME.z); camera.lookAt(target.x + HOME.toX, target.y + HOME.toY, target.z + HOME.toZ); }
-    else if (mode === 'free') flyCamera(dt);
+    if (mode === 'free') flyCamera(dt);
     else if (mode === 'cab') {
       vehicle.cab.updateMatrixWorld(true);
       camera.position.copy(vehicle.cab.localToWorld(eye.set(0, 2.2, 0)));
@@ -851,8 +975,9 @@ async function main(): Promise<void> {
       camera.rotateX((Math.random() - 0.5) * k * jolt); camera.rotateZ((Math.random() - 0.5) * k * jolt);
     }
     areas.dipper.tick(still ? 0 : dt, walker);
-    visit.hands.visible = gun.group.visible = false;
-    if (walker && CAMERAS[cam] !== 'free') { visit.carry(still ? 0 : dt, camera, walker); gun.update(still ? 0 : dt, camera, walker.walked); }
+    if (hands.wheel.open && (still || !walker || CAMERAS[cam] === 'free')) hands.wheel.close();
+    visit.hands.visible = hands.group.visible = false;
+    if (walker && CAMERAS[cam] !== 'free') { visit.carry(still ? 0 : dt, camera, walker); hands.update(still ? 0 : dt, camera, walker.walked); }
     traffic.walker = inTram() ? undefined : walker; // nobody brakes for those on board
     world.setSignals((i) => service.calledAspect(i) ?? fleet.aspect(i) ?? service.signalAspect(i));
     for (const r of fleet.runners) if (r.service.tram.v > 0) for (const p of r.service.path.laid(r.service.tram.s, 45)) world.setPoints(p.node, p.edge);
@@ -873,7 +998,7 @@ async function main(): Promise<void> {
     depots.update(camera.position);
     landmarks.update(camera.position);
     square.update(camera.position);
-    areas.update(camera.position, still ? 0 : dt, driving ? [van!] : sweeps());
+    areas.update(camera.position, still ? 0 : dt, [...(driving ? [van!] : sweeps()), ...hands.wetting]);
     fallout.update(camera.position, dt, inTram() ? saloon : undefined);
     sky.position.copy(camera.position);
     // Snap the shadow area to whole metres so shadow edges do not shimmer as it follows the tram.
@@ -884,18 +1009,19 @@ async function main(): Promise<void> {
       const { u, v } = toPlace(camera.position.x, camera.position.z);
       sound.walk(visit.inside ? -1 : Math.hypot(u - 6.5, v), weather, still, driving ? undefined : { tram, inside: inTram(), near: inTram() || awayFrom(walker) < 30 });
       // Again every frame, as it is the player who moves and not only the mouse.
-      if (hovering) { const to = pressed ? undefined : reach(hovering); point(to); visit.point(to ? under : offer()); }
+      if (gaze.locked) hud.ready(!!faced(false), CAMERAS[cam] !== 'free'); else if (hovering) { const to = pressed ? undefined : beneath(hovering); point(to); visit.point(to ? under : offer()); }
     } else if (driving) {
       const { car } = van!;
       sound.drive({ v: car.along, vy: car.vy, work, slide: car.slide, braking: car.braking, airborne: car.airborne, inside: CAMERAS[cam] === 'cab', horn: van!.horn }, weather, still);
       if (CAMERAS[cam] === 'cab') van!.model.renderMirrors(renderer, scene);
+      hud.ready(false, CAMERAS[cam] === 'cab');
     } else {
       sound.update(tram, service.path.curvature(tram.s), weather === 'rain', !running || still, !!service.loose);
       if (running || service.finished) { hud.update(service, auto, paused); $('#hud').classList.toggle('cab', CAMERAS[cam] === 'cab'); }
       const ahead = service.points?.s! - tram.s < 200 ? service.points : undefined;
       cabin.setPoints?.(ahead && { right: ahead.chosen > 0, locked: ahead.locked });
       cabin.setStopRequest?.(service.stopRequested);
-      if (hovering && !grip) { point(hovering.buttons ? undefined : reach(hovering)); hovering = undefined; }
+      if (gaze.locked) { if (!grip && !(frame = (frame + 1) % 3)) { const on = reach(0, 0); point(on); hud.ready(!!on, CAMERAS[cam] === 'cab'); } } else if (hovering && !grip) { point(hovering.buttons ? undefined : beneath(hovering)); hovering = undefined; }
       if (CAMERAS[cam] === 'cab' && running) cabin.renderMirrors?.(renderer, scene);
     }
     renderer.render(scene, camera);
@@ -930,6 +1056,8 @@ async function main(): Promise<void> {
   renderer.setAnimationLoop((now) => {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
+    gaze.update();
+    if (home) { sound.passes(Infinity, 0, true); return sound.update(service.tram, 0, false, true); } // until it has died away
     if (running && !paused && !travel.open) advance(dt);
     draw(dt);
   });
@@ -938,7 +1066,7 @@ async function main(): Promise<void> {
   if (import.meta.env.DEV) {
     // For checking things from the console: __sim.advance(60) skips a minute, __sim.camera(1) changes camera.
     Object.assign(window, { __sim: {
-      get service() { return service; }, get van() { return van; }, get company() { return company; }, get driving() { return driving; }, get walker() { return walker; }, saloon, vehicle, stops, areas, visit, act, fleet, trams, held, travel, camera3d: camera, net, network, world, traffic, renderer, scene, begin, patrol, setWeather: (w: Weather) => { setWeather(w); van?.setWeather(w); },
+      get service() { return service; }, get van() { return van; }, get company() { return company; }, get driving() { return driving; }, get walker() { return walker; }, saloon, vehicle, stops, areas, visit, hands, useHand, act, gaze, faced, fleet, trams, held, travel, camera3d: camera, net, network, world, traffic, renderer, scene, begin, patrol, setWeather: (w: Weather) => { setWeather(w); van?.setWeather(w); },
       advance: (t: number) => { for (let i = 0; i < t * 10; i++) advance(0.1); }, draw: (dt = 0.016) => draw(dt),
       auto: (on = true) => { auto = on; autoUsed ||= on; }, camera: (i: number) => { cam = i; postAt = -Infinity; }, orbit: (o: Partial<typeof orbit>) => { orbit = { ...orbit, ...o }; },
     } });

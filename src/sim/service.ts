@@ -33,11 +33,14 @@ export function precisionPoints(error: number): number {
   return Math.round(30 - 20 * ((d - STOP_WINDOW) / (STOP_MARGIN - STOP_WINDOW)));
 }
 
+/** Where along a line a trip starts, as an index into its `stops`. The first, if there is no such stop, or nowhere left to go from it. */
+export const startOf = ({ from = 0 }: { from?: number }, stops: number): number => (Number.isInteger(from) && from > 0 && from < stops - 1 ? from : 0);
+
 /** A driving shift, on a line or roaming: signals, points, stops, passengers, timetable and score around one tram. */
 export class Service {
   readonly path: RailPath;
   readonly tram: Tram;
-  /** Every stop of the line being driven; empty in free mode. */
+  /** The stops of this trip, from the one it starts at to the end of the line; empty in free mode. */
   readonly route: StopAhead[] = [];
   /** Line mode: index in `route` of the stop to serve next. */
   next = 0;
@@ -90,17 +93,18 @@ export class Service {
 
   constructor(readonly network: Network, public mode: Mode, weather: Weather = 'clear', private readonly random: () => number = Math.random) {
     const { data } = network;
-    let start: Link & { s: number }, route: Link[] | undefined, sites: StopSite[] = [];
+    let start: Link & { s: number }, route: Link[] | undefined, sites: StopSite[] = [], from = 0;
     if (mode.kind === 'line') {
       const dir = data.lines.find((l) => l.id === mode.line)?.dirs[mode.dir];
       if (!dir) throw new Error(`No line ${mode.line}`);
       route = dir.path;
       sites = dir.stops.map((i) => data.stops[i]);
+      from = startOf(mode, sites.length);
       start = { ...route[0], s: 0 };
     } else {
       const depot = data.depots.find((d) => d.id === mode.depot);
       if (!depot) throw new Error(`No depot ${mode.depot}`);
-      start = depot.start;
+      start = data.stops.find((s) => s.id === mode.site) ?? depot.start;
     }
     const front = start.dir === 1 ? start.s : network.edge(start).length - start.s;
     this.path = new RailPath(network, start, route ? 0 : front, route);
@@ -112,8 +116,12 @@ export class Service {
       if (k === along.length) throw new Error(`Line ${mode.kind === 'line' && mode.line}: ${site.name} (${site.id}) is not on its path`);
       this.route.push(along[k++]);
     }
+    this.route.splice(0, from); // what lies before was never part of this trip
     this.tram = new Tram(this.path, weather);
     this.tram.s = route ? this.route[0].s : front;
+    if (!route) this.doneTo = front - 1; // a stop just behind is not the one it stands at
+    // Whoever is on board by now: people have got on and off at every stop before, as they will from here on.
+    for (let i = 0; i < from; i++) this.tram.passengers = Math.min(TRAM.capacity, Math.round(this.tram.passengers * (1 - this.whoGetsOff().share)) + this.crowd());
     this.alighting = this.whoGetsOff();
   }
 
@@ -149,10 +157,12 @@ export class Service {
   /** Opening the doors here and now would serve the next stop. */
   get atStop(): boolean { return this.tram.v === 0 && !this.served && !!this.current && Math.abs(this.toStop) <= STOP_MARGIN; }
 
+  /** How many wait at a stop where no tram has been for a while. */
+  private crowd(): number { return 4 + Math.floor(this.random() * 18); }
   /** Passengers at a stop. A platform fills up again after a tram has called. */
   waiting(site: number): number {
     let w = this.crowds.get(site);
-    if (!w) this.crowds.set(site, w = { full: 4 + Math.floor(this.random() * 18), since: -Infinity, left: 0 });
+    if (!w) this.crowds.set(site, w = { full: this.crowd(), since: -Infinity, left: 0 });
     return Math.min(w.full, w.left + Math.floor((this.time - w.since) / 20));
   }
 
@@ -255,7 +265,8 @@ export class Service {
     tram.a = (v - tram.v) / dt; tram.v = v; tram.effort = effort;
   }
 
-  private leaveLine(): void {
+  /** Goes on in free mode, with the score as it is. */
+  leaveLine(): void {
     const line = this.mode.kind === 'line' && this.mode.line;
     this.path.leaveRoute();
     this.halt = undefined;

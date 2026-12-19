@@ -7,6 +7,7 @@ import type { NetworkData } from '../src/map';
 import { Network } from '../src/sim/network';
 import { Service } from '../src/sim/service';
 import { TRAM } from '../src/sim/tram';
+import { RailPath } from '../src/sim/railpath';
 import { toTrack } from '../src/sim/travel';
 import { K, PIVOTS, SECTIONS } from '../src/vehicle/sl18';
 
@@ -95,7 +96,7 @@ describe('the tram off its rails', () => {
     s.toggleDoors(); for (let t = 0; t < 40; t++) s.step(1); s.toggleDoors();
     const { score, next } = s, n = s.results.length, p = s.path.pose(s.tram.s);
     expect(s.tram.s).toBeGreaterThan(stop); expect(next).toBeGreaterThan(2);
-    s.derail(start()); toTrack(s, p);
+    s.derail(start()); toTrack(s, () => p);
     expect([s.score, s.next, s.results.length]).toEqual([score, next, n]);
   });
   it('gets away from any hill, both ways and in snow', () => {
@@ -122,14 +123,71 @@ describe('the tram off its rails', () => {
       s.derail(start()); s.tram.passengers = 10;
       expect(s.path.pose(s.tram.s).z).toBeCloseTo(0, 3); expect(s.current).toBeUndefined(); expect(s.atStop).toBe(false);
       s.toggleDoors(); expect(s.tram.passengers).toBe(10); expect(s.score).toBe(score); s.toggleDoors();
-      toTrack(s, { ...p, x: p.x + 12 });
+      toTrack(s, () => ({ ...p, x: p.x + 12 }));
       const q = s.path.pose(s.tram.s);
       expect(s.loose).toBeUndefined(); expect(Math.hypot(q.x - p.x, q.z - p.z)).toBeLessThan(30);
       expect(s.route[s.next].s).toBeGreaterThan(s.tram.s); expect(s.results.length).toBe(s.next);
     }
     const s = new Service(network, { kind: 'free', depot: 'grefsen' }); s.derail(start());
-    toTrack(s, { x: 930, z: 600, dx: 1, dz: 0 });
+    toTrack(s, () => ({ x: 930, z: 600, dx: 1, dz: 0 }));
     const q = s.path.pose(s.tram.s); expect(Math.hypot(q.x - 930, q.z - 600)).toBeLessThan(40); expect(q.dx).toBeGreaterThan(-0.1);
     s.tram.setNotch(3); for (let t = 0; t < 3; t += 0.02) s.step(0.02); expect(s.tram.v).toBeGreaterThan(1);
+  });
+  it('goes back on the very track it stands over, facing as it does', () => {
+    const { edges } = network.data; let tried = 0;
+    edges.forEach((e, edge) => {
+      if (e.tunnel || e.length < 60) return;
+      for (const dir of [1, -1] as const) for (const mode of [{ kind: 'free', depot: 'grefsen' }, { kind: 'line', line: '12', dir: 0 }] as const) {
+        const s = new Service(network, mode), at = new RailPath(network, { edge, dir }, e.length * 0.6), front = e.length * 0.6;
+        // A little beside the rails and a little askew, as it is after a drive.
+        const pose = (back: number) => { const p = at.pose(front - back), k = 0.6 - back * 0.02; return { ...p, x: p.x - p.dz * k, z: p.z + p.dx * k }; };
+        s.derail(start()); toTrack(s, pose); tried++;
+        const was = at.pose(front), now = s.path.pose(s.tram.s), name = `edge ${edge} ${dir} ${mode.kind}`;
+        expect(s.loose, name).toBeUndefined();
+        expect(Math.hypot(now.x - was.x, now.z - was.z), name).toBeLessThan(2.5);
+        expect(now.dx * was.dx + now.dz * was.dz, name).toBeGreaterThan(0.8);
+      }
+    });
+    expect(tried).toBeGreaterThan(400);
+  });
+  it('stays on its line over the rails of the line, and leaves it over others', () => {
+    const s = new Service(network, { kind: 'line', line: '13', dir: 0 }); let left = 0; s.onLeftLine = () => { left++; };
+    const { path } = s, i = 9, front = s.route[i].s + 60, here = (back: number) => path.pose(front - back);
+    const on = Array.from({ length: 20 }, (_, k) => here(k * 2));
+    s.derail(start()); toTrack(s, (back) => on[Math.min(19, Math.round(back / 2))]);
+    expect(s.mode.kind).toBe('line'); expect(left).toBe(0); expect(Math.abs(s.tram.s - front)).toBeLessThan(1); expect(s.next).toBe(i + 1);
+    // Turned round on the same rails: it stays there, facing back.
+    s.derail(start()); toTrack(s, (back) => { const p = on[19 - Math.min(19, Math.round(back / 2))]; return { ...p, dx: -p.dx, dz: -p.dz }; });
+    expect(s.mode.kind).toBe('free'); expect(left).toBe(1);
+    const p = s.path.pose(s.tram.s); expect(Math.hypot(p.x - on[19].x, p.z - on[19].z)).toBeLessThan(3); expect(p.dx * on[19].dx + p.dz * on[19].dz).toBeLessThan(-0.8);
+    s.tram.setNotch(3); for (let t = 0; t < 3; t += 0.02) s.step(0.02); expect(s.tram.v).toBeGreaterThan(1);
+  });
+  it('goes to the next track once its nose is over it, though its tail is still over the line', () => {
+    let tried = 0;
+    for (const id of ['12', '13', '17', '18', '19']) {
+      const route = new Service(network, { kind: 'line', line: id, dir: 0 }), path = network.data.lines.find((l) => l.id === id)!.dirs[0].path, own = new Set(path.map((l) => l.edge));
+      for (const { s: at } of route.route.slice(1, -1)) {
+        const f = at + 20, nose = route.path.pose(f);
+        // The nearest other track to the left there, running along.
+        let best = { d: 5, i: -1, k: 0 };
+        network.data.edges.forEach((e, i) => { if (!own.has(i) && !e.tunnel && !e.depot) for (let k = 2; k < e.p.length - 2; k += 2) {
+          const x = e.p[k] - nose.x, z = e.p[k + 1] - nose.z, d = Math.hypot(x, z), l = Math.hypot(e.p[k + 2] - e.p[k], e.p[k + 3] - e.p[k + 1]);
+          if (d > 3 && d < best.d && Math.abs(x * nose.dx + z * nose.dz) < 1 && Math.abs((e.p[k + 2] - e.p[k]) * nose.dx + (e.p[k + 3] - e.p[k + 1]) * nose.dz) / l > 0.97) best = { d, i, k };
+        } });
+        if (best.i < 0) continue;
+        const e = network.data.edges[best.i], dx = e.p[best.k] - nose.x, dz = e.p[best.k + 1] - nose.z;
+        const s = new Service(network, { kind: 'line', line: id, dir: 0 }); s.derail(start()); tried++;
+        toTrack(s, (back) => { const p = route.path.pose(f - back), k = Math.max(0, 1 - back / 14); return { ...p, x: p.x + dx * k, z: p.z + dz * k }; });
+        const p = s.path.pose(s.tram.s); expect(s.mode.kind, `${id} ${at}`).toBe('free');
+        expect(Math.hypot(p.x - nose.x - dx, p.z - nose.z - dz), `${id} ${at}`).toBeLessThan(2);
+      }
+    }
+    expect(tried).toBeGreaterThan(30);
+  });
+  it('counts as over the rails when only its tail is', () => {
+    const s = new Service(network, { kind: 'free', depot: 'grefsen' }), at = new Service(network, { kind: 'line', line: '17', dir: 0 }), f = at.route[5].s + 30;
+    const tail = at.path.pose(f); s.derail(start());
+    toTrack(s, (back) => ({ x: tail.x + tail.dx * (TRAM.length - back) - tail.dz * (TRAM.length - back) * 0.2, z: tail.z + tail.dz * (TRAM.length - back) + tail.dx * (TRAM.length - back) * 0.2, dx: tail.dx, dz: tail.dz }));
+    const p = s.path.pose(s.tram.s - TRAM.length); expect(Math.hypot(p.x - tail.x, p.z - tail.z)).toBeLessThan(8);
   });
 });

@@ -237,6 +237,7 @@ export interface Head {
   /** -1..1 for both: gaze to her left and up. */ gaze(x: number, y: number): void;
   /** 0 is open, 1 shut. */ lids(shut: number): void;
   mouth(shape: Mouth): void;
+  /** 0 is her usual colour, 1 a deep blush. */ blush(k: number): void;
 }
 const PLAIN = (): [number, number] => [0.5, 0.97];
 /** An ear with a ring in the lobe, on her left (1) or right. */
@@ -250,7 +251,7 @@ function ear(side: number): THREE.BufferGeometry[] {
   const ring = surface(14, 5, (s, t, out) => { const a = s * Math.PI * 2, b = t * Math.PI * 2, R = 0.0078 + Math.cos(b) * 0.0011; out.set(side * 0.0765 + Math.sin(b) * 0.0011, 0.0575 + Math.cos(a) * R, -0.007 + Math.sin(a) * R); }, { closed: true, flip: true, uv: PLAIN, color: new THREE.Color(1.05, 1.15, 0.42) });
   return [shape, ring];
 }
-/** Face, ears, eyes, lids and mouth: 6 draw calls. */
+/** Face, ears, eyes, lids and mouth: 6 draw calls, and one more while she blushes. */
 export function makeHead(): Head {
   const group = new THREE.Group(), bright = '#f2d4c2', dim = '#8c6052', skinColor = new THREE.Color(SKIN);
   const add = (g: THREE.BufferGeometry, m: THREE.Material, to: THREE.Object3D = group) => { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; to.add(mesh); return mesh; };
@@ -282,8 +283,13 @@ export function makeHead(): Head {
   const p = V(), down = V(0, 0, -1), n = V(), mouthMap = lips(); mouthMap.repeat.set(1 / 3, 0.5);
   const mouth = surface(11, 18, (s, t, out) => { p.set((t - 0.5) * BOX.w, MOUTH_Y + (0.5 - s) * BOX.h, 0); meet(skin, p, n.copy(down).negate(), 0.12, out); gradient(out, n); out.addScaledVector(n, 0.0003); }, { normal: gradient });
   add(mouth, lit(new THREE.MeshStandardMaterial({ map: mouthMap, roughness: 0.42, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), bright, dim));
+  // The blush lies on the cheeks, and a little on the nose.
+  const cheeks = merge([1, -1].map((s) => surface(12, 14, (row, t, out) => { p.set(s * lerp(0.0125, 0.0675, s > 0 ? t : 1 - t), lerp(0.0965, 0.0535, row), 0); meet(skin, p, n.copy(down).negate(), 0.12, out); gradient(out, n); out.addScaledVector(n, 0.00025); }, { normal: gradient, uv: (_row, _t, q) => [(Math.abs(q.x) - 0.0125) / 0.055, (q.y - 0.0535) / 0.043] })));
+  const rosy = new THREE.MeshStandardMaterial({ map: paint(128, 128, (c) => { soft(c, 60, 62, 60, 62, '#ef5a68', 0.58); soft(c, 34, 58, 34, 40, '#ef5a68', 0.16); }), roughness: 0.62, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const flush = add(cheeks, lit(rosy, bright, dim)); flush.visible = false;
   const head: Head = {
     group,
+    blush(k) { flush.visible = k > 0.004; rosy.opacity = k; },
     gaze(x, y) { for (const b of balls) { b.rotation.y = clamp(x, -1, 1) * 0.3; b.rotation.x = -clamp(y, -1, 1) * 0.2; } },
     lids(shut) { for (const l of shades) l.rotation.x = lerp(-0.345, 0.4, shut); },
     mouth(shape) { const i = MOUTHS.indexOf(shape); mouthMap.offset.set((i % 3) / 3, i > 2 ? 0 : 0.5); },

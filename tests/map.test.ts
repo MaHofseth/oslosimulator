@@ -108,8 +108,8 @@ describe('track', () => {
 });
 
 describe('lines', () => {
-  const count: Record<string, number[]> = { 12: [31, 31], 13: [27, 28], 15: [29, 29], 17: [24, 26], 18: [25, 27], 19: [19, 22] };
-  it('has all six lines in both directions with every stop of the route', () => {
+  const count: Record<string, number[]> = { 11: [27, 27], 12: [31, 31], 13: [27, 28], 15: [29, 29], 17: [24, 26], 18: [25, 27], 19: [19, 22] };
+  it('has all seven lines in both directions with every stop of the route', () => {
     expect(lines.map((l) => l.id)).toEqual(Object.keys(count));
     for (const l of lines) { expect(l.dirs).toHaveLength(2); expect(l.dirs.map((d) => d.stops.length).sort()).toEqual(count[l.id]); }
   });
@@ -136,6 +136,12 @@ describe('lines', () => {
     for (const l of lines) for (const d of l.dirs) expect([stops[d.stops[0]].name, stops[d.stops.at(-1)!].name], l.id).toEqual([d.from, d.to]);
     const ends = (id: string) => lines.find((l) => l.id === id)!.dirs.flatMap((d) => [d.from, d.to]);
     expect(ends('13')).toContain('Øraker'); expect(ends('17')).toContain('Gaustadalléen'); expect(ends('18')).toContain('Gaustadalléen');
+  });
+  it('takes line 11 by Briskeby, both ways', () => {
+    for (const d of lines.find((l) => l.id === '11')!.dirs) {
+      const names = d.stops.map((s) => stops[s].name), way = ['Rosenborg', 'Briskeby', 'Riddervolds plass', 'Inkognitogata', 'Nationaltheatret'], i = names.indexOf(d.from === 'Majorstuen' ? 'Rosenborg' : 'Nationaltheatret');
+      expect(names.slice(i, i + 5)).toEqual(d.from === 'Majorstuen' ? way : way.reverse());
+    }
   });
   it('calls at Jomfrubråten towards the city only', () => {
     for (const id of ['13', '19']) for (const d of lines.find((l) => l.id === id)!.dirs) {

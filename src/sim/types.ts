@@ -17,7 +17,8 @@ export interface RailView {
   readonly end: number;
 }
 
-export type Mode = { kind: 'line'; line: string; dir: 0 | 1 } | { kind: 'free'; depot: DepotId };
+/** `from` is where along the line to start, as an index into the stops of that direction, and `site` the platform to roam from (the id of a StopSite) instead of the depot. One that makes no sense counts as left out. */
+export type Mode = { kind: 'line'; line: string; dir: 0 | 1; from?: number } | { kind: 'free'; depot: DepotId; site?: number };
 
 export type Turn = 'left' | 'straight' | 'right';
 /** The next set of facing points: where the driver has a choice. */

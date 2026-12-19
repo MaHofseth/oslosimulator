@@ -26,7 +26,7 @@ export interface Surroundings {
   tracks: readonly Spot[];
 }
 export type Kind = 'car' | 'van' | 'scooter';
-export interface Thing { kind: Kind; color: number; x: number; y: number; z: number; yaw: number; pitch: number; roll: number; /** Shots it has taken. */ shot?: number }
+export interface Thing { kind: Kind; color: number; x: number; y: number; z: number; yaw: number; pitch: number; roll: number; /** Shots it has taken. */ shot?: number; /** Squirted at, 0 to 1. */ wet?: number }
 interface Mover extends Thing {
   street: Street; seg: number; t: number; dir: 1 | -1;
   /** Metres right of the middle of the street, now. */
@@ -329,6 +329,16 @@ export class Drivers {
 
   /** A shot from `o` towards `d`. Only vehicles can be hit, never anybody on foot, and riders come down by parachute as ever. Returns how far it got. */
   shoot(o: Spot, d: Spot, max: number): { far: number; hit: boolean } {
+    const { far, found } = this.meets(o, d, max);
+    if (!found) return { far, hit: false };
+    const { list, i } = found, c = list[i];
+    c.shot = (c.shot ?? 0) + 1;
+    if (c.kind === 'scooter' || c.shot >= TOUGH) this.wreck(list, i, d.x * 6, 7 + this.random() * 2, d.z * 6, -d.z * 4, d.x * 4);
+    else if (list === this.movers) (c as Mover).shaken = 2;
+    return { far, hit: true };
+  }
+  /** The first car or scooter in a direction, no further than `max`. */
+  meets(o: Spot, d: Spot, max: number): { far: number; found?: { list: Thing[]; i: number } } {
     let far = max, found: { list: Thing[]; i: number } | undefined;
     for (const list of [this.movers, this.parked] as Thing[][]) list.forEach((c, i) => {
       const small = c.kind === 'scooter', r = small ? 0.65 : SIZE[c.kind].r + 0.1, up = small ? 0.6 : 0.75;
@@ -339,12 +349,13 @@ export class Drivers {
         if (at < far) { far = at; found = { list, i }; }
       }
     });
-    if (!found) return { far, hit: false };
-    const { list, i } = found, c = list[i];
-    c.shot = (c.shot ?? 0) + 1;
-    if (c.kind === 'scooter' || c.shot >= TOUGH) this.wreck(list, i, d.x * 6, 7 + this.random() * 2, d.z * 6, -d.z * 4, d.x * 4);
-    else if (list === this.movers) (c as Mover).shaken = 2;
-    return { far, hit: true };
+    return { far, found };
+  }
+  /** Water lands here: the nearest car gets wet, and that is all. */
+  soak({ x, y, z }: Spot): void {
+    let best = 3, wet: Thing | undefined;
+    for (const list of [this.movers, this.parked] as Thing[][]) for (const c of list) { const d = Math.hypot(c.x - x, c.z - z); if (d < best && Math.abs(c.y - y) < 3) { best = d; wet = c; } }
+    if (wet) wet.wet = Math.min(1, (wet.wet ?? 0) + 0.02);
   }
 
   /** Off into the air with it, and down by parachute with whoever was on it. */
