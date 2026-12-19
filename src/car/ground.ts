@@ -1,5 +1,8 @@
 /** What the car can drive on and into: the terrain, the decks of tram bridges, tunnels, platforms and house walls. */
 import type { NetworkData } from '../map';
+import { deck as fortress } from '../world/areas/akershus/ground';
+import { deckHeight } from '../world/decks';
+import { below } from '../world/land';
 import type { Platform } from '../world/stops/layout';
 import type { Contact, Ground } from './physics';
 import { Walls } from './walls';
@@ -53,7 +56,7 @@ export class CityGround implements Ground {
   }
 
   height(x: number, z: number, y: number): number | undefined {
-    const deck = this.deck(x, z, y);
+    const deck = this.deck(x, z, y) ?? bridge(x, z, y) ?? deckHeight(x, z, y) ?? below(x, z, y);
     if (deck !== undefined) return deck;
     const t = this.terrain(x, z);
     if (t === undefined || t - y > STEP) return undefined; // not loaded yet, or the wall of a tunnel
@@ -68,4 +71,6 @@ export class CityGround implements Ground {
 
   touch(x: number, z: number, r: number, low: number, high: number): Contact | undefined { return this.walls.touch(x, z, r, low, high); }
 }
+/** The bridge at Akershus, for somebody who is already about as high as it is. */
+const bridge = (x: number, z: number, y: number): number | undefined => { const h = fortress(x, z); return h !== undefined && Math.abs(h - y) < STEP ? h : undefined; };
 const cell = (x: number, z: number) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;

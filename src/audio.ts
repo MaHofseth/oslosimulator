@@ -1,4 +1,5 @@
 import { CarSound, type CarHeard } from './car/sound';
+import { RideSound, type RideHeard } from './ride/sound';
 import { ShopMusic } from './shop/music';
 import type { Tram, Weather } from './sim/tram';
 import { voiceFile } from './voicefile';
@@ -15,6 +16,7 @@ export class Sound {
   /** Everything that sounds all the time, of the tram and of the fagleder's car. Only one of them is let through. */
   private train!: GainNode;
   private van!: CarSound;
+  private bike!: RideSound;
   private music!: ShopMusic;
   private hooter!: GainNode;
   private sand!: GainNode;
@@ -80,6 +82,7 @@ export class Sound {
     loop('highpass', 4200, this.sand);
 
     this.van = new CarSound(ctx, this.out, noise, (level) => this.burst(260, 50, 0.55 * level, 0.22));
+    this.bike = new RideSound(ctx, this.out, noise, (level) => this.burst(7500, 4200, 0.05 * level, 0.018));
     this.music = new ShopMusic(ctx, this.out, noise);
     // Nothing is drawn in a hidden tab, so update() would never get to silence it.
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.sleep(true); });
@@ -102,7 +105,7 @@ export class Sound {
     const t = this.ctx.currentTime;
     this.train.gain.setTargetAtTime(to === 'train' ? 1 : 0, t, 0.03);
     this.van.bus.gain.setTargetAtTime(to === 'car' && !quiet ? 1 : 0, t, 0.03);
-    if (to !== 'foot') this.music.update(0, 0);
+    if (to !== 'foot') { this.music.update(0, 0); this.bike.bus.gain.setTargetAtTime(0, t, 0.03); }
     if (to !== 'train' || quiet) this.hooting = false; // a key let go of elsewhere is never heard of here
     if (!quiet) this.quietSince = undefined;
     else if (t - (this.quietSince ??= t) > 1.5) { this.sleep(true); return false; } // bells have rung out by now
@@ -130,6 +133,16 @@ export class Sound {
     this.rain.gain.setTargetAtTime(weather === 'rain' && !quiet ? (inside ? 0.006 : 0.035) : 0, t, 0.1);
     this.music.update(quiet || shop > 30 || own?.inside ? 0 : inside ? 0.5 : 0.4 / (1 + shop * 0.25), inside ? 1 : 0.25 / (1 + shop * 0.3));
   }
+  /** On a bicycle or a scooter, every frame after walk(); without one it is quiet. */
+  ride(what: RideHeard | undefined, weather: Weather, quiet: boolean): void {
+    if (!this.ctx || this.asleep) return;
+    this.bike.bus.gain.setTargetAtTime(what && !quiet ? 1 : 0, this.ctx.currentTime, 0.05);
+    if (what && !quiet) this.bike.update(what, weather);
+  }
+  /** The bell on the bar; wheels over a kerb so high; a wheel in the groove of a rail. */
+  ring(): void { for (const d of [0, 0.13]) this.strike([2210, 3340, 5480], 0.16, d ? 0.9 : 0.3, d); }
+  thump(height: number): void { const k = Math.min(1, height / 0.14); this.burst(300, 60, 0.3 * k, 0.12); this.burst(2600, 900, 0.05 * k, 0.05); }
+  rail(how: number): void { this.strike([880, 1730], 0.05 * how, 0.14); this.burst(1600, 300, 0.12 * how, 0.1); }
   footstep(soft: boolean): void { this.burst(soft ? 700 : 1500, 110, soft ? 0.09 : 0.13, 0.09); }
   /** Cardboard against cardboard. */
   pick(): void { this.burst(5200, 900, 0.12, 0.12); }
@@ -209,8 +222,8 @@ export class Sound {
   boom(level: number): void { this.burst(1400, 45, 1.3 * level, 1.5); this.strike([52, 41], 0.8 * level, 0.9); }
 
   // Bell overtones are deliberately not whole multiples; that is what makes metal sound like metal.
-  /** Two strokes, or `fast` for a run of short ones. */
-  bell(fast = false): void { for (const d of fast ? [0, 0.12, 0.24, 0.36, 0.48] : [0, 0.17]) this.strike([1050, 2470, 3890, 5670], fast ? 0.3 : 0.4, fast ? 0.5 : 1.1, d); }
+  /** Two strokes, or `fast` for a run of short ones. `level` is less than 1 for another tram's. */
+  bell(fast = false, level = 1): void { for (const d of fast ? [0, 0.12, 0.24, 0.36, 0.48] : [0, 0.17]) this.strike([1050, 2470, 3890, 5670], (fast ? 0.3 : 0.4) * level, fast ? 0.5 : 1.1, d); }
   /** Sounds from true until false, or until the game is paused or left. */
   horn(on: boolean): void { this.hooting = on; }
   /** The door motors; update() adds the beeps. */

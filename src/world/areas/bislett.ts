@@ -1,3 +1,4 @@
+import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
@@ -64,7 +65,7 @@ export class Bislett implements Area {
     const make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
     const own = panes(); yield; const words = signs(); yield; const shared = windows(); yield; const sett = setts(); yield;
     this.mat ??= {
-      ...this.square.mat, glass: make({ map: own, roughness: 0.3 }), panes: make({ map: shared, roughness: 0.3 }),
+      ...this.square.mat, glass: rooms(make({ map: own, roughness: 0.3 })), panes: rooms(make({ map: shared, roughness: 0.3 })),
       decal: make({ map: words, transparent: true, alphaTest: 0.02, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
       sett: make({ map: sett, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
     };

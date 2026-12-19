@@ -3,6 +3,10 @@ import * as THREE from 'three';
 import type { NetworkData } from '../map';
 import { TRAM } from '../sim/tram';
 import type { Platform } from '../world/stops/layout';
+import { CUTS } from '../world/areas/sinsen/cuts';
+import { surface } from '../world/areas/sinsen/land';
+import { DECKS } from '../world/decks';
+import { walks } from '../world/sidewalks/walks';
 import type { Street, TramView } from '../world/traffic/drivers';
 import { CityGround, KERBS } from './ground';
 import { HULL, type Car, type Ground } from './physics';
@@ -24,7 +28,10 @@ export class Around {
 
   /** `fixed` are shapes to bump into that are always there, next to those the city streams in, and `trams` those parked in the depots. */
   constructor(net: NetworkData, private readonly city: City, platforms: readonly Platform[], private readonly fixed: readonly THREE.Object3D[], trams: readonly THREE.Matrix4[]) {
-    this.ground = new CityGround(net, platforms, (x, z) => city.height(x, z));
+    this.ground = new CityGround(net, platforms, (x, z) => { const h = city.height(x, z); return h === undefined ? undefined : h + walks.rise(x, z, true); });
+    // Parapets and columns of road bridges, and the walls of cuttings and tunnels, up to the railing on top.
+    for (const d of DECKS) { const low = Math.min(...d.stations.map((q) => q.y)) - 14; d.walls(this.ground.walls, net, () => low); }
+    for (const c of CUTS) c.walls(this.ground.walls, net, (x, z, y) => surface(x, z, y));
     for (const m of trams) {
       const corner = (x: number, z: number) => new THREE.Vector3(x, 0, z).applyMatrix4(m), ring = [corner(-HALF_TRAM, 0), corner(HALF_TRAM, 0), corner(HALF_TRAM, TRAM.length), corner(-HALF_TRAM, TRAM.length)];
       ring.forEach((a, i) => { const b = ring[(i + 1) % 4]; this.ground.walls.add(net, a.x, a.z, b.x, b.z, a.y, a.y + 3.5); });

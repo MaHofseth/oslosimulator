@@ -81,12 +81,13 @@ th { text-align: left; color: var(--dim); font-weight: 500; } td, th { padding: 
 #hud.cab #drive { bottom: auto; top: 96px; padding: 8px 12px; }
 #hud.cab #drive:not(:has(#ahead:not(:empty))) { display: none; }
 #hud.cab #ahead { min-height: 0; max-width: 200px; }
+@media (max-width: 720px) { #hud.cab :is(#buttons, #loose-buttons) { bottom: 16px; } } /* nothing is below them there, and the hand and the road want the room */
 /* With a mouse the cab's own buttons do the work, so only what it lacks stays, in one thin line. */
 @media (hover: hover) and (pointer: fine) {
   #hud.cab #buttons { bottom: 6px; max-width: none; opacity: .7; }
   #hud.cab #buttons:is(:hover, :focus-within) { opacity: 1; }
   #hud.cab #buttons button { padding: 3px 9px; font-size: 13px; }
-  #hud.cab #buttons button:not(.boost, .superbrake, [data-key='KeyC'], [data-key='KeyV'], [data-key='KeyJ'], [data-key='KeyG'], [data-key='KeyN']) { display: none; }
+  #hud.cab #buttons button:not(.boost, .superbrake, [data-key='KeyC'], [data-key='KeyV'], [data-key='KeyJ'], [data-key='KeyG'], [data-key='KeyN'], [data-key='KeyQ'], .wave, .use) { display: none; }
 }
 #tip { position: absolute; left: 0; top: 0; background: var(--panel); border-radius: 8px; padding: 4px 10px; font-size: 14px; white-space: nowrap; }
 #tip[hidden] { display: none; }
@@ -113,23 +114,31 @@ th { text-align: left; color: var(--dim); font-weight: 500; } td, th { padding: 
 #foot-buttons, #basket, #offer { display: none; }
 #hud.foot #foot-buttons { position: absolute; right: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 400px; }
 #hud.foot :is(#drive, #car-buttons) { display: none; }
+/* On a bicycle or a scooter. */
+#ride-buttons { display: none; }
+#hud.foot.ride #ride-buttons { position: absolute; right: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 400px; }
+#hud.foot.ride :is(#foot-buttons, #basket) { display: none !important; } #hud.foot.ride #drive { display: block; } #hud.foot.ride :is(#limit, #ahead, #notches) { display: none; }
 #hud.foot #basket:not([hidden]) { display: grid; gap: 2px; left: 16px; bottom: 16px; width: min(340px, calc(100vw - 32px)); font-size: 14px; }
 #basket { grid-template-columns: minmax(0, 1fr); } #basket p { min-width: 0; display: flex; justify-content: space-between; gap: 14px; } #basket span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #basket b { font-weight: 600; white-space: nowrap; }
 #basket .total { border-top: 1px solid rgb(255 255 255 / .18); margin-top: 4px; padding-top: 4px; font-size: 16px; } #basket .bag { color: var(--green); }
 #hud.foot #offer:not([hidden]) { display: block; position: absolute; left: 50%; top: 62%; translate: -50%; background: var(--panel); border-radius: 8px; padding: 7px 14px; max-width: calc(100vw - 32px); text-align: center; }
 #offer kbd { display: inline-block; margin: 0 8px 0 0; padding: 0 8px; border-radius: 5px; background: var(--ink); color: #111b21; font-weight: 700; }
-#crosshair, #hud:not(.holds) #use { display: none; }
-#use { background: #1f5f8d; touch-action: none; user-select: none; } #use:hover { background: #2876ad; } #use kbd { color: #cfe6f7; }
-#hud.foot.gun #crosshair { display: block; position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; translate: -50% -50%; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / .5), inset 0 0 0 1px rgb(0 0 0 / .5); pointer-events: none; }
+#crosshair { display: none; } #hud:not(.holds) .use, #hud.waves .wave { display: none !important; }
+.use { background: #1f5f8d; } .use:hover { background: #2876ad; } .use kbd { color: #cfe6f7; } .use, .wave { touch-action: none; user-select: none; -webkit-user-select: none; }
+#hud.eyes.gun #crosshair { display: block; position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; translate: -50% -50%; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / .5), inset 0 0 0 1px rgb(0 0 0 / .5); pointer-events: none; }
 /* First person: a dot in the middle, and a ring where a click would do something. The button says which way of looking is on. */
 #dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; translate: -50% -50%; border-radius: 50%; background: rgb(255 255 255 / .8); box-shadow: 0 0 0 1px rgb(0 0 0 / .4); }
 #dot.on { width: 14px; height: 14px; background: none; border: 2px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .5), inset 0 0 0 1px rgb(0 0 0 / .5); }
 #dot[hidden], #dot.off, #hud.gun #dot:not(.on) { display: none; }
 .look-mode svg { width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+/* The name of the wave that was picked. */
+#picked { position: absolute; left: 50%; top: 55%; translate: -50%; background: var(--panel); border-radius: 8px; padding: 7px 14px; white-space: nowrap; text-align: center; animation: fade 1.9s forwards; }
+#picked[hidden] { display: none; } #picked small { display: block; color: var(--dim); }
 @media (hover: none), (pointer: coarse) { #hud .look-mode { display: none; } }
 #foot-pad { display: none; gap: 6px; width: 100%; } #foot-pad button { flex: 1; min-height: 56px; }
 @media (pointer: coarse) { #foot-pad { display: flex; } }
-@media (max-width: 720px) { #hud.foot #foot-buttons { bottom: 16px; } #hud.foot #basket:not([hidden]) { bottom: auto; top: 110px; width: min(230px, 55vw); } #offer kbd { display: none !important; } }
+@media (pointer: coarse) { #ride-buttons > [data-hold] { display: none; } }
+@media (max-width: 720px) { #hud.foot.ride #ride-buttons { left: 16px; max-width: none; } #ride-buttons .pedals { width: 100%; } #ride-buttons .pedals button { flex: 1; min-width: 0; } #hud.foot.ride #drive { bottom: auto; top: 104px; padding: 6px 12px; } #hud.foot.ride #speed b { font-size: 30px; } #hud.foot #foot-buttons { bottom: 16px; } #hud.foot #basket:not([hidden]) { bottom: auto; top: 110px; width: min(230px, 55vw); } #offer kbd { display: none !important; } }
 
 /* The wheel of things to have in the hand. It covers the picture, so that the mouse does nothing else meanwhile. */
 #wheel { position: fixed !important; inset: 0; z-index: 4; padding: 0 !important; border-radius: 0 !important; background: radial-gradient(circle, rgb(10 18 24 / .42), rgb(10 18 24 / .16) 70%) !important; display: grid; place-content: center; justify-items: center; gap: 14px; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; animation: wheel-in .13s ease-out; }

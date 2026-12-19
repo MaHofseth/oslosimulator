@@ -2,9 +2,12 @@
 import * as THREE from 'three';
 import type { Weather } from '../../sim/tram';
 import { glassGeometry, within } from './model';
+import { ARM, DOWN, GAP, HINGE, SWING, UP, tip } from './wiper';
 
-/** The wiper is hinged at the lower right of the windscreen, stands upright when parked, and sweeps to the left. */
-const HINGE = { s: 0.985, y: 1.2 }, REACH = 1.4, SWEEP = 1.36, BINS = 48;
+/** The glass remembers in this many steps from left to right when the wiper last went by. */
+const BINS = 64;
+/** Points along each arm and along the blade. */
+const ARMS = 10, BLADE = 16;
 /** Seconds for one sweep there and back, and the wait before the next: off, interval, slow, fast. */
 const MODES = [[2, 0], [2, 4], [2, 0], [1.1, 0]];
 
@@ -20,7 +23,7 @@ export class Glass {
   private phase = 0;
   private wait = 0;
   private sweeps = 0;
-  private drawn = -1;
+  private drawn = NaN;
   private weather?: Weather;
 
   constructor() {
@@ -31,9 +34,10 @@ export class Glass {
         uniform float t, snow, wet, mist, last[${BINS}]; varying vec2 p;
         vec3 hash(vec3 q){ q = fract(q * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yxx) * q.zyx); }
         float wiped(){ // when the wiper last went over this place
-          vec2 d = vec2(${HINGE.s} - p.x, p.y - ${HINGE.y}); float r = length(d), a = atan(d.x, d.y) / ${SWEEP};
-          if (abs(p.x) > 1.05 || r < .36 || r > ${REACH} || a < 0. || a > 1.) return -1e3;
-          return last[int(a * ${BINS - 1}.)];
+          if (abs(p.x) > 1.) return -1e3;
+          float a = asin(p.x / ${ARM}), off = p.y - ${HINGE} - ${ARM} * cos(a);
+          if (off > ${UP} || off < -${DOWN}) return -1e3;
+          return last[int(clamp(a / ${2 * SWING} + .5, 0., 1.) * ${BINS - 1}.)];
         }
         void main(){
           float w = wiped(), dark = 0., a = 0.; vec3 c = vec3(0.);
@@ -57,9 +61,9 @@ export class Glass {
         }`,
     }));
     this.panes.renderOrder = 3;
-    this.blade.setAttribute('position', new THREE.BufferAttribute(new Float32Array((9 + 15) * 2 * 3), 3));
+    this.blade.setAttribute('position', new THREE.BufferAttribute(new Float32Array((ARMS * 2 + BLADE + 2) * 2 * 3), 3));
     const index: number[] = [];
-    for (const [from, n] of [[0, 8], [18, 14]]) for (let i = 0; i < n; i++) { const a = from + i * 2; index.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+    for (const [from, n] of [[0, ARMS - 1], [ARMS * 2, ARMS - 1], [ARMS * 4, BLADE - 1], [ARMS * 4 + BLADE * 2, 1]]) for (let i = 0; i < n; i++) { const a = from + i * 2; index.push(a, a + 1, a + 3, a, a + 3, a + 2); }
     this.blade.setIndex(index);
     const wiper = new THREE.Mesh(this.blade, new THREE.MeshBasicMaterial({ color: '#15181a', side: THREE.DoubleSide }));
     wiper.frustumCulled = false;
@@ -88,20 +92,25 @@ export class Glass {
       const before = this.angle;
       this.phase += dt / time;
       if (this.phase >= 1) { this.phase = this.mode && !pause ? this.phase - 1 : 0; this.wait = pause; this.sweeps = Math.max(0, this.sweeps - 1); }
-      const [a, b] = [before, this.angle].sort((x, y) => x - y).map((v) => (v / SWEEP) * (BINS - 1));
+      const [a, b] = [before, this.angle].sort((x, y) => x - y).map((v) => (v / SWING / 2 + 0.5) * (BINS - 1));
       for (let i = Math.max(0, Math.floor(a)); i <= Math.min(BINS - 1, Math.ceil(b)); i++) this.last[i] = u.t.value;
     }
     if (this.angle !== this.drawn) this.lay((this.drawn = this.angle));
   }
 
-  private get angle(): number { return (SWEEP / 2) * (1 - Math.cos(this.phase * Math.PI * 2)); }
+  private get angle(): number { return -SWING * Math.cos(this.phase * Math.PI * 2); }
 
-  /** Lays the arm and the blade along the curved glass. */
+  /** Lays the two arms, the blade and the piece that joins them along the curved glass. */
   private lay(angle: number): void {
-    const a = this.blade.attributes.position as THREE.BufferAttribute, [x, y] = [-Math.sin(angle), Math.cos(angle)];
-    const put = (i: number, r: number, side: number) => { const v = within(HINGE.s + x * r - y * side, HINGE.y + y * r + x * -side, -0.028); a.setXYZ(i, v.x, v.y, v.z); };
-    for (let i = 0; i <= 8; i++) { const r = (i / 8) * 0.88, w = 0.013 - 0.006 * (i / 8), off = 0.02 * (1 - i / 8); put(i * 2, r, off - w); put(i * 2 + 1, r, off + w); }
-    for (let i = 0; i <= 14; i++) { const r = 0.36 + (i / 14) * (REACH - 0.36); put(18 + i * 2, r, -0.006); put(19 + i * 2, r, 0.006); }
+    const a = this.blade.attributes.position as THREE.BufferAttribute, [s, y] = tip(angle), [c, d] = [Math.cos(angle), Math.sin(angle)];
+    let i = 0;
+    const put = (s: number, y: number, out: number) => { const v = within(s, y, out); a.setXYZ(i++, v.x, v.y, v.z); };
+    for (const side of [-GAP, GAP]) for (let k = 0; k < ARMS; k++) {
+      const t = k / (ARMS - 1), w = 0.013 - 0.004 * t;
+      for (const e of [-w, w]) put(side + s * t + c * e, HINGE + (y - HINGE) * t - d * e, -0.04);
+    }
+    for (let k = 0; k < BLADE; k++) { const t = k / (BLADE - 1), w = 0.004 + 0.006 * Math.sin(t * Math.PI); for (const e of [-w, w]) put(s + e, y - DOWN + t * (UP + DOWN), -0.028); }
+    for (const e of [-GAP - 0.014, GAP + 0.014]) for (const h of [-0.013, 0.013]) put(s + e, y + h, -0.042);
     a.needsUpdate = true;
   }
 }

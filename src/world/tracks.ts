@@ -2,9 +2,18 @@ import { suburban } from '../sim/rules';
 import type { EdgeData, NetworkData } from '../map';
 import { inside } from './index2d';
 import type { Platform } from './stops/layout';
+import { yard } from './areas/oslos/plan';
+import { inBox as sinsen } from './areas/sinsen/land';
+import { buried, roof } from './land';
 import { Mesher, rgb, type Part, type RGB, type SignalPost, type Switch, type Vec } from './mesh';
 
 export const WIRE = 5.6, GAUGE = 1.435;
+/** How high the wire hangs over the rails, which climb `rise` a metre here: lower under low bridges and in tunnels, and gently down to them. */
+export function wireOver(p: Pose, rise = 0): number {
+  let low = WIRE;
+  for (let d = -16; d <= 16; d += 2) { const y = p.y + rise * d, r = roof(p.x + p.dx * d, p.z + p.dz * d, y + 2); if (r !== undefined) low = Math.min(low, r - y - 0.12 + Math.max(0, Math.abs(d) - 2) * 0.03); }
+  return low;
+}
 /** Nothing may stand closer than this to the middle of any track. */
 export const CLEAR = 2.1;
 const BLADE = 7; // metres of moving rail at points
@@ -22,6 +31,8 @@ interface Sign { edge: number; s: number; dir: 1 | -1; v: number }
 
 /** Nybrua (x and z from and to) is wider than its tracks; its railings are drawn in areas/lokka/street.ts. */
 const NYBRUA = [1724, 60, 1762, 98];
+/** On Geitabru over the railway the street lies beside the tracks on the same bridge: see areas/oslos/plan.ts. */
+const GEITABRU = [2155, 1580, 2205, 1645];
 export interface Surroundings { road(x: number, z: number): boolean; /** `least` leaves out lower ones. */ building(x: number, z: number, least?: number): boolean; height(x: number, z: number): number }
 
 /** Points all over the platforms as they get built, for the constructor below. */
@@ -98,6 +109,12 @@ export class Tracks {
   at(edge: number, i: number): Pose {
     const e = this.net.edges[edge], [dx, dz] = this.tangent(e, i);
     return { x: e.p[i * 2], y: e.y[i], z: e.p[i * 2 + 1], dx, dz };
+  }
+
+  /** How much the rails climb a metre, towards the end of the edge. */
+  private rise(edge: number, i: number): number {
+    const e = this.net.edges[edge], a = Math.max(0, i - 2), b = Math.min(e.y.length - 1, i + 2);
+    return (e.y[b] - e.y[a]) / (Math.hypot(e.p[b * 2] - e.p[a * 2], e.p[b * 2 + 1] - e.p[a * 2 + 1]) || 1);
   }
 
   private tangent(e: EdgeData, i: number): [number, number] {
@@ -207,7 +224,7 @@ export class Tracks {
     for (const onRoad of roads ? [false, true] : [false]) for (const p of poses) for (const side of offsets) {
       const [x, , z] = beside(p, side);
       if (!onRoad && near.road(x, z)) continue;
-      if (this.distance(x, z, p.y) < CLEAR || this.platform(x, z) <= 1.3 || near.building(x, z)) continue;
+      if (this.distance(x, z, p.y) < CLEAR || this.platform(x, z) <= 1.3 || near.building(x, z) || buried(x, z, p.y)) continue;
       if ([this.posts, taken].some((l) => { for (let i = 0; i < l.length; i += 2) if (Math.abs(l[i] - x) < apart && Math.abs(l[i + 1] - z) < apart) return true; return false; })) continue;
       taken.push(x, z);
       return { p, side };
@@ -240,8 +257,8 @@ export class Tracks {
     for (const r of runs) {
       const e = this.net.edges[r.edge];
       this.rail(rails, r);
-      for (let i = r.from; i < r.to; i += 4) line(beside(this.at(r.edge, i), 0, WIRE), beside(this.at(r.edge, Math.min(r.to, i + 4)), 0, WIRE));
-      if (e.tunnel) this.tunnel(props, lights, r);
+      for (let i = r.from; i < r.to; i += 4) { const a = this.at(r.edge, i), b = this.at(r.edge, Math.min(r.to, i + 4)); line(beside(a, 0, wireOver(a, this.rise(r.edge, i))), beside(b, 0, wireOver(b, this.rise(r.edge, Math.min(r.to, i + 4))))); }
+      if (e.tunnel) { if (!sinsen(e.p[0], e.p[1])) this.tunnel(props, lights, r); } // those have a model of their own
       else if (e.bridge) this.bridge(props, r, near);
     }
 
@@ -266,7 +283,9 @@ export class Tracks {
     for (const { edge, s } of this.poles.get(key) ?? []) {
       const e = this.net.edges[edge];
       if (e.tunnel) continue;
-      const p = this.pose(edge, s), ahead = e.way === -1 ? -1 : 1, offsets = [2.7, 3.4, 4.4, 5.6, -2.7, -3.4, -4.4, -5.6, 6.8, -6.8, 8, -8, 9.5, -9.5].map((o) => o * ahead);
+      const p = this.pose(edge, s);
+      if (buried(p.x, p.z, p.y, 6.7)) continue; // the wire is fixed to the bridge
+      const ahead = e.way === -1 ? -1 : 1, offsets = [2.7, 3.4, 4.4, 5.6, -2.7, -3.4, -4.4, -5.6, 6.8, -6.8, 8, -8, 9.5, -9.5].map((o) => o * ahead);
       let side = this.spot(edge, s, 1, offsets, near, taken, { roads: false })?.side;
       if (side === undefined) {
         const walls = [1, -1].map((way) => { for (let o = 3; o <= 14; o += 0.5) { const [x, , z] = beside(p, o * way); if (near.building(x, z, WIRE + 1)) return o * way; } return undefined; }).filter((o) => o !== undefined);
@@ -361,8 +380,8 @@ export class Tracks {
         strip(out, from, to, [side, 0.02], [side, -0.9], CONCRETE);
         if (!(side > 0 ? a.right.end && b.right.end : a.left.end && b.left.end)) continue;
         const [rx, , rz] = beside(b.p, side * (side > 0 ? b.right : b.left).w);
-        if (this.platform(rx, rz) < 1.3) continue; // a platform has its own railing
-        if (rx > NYBRUA[0] && rz > NYBRUA[1] && rx < NYBRUA[2] && rz < NYBRUA[3]) continue;
+        if (this.platform(rx, rz) < 1.3 || (this.beside(b.p, side, r.edge)?.d ?? 9) < 4.2) continue; // a platform has its own railing, and between two tracks there is none
+        if ([NYBRUA, GEITABRU].some((b) => rx > b[0] && rz > b[1] && rx < b[2] && rz < b[3])) continue;
         strip(out, from, to, [side, 1.05], [side, 0.02], CONCRETE);
         strip(out, to, from, [side, 1.05, -0.2], [side, 0.02, -0.2], CONCRETE);
         strip(out, a, b, side > 0 ? [side, 1.05, -0.2] : [side, 1.05], side > 0 ? [side, 1.05] : [side, 1.05, -0.2], CONCRETE);
@@ -371,7 +390,7 @@ export class Tracks {
       if (Math.floor(s / 22) !== Math.floor((s - this.step[r.edge]) / 22)) {
         const { x, y, z, dx, dz } = b.p, ground = near.height(x, z);
         const clash = [...this.around(this.segments, x, z)].some((l) => { for (let i = 0; i < l.length; i += 2) { const e = this.net.edges[l[i]], q = l[i + 1]; if (e.y[q] < y - 3 && Math.hypot(e.p[q * 2] - x, e.p[q * 2 + 1] - z) < CLEAR + 1) return true; } return false; });
-        if (y - ground > 2.5 && !clash && !near.road(x, z)) out.box(x, ground - 1, z, dx, dz, 2.4, y - 0.9 - ground + 1, 0.9, CONCRETE);
+        if (y - ground > 2.5 && !clash && !near.road(x, z) && !yard(x, z)) out.box(x, ground - 1, z, dx, dz, 2.4, y - 0.9 - ground + 1, 0.9, CONCRETE);
       }
     }
   }
@@ -422,7 +441,7 @@ export class Tracks {
     const out: number[][] = [];
     for (const r of this.touching.get(key) ?? []) {
       const { tunnel, bridge } = this.net.edges[r.edge];
-      if (!tunnel && !bridge) continue;
+      if ((!tunnel && !bridge) || (tunnel && sinsen(this.net.edges[r.edge].p[0], this.net.edges[r.edge].p[1]))) continue;
       const s = this.sections(r, tunnel ? 2.6 : 2.5), more = tunnel ? 0.2 : -0.1;
       const inTheWay = ({ p, left, right }: Section) => {
         const h = [-left.w, 0, right.w].map((o) => { const [x, , z] = beside(p, o); return height(x, z) - p.y; });

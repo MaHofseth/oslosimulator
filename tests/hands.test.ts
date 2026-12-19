@@ -1,26 +1,27 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Kit, PUFF, refuse, SIP, THINGS, WAVE, type ThingId } from '../src/hands/kit';
+import { AGAIN, Kit, PUFF, refuse, SIP, THINGS, WAVE, type ThingId } from '../src/hands/kit';
 import { meeting, type Town } from '../src/hands/meet';
-import { FALL, land, SPEED, type Landing } from '../src/hands/spray';
-import { PARTS, placeAt } from '../src/hands/wheel';
+import { FALL, land, SPEED, Spray, type Landing } from '../src/hands/spray';
+import { ARM, BENDS, FINGERS, joints, Motion, SIZE, Waves, WAVES } from '../src/hands/waves';
+import { PARTS, placeAt, pressed } from '../src/hands/wheel';
 import * as THREE from 'three';
 import type { NetworkData } from '../src/map';
-import { about, close, crowds, rude, step, uniforms, wet } from '../src/world/stops/manners';
+import { about, close, crowds, kind, rude, step, uniforms, wet } from '../src/world/stops/manners';
 import { Traffic } from '../src/world/traffic';
 
 const street = { shop: false, tram: false };
 const pass = (kit: Kit, seconds: number, holding = false) => { for (let t = 0; t < seconds - 1e-9; t += 0.02) kit.step(0.02, holding); };
 
 describe('the wheel', () => {
-  it('has the five things the player asked for, from the top and clockwise', () => {
-    expect(THINGS.map((t) => t.id)).toEqual(['finger', 'gun', 'water', 'cigarette', 'beer']);
+  it('has the six things the player asked for, the wave first, from the top and clockwise', () => {
+    expect(THINGS.map((t) => t.id)).toEqual(['wave', 'finger', 'gun', 'water', 'cigarette', 'beer']);
     THINGS.forEach((_, i) => { const a = (i / PARTS) * Math.PI * 2; expect(placeAt(Math.sin(a) * 80, -Math.cos(a) * 80, 30)).toBe(i); });
   });
   it('changes halfway between two places, and has empty hands in the middle', () => {
     const at = (degrees: number, r = 80) => placeAt(Math.sin((degrees * Math.PI) / 180) * r, -Math.cos((degrees * Math.PI) / 180) * r, 30);
-    expect([at(-35), at(35), at(37), at(107), at(109), at(181), at(253), at(323), at(325)]).toEqual([0, 0, 1, 1, 2, 3, 4, 4, 0]);
-    expect(at(90, 29)).toBe('middle'); expect(placeAt(0, 0, 30)).toBe('middle'); expect(at(90, 5000)).toBe(1);
+    expect([at(-29), at(29), at(31), at(89), at(91), at(181), at(241), at(329), at(331)]).toEqual([0, 0, 1, 1, 2, 3, 4, 5, 0]);
+    expect(at(90, 29)).toBe('middle'); expect(placeAt(0, 0, 30)).toBe('middle'); expect(at(80, 5000)).toBe(1);
   });
 });
 
@@ -29,7 +30,25 @@ describe('what is refused where', () => {
   it('is nothing in the street', () => { expect(none(street)).toEqual([]); });
   it('is guns, water and smoke in the shop', () => { expect(none({ shop: true, tram: false })).toEqual(['gun', 'water', 'cigarette']); });
   it('is guns, smoke and beer in the tram', () => { expect(none({ shop: false, tram: true })).toEqual(['gun', 'cigarette', 'beer']); });
-  it('is everything with records under the arm', () => { expect(none({ shop: true, tram: false, full: true })).toHaveLength(5); });
+  it('is everything with records under the arm', () => { expect(none({ shop: true, tram: false, full: true })).toHaveLength(6); });
+});
+
+describe('at the controls', () => {
+  const main = readFileSync('src/main.ts', 'utf8');
+  it('is refused nothing, unlike in the saloon and the shop', () => { for (const { id } of THINGS) expect(refuse(id, { shop: false, tram: false, full: false })).toBeUndefined(); for (const where of [{ shop: true, tram: false }, { shop: false, tram: true }]) expect(refuse('wave', where)).toBeUndefined(); });
+  it('leaves power, brakes, steering, points, bell and the rest to the vehicle while the wheel is open', () => {
+    for (const code of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyX', 'KeyB', 'KeyH', 'KeyZ', 'KeyO', 'KeyL', 'KeyT', 'KeyM', 'ShiftLeft', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) expect(pressed(code, true), code).toBeUndefined();
+    for (const code of ['KeyV', 'KeyG', 'KeyP']) expect(pressed(code, true)).toBe('leave');
+    expect([1, 6, 0, 7].map((n) => pressed(`Digit${n}`, true))).toEqual([0, 5, 'middle', 'none']); expect(pressed('Numpad2', true)).toBe(1);
+    expect([pressed('Enter', true), pressed('KeyQ', true), pressed('Tab', true), pressed('Tab', true, true)]).toEqual(['choose', 'close', 'on', 'back']);
+    expect([pressed('Space', false), pressed('ArrowRight', false), pressed('ArrowUp', false), pressed('KeyW', false)]).toEqual(['choose', 'on', 'back', undefined]);
+  });
+  it('has keys of its own that mean nothing else, in every seat and on foot', () => {
+    const tables = ['handKeys', 'keys', 'carKeys', 'looseKeys', 'footKeys'].map((name) => { const at = main.search(new RegExp(`const ${name}: .*? = \\{`)); return { name, text: main.slice(at, name === 'handKeys' ? main.indexOf('\n', at) : main.indexOf('\n  };', at)) }; });
+    for (const { name, text } of tables) { expect(text.length, name).toBeGreaterThan(80); for (const key of ['KeyQ', 'KeyU', 'KeyY']) expect(text.split(`${key}:`).length - 1, `${name} ${key}`).toBe(name === 'handKeys' ? 1 : 0); if (name !== 'handKeys') expect(text).toContain('...handKeys'); }
+    for (const name of ['STROLL', 'DRIVE']) { const held = new RegExp(new RegExp(`${name} = /(.+?)/[,;]`).exec(main)![1]); for (const key of ['KeyQ', 'KeyU', 'KeyY']) expect(held.test(key), `${name} ${key}`).toBe(false); }
+    expect(readFileSync('src/vehicle/cab/layout.ts', 'utf8')).not.toMatch(/'Key[QEUY]'/);
+  });
 });
 
 describe('using what is in the hand', () => {
@@ -45,6 +64,7 @@ describe('using what is in the hand', () => {
   });
   it('waves once at a time', () => { const kit = holding('finger'); expect(kit.use()).toBe('shown'); expect(kit.use()).toBeUndefined(); pass(kit, WAVE + 0.02); expect(kit.use()).toBe('shown'); });
 
+  it('waves again and again, also before the last one is over', () => { const kit = holding('wave'); let n = 0; for (let t = 0; t < 2; t += 0.02) { if (kit.use() === 'waved') n++; kit.step(0.02, true); } expect(n).toBe(Math.ceil(2 / (AGAIN + 0.01))); });
   it('squirts while held, runs dry, and works again when the tank is full', () => {
     const kit = holding('water');
     pass(kit, 1); expect(kit.squirting).toBe(false);
@@ -91,6 +111,10 @@ describe('water', () => {
     expect(land(eyes, ahead, meeting(town({ car: (a, _d, far) => Math.min(far, Math.max(0, a.z + 4)) })), spot()).what).toBe('car');
     expect(land(eyes, ahead, meeting(town({ trams: [{ body: [{ x: -10, y: 0, z: -4 }, { x: 10, y: 0, z: -4 }] }] })), spot()).z).toBeCloseTo(-2.65, 0);
   });
+  it('goes along with the vehicle it comes out of', () => {
+    const spray = new Spray(), from = new THREE.Vector3(0, 2, 0), dir = new THREE.Vector3(0, 0, -1), still = { ...spray.squirt(0.01, from, dir, meeting(town())) }, at = spray.squirt(0.01, from, dir, meeting(town()), { x: 0, y: 0, z: -20 });
+    expect(at.what).toBe('ground'); expect(at.z - still.z).toBeCloseTo(-20 * at.time, 1); expect(at.time).toBeCloseTo(still.time, 3);
+  });
   it('stays in the tram it is used in', () => {
     const roof = { covers: (_x: number, _y: number, z: number) => z > -2 }, at = land(eyes, ahead, meeting(town({ roof, height: () => undefined })), spot());
     expect(at.what).toBe('wall'); expect(at.z).toBeGreaterThan(-2.4);
@@ -106,7 +130,7 @@ describe('water', () => {
     expect([drivers.parked.length, drivers.wrecks.length, drivers.riders.length]).toEqual([2, 0, 0]);
   });
   it('never reaches the code that blows cars up', () => {
-    for (const file of ['index', 'meet', 'spray', 'kit', 'props']) expect(readFileSync(`src/hands/${file}.ts`, 'utf8')).not.toMatch(/\.(shoot|explode|wreck|disaster|burst)\(/);
+    for (const file of ['index', 'meet', 'spray', 'kit', 'props', 'waves']) expect(readFileSync(`src/hands/${file}.ts`, 'utf8')).not.toMatch(/\.(shoot|explode|wreck|disaster|burst)\(/);
   });
 });
 
@@ -126,8 +150,63 @@ describe('people nearby', () => {
     expect(uniforms.uHop.value.every((v) => v.w === 0)).toBe(true);
   });
   it('look for a while at somebody rude, and then go on', () => {
-    rude(100, 5, 2); for (let t = 0; t < 1; t += 0.02) step(0.02); expect(uniforms.uStare.value.w).toBe(1);
+    kind(100, 5, 2); expect(uniforms.uKind.value).toBe(1); for (let t = 0; t < 1; t += 0.02) step(0.02); expect(uniforms.uStare.value.w).toBe(1);
+    for (let t = 0; t < 3; t += 0.02) step(0.02); expect(uniforms.uStare.value.w).toBe(0);
+    rude(100, 5, 2); expect(uniforms.uKind.value).toBe(0); for (let t = 0; t < 1; t += 0.02) step(0.02); expect(uniforms.uStare.value.w).toBe(1);
     for (let t = 0; t < 4; t += 0.02) step(0.02); expect(uniforms.uStare.value.w).toBe(0);
     crowds.delete(crowd);
+  });
+});
+
+describe('waving', () => {
+  const pose = new Float64Array(SIZE), bones = new Float64Array(63), at = (i: number) => new THREE.Vector3(bones[i * 3], bones[i * 3 + 1], bones[i * 3 + 2]);
+  /** How close two bones come. */
+  const apart = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3) => { let best = Infinity; const l = new THREE.Line3(c, d), p = new THREE.Vector3(), q = new THREE.Vector3(); for (let k = 0; k <= 12; k++) { p.lerpVectors(a, b, k / 12); best = Math.min(best, l.closestPointToPoint(p, true, q).distanceTo(p)); } return best; };
+  const THICK = [...FINGERS.map((f) => f[2]), 0.0095];
+  function sound(p: ArrayLike<number>, why: string): void {
+    for (let i = 0; i < 4; i++) { const [k, m, e, aside] = [0, 1, 2, 3].map((c) => p[BENDS + i * 4 + c]); expect(k > -32 && k < 98 && m > -14 && m < 112 && e > -12 && e < 72 && Math.abs(aside) < 24, `${why}: finger ${i} ${k} ${m} ${e} ${aside}`).toBe(true); }
+    joints(p, bones);
+    for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) for (let a = 0; a < 3; a++) for (let b = j === 4 ? 1 : 0; b < 3; b++) {
+      if (a === 0 && b === 0 && j < 4) continue; // where they leave the hand they touch
+      const room = apart(at(i * 4 + a), at(i * 4 + a + 1), at(j * 4 + b), at(j * 4 + b + 1));
+      expect(room, `${why}: ${i}.${a} and ${j}.${b}`).toBeGreaterThan((THICK[i] + THICK[j]) * 0.7);
+    }
+  }
+  const back = new THREE.Vector3(), elbow = new THREE.Vector3();
+  /** How far the wrist is bent, in degrees. */
+  const wrist = (m: Motion) => back.set(0, 0, 1).applyQuaternion(m.turn).angleTo(elbow.set(m.pose[ARM], m.pose[ARM + 1], m.pose[ARM + 2])) * 57.3;
+
+  it('has many ways, all with names, each from rest and back to it in 1 to 2.5 seconds', () => {
+    expect(WAVES.length).toBeGreaterThanOrEqual(10); expect(new Set(WAVES.map((w) => w.name)).size).toBe(WAVES.length);
+    const rest = new Float64Array(SIZE); WAVES[0].at(0, rest);
+    for (const w of WAVES) { expect(w.long).toBeGreaterThanOrEqual(1); expect(w.long).toBeLessThanOrEqual(2.5); for (const t of [0, w.long]) { w.at(t, pose); pose.forEach((v, i) => expect(v, w.name).toBeCloseTo(rest[i], 6)); } }
+  });
+  it('keeps joints within what they can do, and fingers out of each other, at every moment', () => {
+    WAVES.forEach((w, i) => {
+      const motion = new Motion(), waves = new Waves(); waves.chosen = i; waves.start();
+      const was = new THREE.Vector3(), q = new THREE.Quaternion();
+      for (let t = 0; t < w.long + 0.5; t += 1 / 60) {
+        was.copy(motion.at); q.copy(motion.turn); waves.step(1 / 60); motion.step(1 / 60, waves);
+        sound(motion.pose, `${w.name} at ${t.toFixed(2)}`);
+        expect(wrist(motion), `${w.name} at ${t.toFixed(2)}`).toBeLessThan(60);
+        expect(was.distanceTo(motion.at), w.name).toBeLessThan(0.035); expect(q.angleTo(motion.turn), w.name).toBeLessThan(0.36); // nothing jumps
+      }
+      expect(motion.at.length(), w.name).toBeLessThan(0.002);
+    });
+  });
+  it('goes over from one to another without a jump', () => {
+    const motion = new Motion(), waves = new Waves(), was = new THREE.Vector3(), q = new THREE.Quaternion();
+    for (let n = 0; n < 60; n++) { waves.start(); for (let t = 0; t < 0.2 + (n % 7) * 0.2; t += 1 / 60) { was.copy(motion.at); q.copy(motion.turn); waves.step(1 / 60); motion.step(1 / 60, waves); expect(was.distanceTo(motion.at)).toBeLessThan(0.075); expect(q.angleTo(motion.turn)).toBeLessThan(0.6); } }
+  });
+  it('never plays one twice in a row, and all of them before long', () => {
+    const waves = new Waves(); let last = -1; const seen = new Set<number>();
+    for (let n = 0; n < 500; n++) { waves.start(); expect(waves.now).not.toBe(last); last = waves.now; if (n < WAVES.length) seen.add(last); }
+    expect(seen.size).toBe(WAVES.length);
+  });
+  it('lets one be picked, and goes back to all of them', () => {
+    const waves = new Waves(); expect(waves.turn(1)).toBe(true); expect(waves.name).toBe(WAVES[0].name);
+    for (let n = 0; n < 3; n++) { waves.start(); expect(waves.now).toBe(0); }
+    expect(waves.turn(-1)).toBe(false); expect(waves.chosen).toBeUndefined(); waves.turn(-1); expect(waves.chosen).toBe(WAVES.length - 1);
+    waves.turn(1); waves.start(); waves.keep(); expect(waves.name).toBe(WAVES[waves.now].name);
   });
 });

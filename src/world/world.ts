@@ -2,24 +2,29 @@ import * as THREE from 'three';
 import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
 import type { Request } from './chunk.worker';
-import { Materials } from './materials';
+import { Materials, paved } from './materials';
 import { TILE, type ChunkResult, type Forest, type Part, type Result, type SignalPost, type Switch } from './mesh';
-import { bilinear } from './terrain';
+import { height as fortress } from './areas/akershus/ground';
+import { bilinear, faceted } from './terrain';
+import { harbour, onPaving } from './areas/vestbanen/plan';
+import { land } from './land';
+import { walks, type Spot } from './sidewalks/walks';
 import { RAIL } from './tracks';
 
 import type { Aspect } from '../sim/service';
 type GroundMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 interface Chunk {
-  key: string; group: THREE.Group; n: number; heights: Float32Array; streets: ChunkResult['streets']; signals: SignalPost[]; solids: THREE.Object3D[];
+  key: string; group: THREE.Group; n: number; heights: Float32Array; streets: ChunkResult['streets']; bikes?: ChunkResult['bikes']; signals: SignalPost[]; solids: THREE.Object3D[];
   /** Not yet in the scene. */
   waiting: number;
   ground: GroundMesh; weather: Weather;
+  walk?: THREE.Object3D;
   points?: { mesh: THREE.Mesh; open: Float32Array; closed: Float32Array; switches: Switch[] };
 }
 interface Tile { mesh: GroundMesh; weather: Weather; waiting: boolean }
 
 const LOAD = 1100, DROP = 1400; // metres from the camera to a chunk; fog ends at 900 m at most
-const SHARP_RANGE = 330, SIGNAL_RANGE = 400, MAX_LAMPS = 96;
+const SHARP_RANGE = 330, SIGNAL_RANGE = 400, WALK_RANGE = 280, MAX_LAMPS = 96;
 const NONE: ChunkResult['streets'] = [];
 const BYTES_PER_FRAME = 1.5e6, IN_FLIGHT = 3;
 
@@ -65,6 +70,7 @@ export class World {
   constructor(net: NetworkData, private readonly opts: { anisotropy: number; baseUrl: string }) {
     this.size = net.chunkSize;
     this.known = new Set(net.chunks);
+    walks.open(this.size, (key) => this.send({ type: 'walks', id: 0, key }));
     this.materials = new Materials(opts.anisotropy);
     this.send({ type: 'init', net, base: new URL(opts.baseUrl, document.baseURI).href });
     this.worker.onmessage = (e: MessageEvent<Result>) => { const t0 = performance.now(), r = e.data; this.receive(r); this.received += performance.now() - t0; };
@@ -83,12 +89,22 @@ export class World {
   setWeather(w: Weather): void { this.weather = w; this.materials.setWeather(w); } // textures follow in update()
 
   height(x: number, z: number): number | undefined {
+    const fort = fortress(x, z), stone = onPaving(x, z); if (fort !== undefined && !stone) return fort;
     const i = Math.floor(x / this.size), j = Math.floor(z / this.size), c = this.chunks.get(`${i}_${j}`);
-    return c && bilinear(c.heights, c.n, this.size, x - i * this.size, z - j * this.size);
+    if (!c) return fort;
+    const y = land(x, z, harbour(x, z, (stone ? faceted : bilinear)(c.heights, c.n, this.size, x - i * this.size, z - j * this.size)));
+    return fort === undefined ? y : Math.max(fort, y); // where the fortress and the paving of the quay lie over each other, on the upper one
   }
+
+  /** The same with the raised sidewalks on top: where people, parked things and whatever lies about belong. */
+  surface(x: number, z: number): number | undefined { const h = this.height(x, z); return h === undefined ? undefined : h + walks.rise(x, z); }
+  /** Where on a sidewalk a place is, if it is on one. */
+  pavement(x: number, z: number): Spot | undefined { return walks.at(x, z); }
 
   /** Streets in the chunk at a place; none while it is not loaded. Pieces overlap a little from chunk to chunk. */
   streets(x: number, z: number): ChunkResult['streets'] { return this.chunks.get(`${Math.floor(x / this.size)}_${Math.floor(z / this.size)}`)?.streets ?? NONE; }
+  /** Where bicycles stand in the chunk at a place. */
+  bikes(x: number, z: number): ChunkResult['bikes'] { return this.chunks.get(`${Math.floor(x / this.size)}_${Math.floor(z / this.size)}`)?.bikes; }
 
   update(camera: THREE.Vector3, dt: number): void {
     const t0 = performance.now();
@@ -103,6 +119,8 @@ export class World {
     if (this.warm && ++this.pictures > 4) { this.warm.removeFromParent(); this.warm = undefined; }
     this.stream();
     this.drawn = this.fresh; this.fresh = [];
+    // Further away the picture on the ground does for the sidewalks.
+    for (const c of this.chunks.values()) if (c.walk) { const { x, z } = c.group.position; c.walk.visible = Math.hypot(Math.max(0, x - camera.x, camera.x - x - this.size), Math.max(0, z - camera.z, camera.z - z - this.size)) < WALK_RANGE || this.drawn.includes(c.walk); }
     if (this.tick % 15 === 0) this.posts = [...this.chunks.values()].flatMap((c) => c.signals.filter((s) => Math.hypot(s.x - camera.x, s.z - camera.z) < SIGNAL_RANGE)).slice(0, MAX_LAMPS);
     if (Math.hypot(camera.x - this.forgot.x, camera.z - this.forgot.y) > 400) {
       this.forgot.set(camera.x, camera.z);
@@ -124,7 +142,7 @@ export class World {
       await new Promise((r) => setTimeout(r, 30));
       if (call !== this.calls) return;
       if (this.tick !== before) continue;
-      this.focus = []; // nobody is looking, so wherever the camera was does not matter
+      this.focus = [here]; // nobody is looking, so wherever the camera was does not matter. Never empty: with no place to be near, everything would be dropped
       this.stream(Infinity); // nor can a picture be held up
     }
   }
@@ -253,6 +271,8 @@ export class World {
   }
 
   private receive(r: Result): void {
+    if (r.kind === 'walks') return walks.add(r.key, r.walks);
+    if (r.kind === 'error' && !r.id) return walks.add(r.key);
     this.asked.delete(r.id);
     if (r.kind === 'error') {
       console.warn(`World: ${r.message}`);
@@ -287,15 +307,17 @@ export class World {
     const [i, j] = r.key.split('_').map(Number), group = new THREE.Group();
     group.position.set(i * this.size, 0, j * this.size);
     // Sharp tiles share the chunk's exact triangles; the offset makes them win cleanly.
-    const ground: GroundMesh = new THREE.Mesh(geometry(r.ground), new THREE.MeshStandardMaterial({ map: this.texture(r.texture), roughness: 1, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }));
-    const c: Chunk = { key: r.key, group, n: r.n, heights: r.heights, streets: r.streets, signals: r.signals, solids: [], waiting: 0, ground, weather: r.weather };
+    const ground: GroundMesh = new THREE.Mesh(geometry(r.ground), paved({ map: this.texture(r.texture), roughness: 1, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }));
+    const c: Chunk = { key: r.key, group, n: r.n, heights: r.heights, streets: r.streets, bikes: r.bikes, signals: r.signals, solids: [], waiting: 0, ground, weather: r.weather };
     this.chunks.set(r.key, c);
+    walks.add(r.key, r.walks);
     this.group.add(group);
     this.put(c, ground, this.known.has(r.key) ? 4e6 : 2e5, false, true);
     for (const { mat, part } of r.parts) {
       const mesh = new THREE.Mesh(geometry(part), this.materials[mat]), solid = mat === 'facade' || mat === 'prop';
       this.put(c, mesh, sizeOf(part), solid, mat !== 'light');
       if (mat === 'facade') c.solids.push(mesh);
+      if (mat === 'walk') c.walk = mesh;
     }
     for (const f of r.forests) this.put(c, this.forest(f), f.matrix.byteLength + f.color.byteLength, true, false);
     if (r.wires) this.put(c, new THREE.LineSegments(geometry(r.wires), this.materials.wire), sizeOf(r.wires), false, false);
@@ -343,7 +365,7 @@ export class World {
 
   private addTile(key: string, ground: Part, bitmap: ImageBitmap, weather: Weather): void {
     const [i, j] = this.chunkOf(key).split('_').map(Number);
-    const mesh: GroundMesh = new THREE.Mesh(geometry(ground), new THREE.MeshStandardMaterial({ map: this.texture(bitmap), roughness: weather === 'rain' ? 0.45 : 1, alphaTest: 0.5 }));
+    const mesh: GroundMesh = new THREE.Mesh(geometry(ground), paved({ map: this.texture(bitmap), roughness: weather === 'rain' ? 0.45 : 1, alphaTest: 0.5 }));
     mesh.position.set(i * this.size, 0, j * this.size);
     mesh.receiveShadow = true;
     const tile: Tile = { mesh, weather, waiting: true };
@@ -386,8 +408,8 @@ export class World {
     const part: Part = { pos: zero(9), nor: new Int8Array(12), col: new Uint8Array(12), uv: zero(6), sphere: [0, 0, 0, 1] };
     const pixel = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     pixel.needsUpdate = true;
-    const ground = new THREE.MeshStandardMaterial({ map: pixel, alphaTest: 0.5 }), m = this.materials;
-    for (const mat of [m.prop, m.rail, m.light, m.sea, m.sign, m.facade, ground]) {
+    const ground = paved({ map: pixel, alphaTest: 0.5 }), m = this.materials;
+    for (const mat of [m.prop, m.rail, m.light, m.sea, m.sign, m.facade, m.walk, ground]) {
       const o = new THREE.Mesh(geometry(part), mat);
       o.castShadow = mat === m.prop; o.receiveShadow = mat !== m.light;
       g.add(o);

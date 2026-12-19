@@ -1,3 +1,4 @@
+import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
@@ -42,7 +43,7 @@ export class Stortorvet implements Area {
     // Walls are drawn from both sides, as one looks into the arcades. Their far sides cast the shadows, so that sunlit fronts do not shade themselves in stripes.
     this.mat = {
       brick: make({ map: brick(), color: TINT.brick, side: DoubleSide, shadowSide: BackSide }), yellow: make({ map: yellowBrick(), side: DoubleSide, shadowSide: BackSide }), stone: make({ map: rock, side: DoubleSide, shadowSide: BackSide }),
-      glass: make({ map: windows(), roughness: 0.36 }),
+      glass: rooms(make({ map: windows(), roughness: 0.36 })),
       decal: make({ map: decals(), side: DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
       top: make({ map: rock, side: DoubleSide }), tiles: make({ map: pantiles(), side: DoubleSide, roughness: 0.6 }),
       snow: make({ vertexColors: false, color: '#eef2f6', side: DoubleSide }),

@@ -1,4 +1,4 @@
-# Oslo tram simulator
+# Oslo simulator
 
 Drive an SL18 through Oslo in the browser, on real track geometry, terrain and buildings. Pick a line (11, 12, 13, 15, 17, 18 or 19, either way) or roam the whole network, and pick any stop on the map to start there. Points can be moved everywhere; taking another way than your line turns the trip into free roam. Or drive the fagleder's van around the city.
 
@@ -14,11 +14,14 @@ Drive an SL18 through Oslo in the browser, on real track geometry, terrain and b
 | G | Fast travel: pick a stop or depot on the map |
 | B, H, Z | Bell, horn, sand |
 | N | First person or mouse mode |
+| Q | Inventory |
+| U or click | Use what is in your hand (on foot also Space) |
+| Y | Wave |
 | M, P, T, Esc | Mute, pause, autopilot, menu |
 
 There are two ways of looking. In first person the mouse looks around and a click uses what is in the middle; hold the button down on the controller to pull it. In mouse mode the cursor is free: click the buttons in the cab, drag the controller, and drag anywhere else to look around. N switches, and the choice is remembered. Esc gives the cursor back and pauses; P or a click carries on. The controller past full brake is farebrems.
 
-The other trams follow the real timetable, by the time and day it is in Oslo. On a line you take over its nearest departure. At night, when hardly any are out, it is noon instead. They are solid: keep your distance.
+The other trams follow the real timetable, by the time and day it is in Oslo. On a line you take over its nearest departure. At night, when hardly any are out, it is noon instead. They are solid: keep your distance. Their drivers wave when you pass, each in their own way, and answer if you wave to them.
 
 A line started from a stop in the middle runs from there to its end, and only those stops count. Line 11 is closed in real life and has no timetable, so nobody else drives it: you start where there is room between the others, and your times allow for the trams ahead.
 
@@ -37,10 +40,23 @@ Karl Johans gate is modelled from the university to Jernbanetorget: Grand Hotel,
 - Solli plass with its fountain, the apartment houses along Frognerveien up to Frogner plass, and the bridge in the Vigeland park.
 - Lines 17 and 18: Oslo tinghus, Holbergs plass with Hotel Scandinavia, Bislett stadion and Bislet bad, Adamstuen, Ullevål sykehus, John Colletts plass, the university at Blindern and Ole-Johan Dahls hus.
 - Lines 13 and 19: Oslo ladegård and its garden, the old houses on Oslo gate, Oslo Hospital, the rock and walls up the Ekeberg hillside, Sjømannsskolen and Karlsborg, and the hedges and fences of the gardens towards Ljabru.
+- Aker brygge with its harbour: ferries, sailing ships and a marina rocking at the quays, a ferry that comes and goes, and granite paving and boardwalks you can walk on, right out on the jetties.
+- Oslo S with its platforms, railway yard and trains, and with Posthuset, Nylandsbrua, Akrobaten and Nordenga bru. Platforms 13–19 can be visited on foot.
+- Grensen, Storgata and Prinsens gate with their own houses, from Stortorvets Gjæstgiveri and the round corner towers to Gassverket and Postgården, and shops that light up at night.
+- Gunerius, Oslo City, Folketeaterbygningen and Clarion Hotel The Hub, between Jernbanetorget and Brugata.
+- Akershus festning on its rock by the fjord: drive the van over the bridge and into the castle courtyard, or walk the ramparts, Munks tårn and Prins Carls bastion.
+- Gaustadalléen, where lines 17 and 18 turn: Ring 3 crosses over the stop on its bridge, with cars above, and tram, street and passengers below.
+- Sinsenkrysset on all its levels: the tram runs in its cutting and two tunnels under the roads, and you can drive or walk over and under it.
+
+Streets in town have raised sidewalks with granite kerbs, lowered at crossings.
+
+The sky has drifting clouds whose shadows pass over the town, windows and water mirror the sky, and rain leaves puddles in the streets. Small or slow devices get a simpler version by themselves. Pick day, evening or night on the start page: in the dark the windows light up and the headlights show the way.
 
 The stops on the Ekeberg line have their red wooden waiting houses, each placed and sized as in reality, and you can walk into them.
 
 On foot: W, A, S, D walk and Shift runs. E uses whatever the hint on screen says, and gets you back in the van or the tram when you stand by it. The record shop Big Dipper, in Møllergata by Stortorvet (the green dot on the small map), can be entered. Click a record, or look at it and press E, to take it; R puts the last one back. Hand them over at the till, then pay. The money is not real and there is no limit to it. A bouquet stands in a bucket outside: pick it up with E and give it to the assistant at the till. There is a new one once you have been some way off.
+
+Take a city bike, a parked bicycle or an e-scooter wherever one stands: E to get on and off, W, S, A and D to ride, Shift for speed, Space to brake hard, B or H for the bell, and C for the view from behind.
 
 Off the tracks, W and S drive and brake or back, A and D steer, Space is the handbrake, O opens the doors and V leaves the seat. It handles like an arcade car: quick, glued to the street in any weather, and the handbrake in a turn throws the tail out without losing much speed. Along a house it slides on, straight into one it bounces off, and folded up between two it hops free after a moment on the gas. Houses stop it; trees, kerbs and what stands on platforms do not. J puts it back on the track its nose is over, where it stands and facing as it does; if that is not your line's own, you go on in free roam. Away from any track it goes to the nearest place along your line, where stops driven past count as skipped, or to the nearest track. The fjord does the same.
 
@@ -48,7 +64,7 @@ Run into another tram, on the rails or off, and it blows up without slowing your
 
 The door marked "kun ansatte" in Big Dipper is not locked.
 
-Q on foot opens the inventory, a wheel of things to have in the hand: middle finger, gun, water gun, cigarette or beer. Pick with the mouse, the keys 1 to 5 or the arrow keys, or hold Q, point and let go; click or Space uses what you hold. Only the gun does any damage, and only to vehicles: three shots for a car, one for a scooter, and its rider lands by parachute. Guns and smoking are not allowed in the shop or the tram, water not in the shop, and beer not on board. With records under the arm the hand is full.
+Q opens the inventory, at the controls as well as on foot: a wheel with a wave, the middle finger, a gun, a water gun, a cigarette and a beer. Pick with the mouse or the keys 1 to 6, or hold Q, point and let go; on foot the arrow keys work, too. U or a click uses what you hold, and driving goes on meanwhile. Y waves at once, in one of 16 ways and never the same twice in a row; hold it, or scroll with the wave in your hand, to choose. People in the street may wave back, and so may the drivers of other trams. Only the gun does any damage, and only to vehicles: three shots for a car, one for a scooter, and its rider lands by parachute. Guns and smoking are not allowed in the shop or the saloon of the tram, water not in the shop, and beer not on board. With records under the arm the hand is full.
 
 ```
 npm install

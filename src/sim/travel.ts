@@ -6,7 +6,7 @@ import { TRAM } from './tram';
 import type { Street } from '../world/traffic/drivers';
 
 /** A place and the way to face there. */
-export interface Spot { x: number; z: number; dx: number; dz: number }
+export interface Spot { x: number; z: number; dx: number; dz: number; /** Its height, where there may be tracks on several levels. */ y?: number }
 /** One platform of a stop: where its trams go, or nothing if they end here. */
 export interface Platform { site: StopSite; towards: string[]; /** First stop that way. */ next?: string; lines: string[] }
 /** Somewhere to travel to: a named stop with all its platforms, or a depot. */
@@ -95,10 +95,11 @@ export function toTrack(service: Service, pose: (back: number) => Spot): void {
       if (hit.off > OVER) return;
       const p = network.pose(l.edge, hit.s, l.dir), along = p.dx * from.dx + p.dz * from.dz;
       if (oneWay && along < 0) return;
+      if (from.y !== undefined && Math.abs(p.y - from.y) > 3) return; // on another level, in a tunnel below or on a bridge above
       const cost = hit.off + (1 - Math.abs(along)) * 6 + back * 0.3, dir = along < 0 ? (-l.dir as 1 | -1) : l.dir;
       if (cost < best.cost) Object.assign(best, { cost, link: { edge: l.edge, dir }, at: start + (dir === 1 ? hit.s : network.edge(l).length - hit.s) + back });
     };
-    network.data.edges.forEach((e, edge) => { if (!e.tunnel) look({ edge, dir: 1 }, 0, under.any, false); });
+    network.data.edges.forEach((e, edge) => { if (!e.tunnel || to.y !== undefined) look({ edge, dir: 1 }, 0, under.any, false); });
     let start = 0;
     for (const l of path) { look(l, start, under.own, true); start += network.edge(l).length; }
   }
@@ -108,9 +109,10 @@ export function toTrack(service: Service, pose: (back: number) => Spot): void {
     if (!onLine) {
       let best = Infinity, start = 0;
       for (const l of path) {
-        const { off, s } = nearest(network, l.edge, to), odo = start + (l.dir === 1 ? s : network.edge(l).length - s);
-        if (off < best && odo >= first && odo <= last) { best = off; at = odo; }
-        start += network.edge(l).length;
+        // Only the part of it between the first stop and the last, which may begin or end halfway along it.
+        const { length } = network.edge(l), a = first - start, b = last - start, { off, s } = l.dir === 1 ? nearest(network, l.edge, to, a, b) : nearest(network, l.edge, to, length - b, length - a);
+        if (off < best) { best = off; at = start + (l.dir === 1 ? s : length - s); }
+        start += length;
       }
     }
     at = Math.max(first, Math.min(last, at));
@@ -137,13 +139,15 @@ export function toTrack(service: Service, pose: (back: number) => Spot): void {
   if (service.path.end < any.at) service.relocate(any.link, service.path.end - 1); // its nose was past the buffers
 }
 
-/** How far a place is from a track, and where along it that is, from node a. */
-function nearest(network: Network, edge: number, to: { x: number; z: number }): { off: number; s: number } {
+/** How far a place is from a track, and where along it that is, from node a. Looks only between `from` and `until`, if given: infinitely far if that is none of it. */
+function nearest(network: Network, edge: number, to: { x: number; z: number }, from = 0, until = Infinity): { off: number; s: number } {
   const { p, length } = network.data.edges[edge], n = p.length / 2 - 1;
   let best = Infinity, s = 0;
   for (let i = 0; i < n; i++) {
     const x = p[i * 2], z = p[i * 2 + 1], dx = p[i * 2 + 2] - x, dz = p[i * 2 + 3] - z;
-    const t = Math.max(0, Math.min(1, ((to.x - x) * dx + (to.z - z) * dz) / (dx * dx + dz * dz || 1)));
+    const low = Math.max(0, (from / length) * n - i), high = Math.min(1, (until / length) * n - i);
+    if (low > high) continue;
+    const t = Math.max(low, Math.min(high, ((to.x - x) * dx + (to.z - z) * dz) / (dx * dx + dz * dz || 1)));
     const off = Math.hypot(x + dx * t - to.x, z + dz * t - to.z);
     if (off < best) { best = off; s = ((i + t) / n) * length; }
   }
@@ -151,6 +155,10 @@ function nearest(network: Network, edge: number, to: { x: number; z: number }): 
 }
 
 type Streets = (x: number, z: number) => readonly Street[];
+/** How high a street lies at a place. */
+type Level = (at: Spot) => number | undefined;
+/** Counts as so many metres further off: a street on a bridge over the place, or under it, is near on the map only. */
+const climb = (to: Spot, at: Spot, level?: Level): number => { const y = to.y === undefined ? undefined : level?.(at); return y === undefined ? 0 : Math.max(0, Math.abs(y - to.y!) - 2) * 15; };
 function streetsNear(streets: Streets, to: { x: number; z: number }): Set<Street> {
   const near = new Set<Street>();
   for (const x of [-200, 0, 200]) for (const z of [-200, 0, 200]) for (const street of streets(to.x + x, to.z + z)) near.add(street); // it may be in the next tile
@@ -158,14 +166,14 @@ function streetsNear(streets: Streets, to: { x: number; z: number }): Set<Street
 }
 
 /** For a car to wait: by the right-hand edge of a street, as near as can be and rather along it than across, where nothing is `taken`. */
-export function besideStreet(streets: Streets, to: Spot, taken: (at: Spot) => boolean): Spot | undefined {
+export function besideStreet(streets: Streets, to: Spot, taken: (at: Spot) => boolean, level?: Level): Spot | undefined {
   const spots: { cost: number; at: Spot }[] = [];
   for (const { p, w, o } of streetsNear(streets, to)) for (let i = 0; i + 3 < p.length; i += 2) {
     const length = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]), ux = (p[i + 2] - p[i]) / length, uz = (p[i + 3] - p[i + 1]) / length;
     for (let t = 4; t <= length - 4; t += 3) for (const k of o ? [1] : [1, -1]) {
       const dx = ux * k, dz = uz * k, side = Math.max(w / 4, w / 2 - 1.3), x = p[i] + ux * t - dz * side, z = p[i + 1] + uz * t + dx * side;
       const off = Math.hypot(x - to.x, z - to.z), along = dx * to.dx + dz * to.dz;
-      if (off < 150) spots.push({ cost: off + (1 - Math.abs(along)) * 20 + (along < 0 ? 6 : 0), at: { x, z, dx, dz } });
+      if (off < 150) spots.push({ cost: off + (1 - Math.abs(along)) * 20 + (along < 0 ? 6 : 0) + climb(to, { x, z, dx, dz }, level), at: { x, z, dx, dz } });
     }
   }
   return spots.sort((a, b) => a.cost - b.cost).find(({ at }) => !taken(at))?.at;
@@ -179,15 +187,15 @@ export function railsNear(edges: readonly EdgeData[], to: { x: number; z: number
 }
 
 /** For a car: the nearest street, on the right-hand side of it, facing about the same way where the street allows. */
-export function nearestStreet(streets: Streets, to: Spot): Spot | undefined {
+export function nearestStreet(streets: Streets, to: Spot, level?: Level): Spot | undefined {
   let best = Infinity, spot: Spot | undefined;
   for (const { p, w, o } of streetsNear(streets, to)) for (let i = 0; i + 3 < p.length; i += 2) {
     let dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1];
     const length = Math.hypot(dx, dz);
     if (length < 8) continue; // room to stand straight
     dx /= length; dz /= length;
-    const t = Math.max(4, Math.min(length - 4, (to.x - p[i]) * dx + (to.z - p[i + 1]) * dz)), x = p[i] + dx * t, z = p[i + 1] + dz * t, d = Math.hypot(x - to.x, z - to.z);
-    if (d >= best) continue;
+    const t = Math.max(4, Math.min(length - 4, (to.x - p[i]) * dx + (to.z - p[i + 1]) * dz)), x = p[i] + dx * t, z = p[i + 1] + dz * t; let d = Math.hypot(x - to.x, z - to.z);
+    if (d >= best || (d += climb(to, { x, z, dx, dz }, level)) >= best) continue;
     best = d;
     const k = !o && dx * to.dx + dz * to.dz < 0 ? -1 : 1, side = o ? 0 : w / 4;
     dx *= k; dz *= k;

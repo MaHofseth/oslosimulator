@@ -117,6 +117,20 @@ describe('the tram off its rails', () => {
       expect(bumps).toBeGreaterThan(0);
     }
   });
+  it('is put back at the nearest place along the trip, also near the ends of it and in the harbour', () => {
+    for (const { id, dirs } of network.data.lines) for (const dir of dirs.map((_, i) => i as 0 | 1)) {
+      const { route, path } = new Service(network, { kind: 'line', line: id, dir }), [from, to] = [route[0].s, route.at(-1)!.s];
+      const trip: { x: number; z: number }[] = []; for (let s = from; s < to; s += 2) trip.push(path.pose(s)); trip.push(path.pose(to));
+      const places = [from, to].flatMap((s) => { const p = path.pose(s); return Array.from({ length: 16 }, (_, i) => { const r = i % 2 ? 70 : 130, a = (i / 16) * 2 * Math.PI; return { x: p.x + r * Math.cos(a), z: p.z + r * Math.sin(a) }; }); });
+      for (const at of [...places, { x: 60, z: 330 }, { x: -60, z: 420 }]) {
+        const s = new Service(network, { kind: 'line', line: id, dir }); s.derail(start());
+        toTrack(s, (back) => ({ x: at.x + back * 0.01, z: at.z, dx: 1, dz: 0 }));
+        if (s.mode.kind !== 'line') continue; // over other rails
+        const q = s.path.pose(s.tram.s), off = Math.hypot(q.x - at.x, q.z - at.z), least = Math.min(...trip.map((p) => Math.hypot(p.x - at.x, p.z - at.z)));
+        expect(off, `line ${id} ${dir} from ${at.x | 0}, ${at.z | 0}`).toBeLessThan(least + 3);
+      }
+    }
+  });
   it('is elsewhere for everybody who asks, gets no stops, and finds its way back on any line', () => {
     for (const { id } of network.data.lines) {
       const s = new Service(network, { kind: 'line', line: id, dir: 0 }), i = Math.floor(s.route.length / 2), p = s.path.pose(s.route[i].s + 40), score = s.score;

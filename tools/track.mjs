@@ -353,14 +353,14 @@ export function smoothHeights(edges, nodeCount, terrain, points, indoors, { reac
   const cells = new Map(), cell = (a, b) => `${Math.floor(a / 10)},${Math.floor(b / 10)}`;
   for (let v = 0; v < n; v++) { const c = cell(px[v], pz[v]); if (!cells.has(c)) cells.set(c, []); cells.get(c).push(v); }
   const around = (a, b) => { const out = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) out.push(...(cells.get(cell(a + i * 10, b + j * 10)) ?? [])); return out; };
-  const measured = new Set();
-  for (const [a, b, h] of points) if (!indoors(a, b)) for (const v of around(a, b)) if (Math.hypot(px[v] - a, pz[v] - b) < 1.3) { target[v] = h; measured.add(v); }
+  const measured = new Set(), sure = new Set(); // sure: true even on a bridge, see underbridge.mjs
+  for (const [a, b, h, known] of points) if (!indoors(a, b)) for (const v of around(a, b)) if (Math.hypot(px[v] - a, pz[v] - b) < 1.3) { target[v] = h; measured.add(v); if (known) sure.add(v); }
   for (const v of measured) weight[v] += 10;
   // Ground heights near portals and abutments may belong to the wrong level: trust them only a little way off.
   const depth = new Float64Array(n).fill(Infinity), queue = [];
   for (let v = 0; v < n; v++) if (off[v]) { depth[v] = 0; queue.push(v); }
   while (queue.length) { const v = queue.shift(); for (const [u, h] of near[v]) if (depth[v] + h < Math.min(depth[u], 20)) { depth[u] = depth[v] + h; queue.push(u); } }
-  for (let v = 0; v < n; v++) weight[v] *= off[v] ? 1e-5 : depth[v] < 20 ? 0.02 + 0.3 * (depth[v] / 20) : 1;
+  for (let v = 0; v < n; v++) weight[v] *= sure.has(v) ? 1 : off[v] ? 1e-5 : depth[v] < 20 ? 0.02 + 0.3 * (depth[v] / 20) : 1;
   for (const id of new Set(edges.map((e) => e.depot).filter(Boolean))) {
     const yard = new Set(edges.flatMap((e, i) => (e.depot === id ? vars[i] : [])));
     const level = plane([...yard].filter((v) => measured.has(v)).map((v) => [px[v], pz[v], target[v]]));

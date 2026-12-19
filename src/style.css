@@ -68,7 +68,8 @@ a { color: inherit; }
 
 /* Tall enough on a phone for the whole network across its width. */
 #menu .map { position: relative; flex: 1 0 min(125vw, 78dvh); min-width: 0; scroll-margin-bottom: 118px; } /* clear of the start button */
-#menu .map svg { position: absolute; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; } /* absolute, or its last size would hold the space open */
+#menu .map svg { position: absolute; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; cursor: grab; } /* absolute, or its last size would hold the space open */
+#menu .map svg:active { cursor: grabbing; }
 #menu .map svg * { pointer-events: none; outline: none; } /* src/menumap.ts finds what is nearest to the pointer */
 #menu .map path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 #menu .map .base { stroke: #3d4e58; stroke-width: 2.5; }

@@ -1,3 +1,4 @@
+import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
@@ -152,7 +153,7 @@ export class Ekeberg implements Area {
     const [panes, letters, stones, wood, tiles, leaf, cliffs, ground] = maps, floor = make({ map: ground, roughness: 1, side: DoubleSide });
     this.frost.map = leaf;
     this.mat = {
-      plaster, stone, top, floor, glass: make({ map: panes, roughness: 0.3 }), decal: make({ map: letters, alphaTest: 0.35, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+      plaster, stone, top, floor, glass: rooms(make({ map: panes, roughness: 0.3 })), decal: make({ map: letters, alphaTest: 0.35, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
       rubble: make({ map: stones, side: DoubleSide, shadowSide: DoubleSide }), boards: make({ map: wood, side: DoubleSide, shadowSide: DoubleSide }), tiles: make({ map: tiles, side: DoubleSide, roughness: 0.6 }), leaf: make({ map: leaf, roughness: 1 }), rock: make({ map: cliffs, side: DoubleSide }),
     };
     for (const s of Object.keys(LIFT) as Skin[]) this.mat[s].color.setScalar(LIFT[s]!);

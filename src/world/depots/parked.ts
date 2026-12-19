@@ -74,6 +74,7 @@ function still(): Piece[] {
     if (group) { group.list.push(g); group.shadow ||= shadow; } else groups.set(key, { list: [g], geometry: g, material: mat, shadow, order });
   };
   v.group.traverseVisible((o) => {
+    if (o instanceof THREE.SkinnedMesh && o.material === material.arm) return add(o.geometry, o.skeleton.bones[0].parent!.matrixWorld, material.paint, true, 0); // the pantograph, as it stands at rest
     if (!(o instanceof THREE.Mesh) || o instanceof THREE.SkinnedMesh || o.material === material.lit || o.material === material.trim) return;
     const mat = o.material === material.glass ? dark : o.material as THREE.Material;
     if (o instanceof THREE.InstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); add(o.geometry, m.clone().premultiply(o.matrixWorld), mat, o.castShadow, o.renderOrder); }

@@ -30,7 +30,7 @@ async function render(target: THREE.Vector3): Promise<string> {
   world.update(camera.position, 0.016);
   sun.target.position.copy(camera.position).lerp(target, 0.5); sun.position.copy(sun.target.position).add(new THREE.Vector3(-90, 140, 120)); // the game's shadows reach 90 m
   renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  area.update(camera.position);
+  await area.basin.finish(); area.update(camera.position);
   world.group.visible = false; renderer.render(scene, camera);
   const { calls, triangles } = renderer.info.render;
   world.group.visible = true; renderer.render(scene, camera);

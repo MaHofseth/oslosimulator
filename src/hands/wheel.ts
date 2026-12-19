@@ -1,4 +1,4 @@
-/** The wheel from which one picks what to have in the hand: with the mouse, a finger, the keys 1 to 5, or the arrow keys and Enter. */
+/** The wheel from which one picks what to have in the hand: with the mouse, a finger, the keys 1 to 6, or the arrow keys and Enter. */
 import { THINGS, type ThingId } from './kit';
 
 export const PARTS = THINGS.length;
@@ -7,10 +7,26 @@ export function placeAt(dx: number, dy: number, hole: number): number | 'middle'
   if (Math.hypot(dx, dy) < hole) return 'middle';
   return (Math.round((Math.atan2(dx, -dy) / (Math.PI * 2)) * PARTS) + PARTS) % PARTS;
 }
+/**
+ * What a key does while the wheel is open: takes the thing at a place, or goes round it. Nothing at all means that it does what it always does, and
+ * with `leave` that the wheel closes for it. While driving, the arrow keys and Space are for the vehicle.
+ */
+export function pressed(code: string, driving: boolean, shift = false): number | 'middle' | 'choose' | 'close' | 'on' | 'back' | 'none' | 'leave' | undefined {
+  if (driving && /^(Space|Arrow\w+)$/.test(code)) return undefined;
+  const digit = /^(?:Digit|Numpad)([0-9])$/.exec(code);
+  if (digit) { const n = Number(digit[1]); return n > PARTS ? 'none' : n ? n - 1 : 'middle'; }
+  if (/^(KeyQ|Escape)$/.test(code)) return 'close';
+  if (/^(Enter|NumpadEnter|Space)$/.test(code)) return 'choose';
+  if (/^(Backspace|Delete)$/.test(code)) return 'middle';
+  if (/^Arrow(Right|Down)$/.test(code) || (code === 'Tab' && !shift)) return 'on';
+  if (/^Arrow(Left|Up)$/.test(code) || code === 'Tab') return 'back';
+  return /^Key[EVGPCFRJ]$/.test(code) ? 'leave' : undefined;
+}
 /** How long Q is held before letting go of it picks what is pointed at; a shorter press leaves the wheel open. */
 export const HOLD = 280;
 
 const ICONS: Record<ThingId | 'away', string> = {
+  wave: '<path d="M11.500 18.500 9.200 10.800a1.600 1.600 0 0 1 3.050-.9l1.750 5.700-.9-8.700a1.600 1.600 0 0 1 3.200-.3l.9 8.500 1.200-7.800a1.600 1.600 0 0 1 3.150.5l-1 8.200 2.100-4.700a1.500 1.500 0 0 1 2.750 1.200L22.600 21c-1 3.500-3 6-6.600 6-3.200 0-5-1.400-6.600-4l-3.700-5.300a1.600 1.600 0 0 1 2.500-1.950z"/><path d="M5.200 11.500a9 9 0 0 1 1.600-5M2.600 10a12 12 0 0 1 1.700-5M27.600 8.500a9 9 0 0 1 .9 5"/>',
   finger: '<path d="M14.2 17.5V5a1.8 1.8 0 0 1 3.6 0v12.5"/><path d="M10.6 24v-5.6a1.8 1.8 0 0 1 3.6-.4M17.8 18a1.8 1.8 0 0 1 3.6.2v1M21.4 19.4a1.7 1.7 0 0 1 3.3.4V23c0 3-2 5.2-4.7 5.200h-4.500c-2 0-3.3-1-4.2-2.700l-2.5-4.300a1.6 1.6 0 0 1 2.6-1.800l1.2 1.6"/>',
   gun: '<path d="M4 9h23v5.500H16.500l-1.2 2H12L10 25H5l2-10.500H4z"/><path d="M16.5 14.500v2.300a1.5 1.5 0 0 1-1.5 1.500h-2.500M24 9V7.3"/>',
   water: '<path d="M4 13h18v5H14l-1 1.500h-1.600L10 26H5.500L7 18H4z"/><rect x="7" y="6.5" width="11" height="5" rx="2.5"/><path d="M22 14.500h2.500v2H22M27 12.500l1.5-1M27.5 15.500h2M27 18.500l1.5 1"/>',
@@ -40,11 +56,13 @@ export class Wheel {
   private holding = false;
   private start?: { x: number; y: number };
   private sx = 0; private sy = 0;
+  /** A vehicle goes on being driven meanwhile. */
+  private driving = false;
 
   /** `pick` gets what was chosen, or nothing for empty hands; `why` says why something cannot be had here. */
   constructor(private readonly pick: (id?: ThingId) => void, private readonly why: (id: ThingId) => string | undefined) {
     this.el.id = 'wheel'; this.el.hidden = true;
-    this.el.setAttribute('role', 'dialog'); this.el.setAttribute('aria-modal', 'true'); this.el.setAttribute('aria-label', 'Inventory');
+    this.el.tabIndex = -1; this.el.setAttribute('role', 'dialog'); this.el.setAttribute('aria-modal', 'true'); this.el.setAttribute('aria-label', 'Inventory');
     this.el.innerHTML = `<div class="face"><svg viewBox="-102 -102 204 204" aria-hidden="true">${THINGS.map((_, i) => `<path d="${slice(i)}"/>`).join('')}</svg>${THINGS.map((t, i) => {
       const a = (i / PARTS) * Math.PI * 2, far = 34.5;
       return `<button type="button" style="left:${(50 + Math.sin(a) * far).toFixed(2)}%;top:${(50 - Math.cos(a) * far).toFixed(2)}%">${icon(t.id)}<span>${t.name}</span><kbd>${i + 1}</kbd></button>`;
@@ -72,8 +90,9 @@ export class Wheel {
     }, true);
   }
 
-  /** `byKey`: Q is down, and may be held and let go of. */
-  show(held: ThingId | undefined, byKey = false): void {
+  /** `byKey`: Q is down, and may be held and let go of. `driving`: the arrow keys and Space are for the vehicle. */
+  show(held: ThingId | undefined, byKey = false, driving = false): void {
+    this.driving = driving;
     this.open = true; this.held = held; this.at = undefined; this.start = undefined; this.sx = this.sy = 0;
     this.since = performance.now(); this.holding = byKey;
     this.el.hidden = false;
@@ -84,7 +103,7 @@ export class Wheel {
     });
     this.middle.classList.toggle('no', !held);
     this.mark();
-    this.middle.focus({ preventScroll: true });
+    (driving ? this.el : this.middle).focus({ preventScroll: true }); // Space presses a button that has the focus
   }
   close(): void {
     if (!this.open) return;
@@ -113,22 +132,16 @@ export class Wheel {
     this.title.textContent = t ? this.why(t.id) ?? (t.id === this.held && t.id !== 'beer' ? 'Put it away' : t.name) : at === 'middle' ? (this.held ? 'Put everything away' : 'Nothing in your hands') : 'What do you want in your hand?';
   }
 
-  /** Says whether the key was for the wheel. Any other that means something to the game closes it, but for those one walks with. */
+  /** Says whether the key was for the wheel. */
   private key(e: KeyboardEvent): boolean {
-    const digit = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
-    if (digit) { const n = Number(digit[1]); if (n <= PARTS) { this.point(n ? n - 1 : 'middle'); this.choose(); } return true; }
-    if (e.code === 'KeyQ') { if (!e.repeat) this.close(); return true; }
-    if (e.code === 'Escape') { this.close(); return true; }
-    if (/^(Enter|NumpadEnter|Space)$/.test(e.code)) { if (!e.repeat) this.choose(); return true; }
-    if (/^(Backspace|Delete)$/.test(e.code)) { this.point('middle'); this.choose(); return true; }
-    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Tab: e.shiftKey ? -1 : 1 }[e.code];
-    if (by) {
-      const i = THINGS.findIndex((t) => t.id === this.held), from = typeof this.at === 'number' ? this.at : i >= 0 && this.at === undefined ? i - by : by > 0 ? -1 : 0;
+    const does = pressed(e.code, this.driving, e.shiftKey);
+    if (does === 'leave') this.close();
+    if (does === undefined || does === 'leave') return false;
+    if (does === 'on' || does === 'back') {
+      const by = does === 'on' ? 1 : -1, i = THINGS.findIndex((t) => t.id === this.held), from = typeof this.at === 'number' ? this.at : i >= 0 && this.at === undefined ? i - by : by > 0 ? -1 : 0;
       this.point((from + by + PARTS) % PARTS);
-      (this.places[this.at as number]).focus({ preventScroll: true });
-      return true;
-    }
-    if (/^Key[EVGPCFRJ]$/.test(e.code)) this.close();
-    return false;
+      if (!this.driving) this.places[this.at as number].focus({ preventScroll: true });
+    } else if (does === 'close') { if (!e.repeat) this.close(); } else if (does === 'choose') { if (!e.repeat) this.choose(); } else if (does !== 'none') { this.point(does); this.choose(); }
+    return true;
   }
 }

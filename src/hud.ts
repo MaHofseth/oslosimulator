@@ -25,6 +25,7 @@ export class Hud {
   private basketShown = '';
   private offer = document.createElement('p');
   private dot = $('#dot');
+  private choice = document.createElement('p');
   /** Set by main: the player clicked an option. */
   onPoints: (option: number) => void = () => {};
 
@@ -39,8 +40,9 @@ export class Hud {
     this.company.id = 'company';
     this.company.innerHTML = '<p><b></b><span></span></p><p><b></b><span></span></p>';
     this.tip.id = 'tip'; this.tip.hidden = true;
-    this.basket.id = 'basket'; this.basket.hidden = true; this.offer.id = 'offer'; this.offer.hidden = true;
-    this.el.root.append(this.map.canvas, this.points, this.company, this.basket, this.offer, this.tip);
+    this.basket.id = 'basket'; this.basket.hidden = true; this.offer.id = 'offer'; this.offer.hidden = true; this.choice.id = 'picked'; this.choice.hidden = true;
+    this.choice.addEventListener('animationend', () => { this.choice.hidden = true; });
+    this.el.root.append(this.map.canvas, this.points, this.company, this.basket, this.offer, this.choice, this.tip);
   }
 
   begin(service: Service): void {
@@ -97,8 +99,14 @@ export class Hud {
 
   /** Switches between the panels for the vehicle and those for going on foot, which are the van's with a few changes. */
   walk(on: boolean, tram = false): void { const { classList } = this.el.root; classList.toggle('foot', on); if (tram) { classList.toggle('car', on); classList.remove('cab'); } this.basket.hidden = this.offer.hidden = true; this.basketShown = ''; }
+  /** On a bicycle or a scooter, or off it again: its speed, and buttons of its own. */
+  ride(what?: string): void { this.el.root.classList.toggle('ride', !!what); if (what) { this.el.root.classList.add('foot'); text($('#ride-go'), what === 'bike' ? 'Pedal' : 'Go'); } }
   /** Something in the hand, with a button that says what using it does, and crosshairs if it is for aiming. */
-  holds(what?: { use: string; aims: boolean }): void { const { classList } = this.el.root; classList.toggle('holds', !!what); classList.toggle('gun', !!what?.aims); if (what) text($('#use span'), what.use); }
+  holds(what?: { id: string; use: string; aims: boolean }): void { const { classList } = this.el.root; classList.toggle('holds', !!what); classList.toggle('waves', what?.id === 'wave'); classList.toggle('gun', !!what?.aims); if (what) for (const s of document.querySelectorAll<HTMLElement>('.use span')) text(s, what.use); }
+  /** The picture is what the player sees with their own eyes, so there is something to aim with. */
+  eyes(on: boolean): void { this.el.root.classList.toggle('eyes', on); }
+  /** Shows the name of what was picked for a moment. */
+  picked(name: string): void { const { choice } = this; choice.textContent = name; const small = document.createElement('small'); small.textContent = 'Scroll, or hold the button, to change'; choice.append(small); choice.hidden = false; choice.style.animation = 'none'; void choice.offsetWidth; choice.style.animation = ''; }
   /** On foot: where one is, what E does right now, and the records in the hand. */
   updateWalk(place: string, offer: string | undefined, sale: Sale): void {
     if (place) { text(this.el.name, 'Big Dipper'); text(this.el.info, place); }

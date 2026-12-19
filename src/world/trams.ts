@@ -4,6 +4,9 @@ import type { Service } from '../sim/service';
 import { TRAM } from '../sim/tram';
 import { TramWreck, type Piece } from './tramwreck';
 import { Vehicle } from '../vehicle';
+import { onDuty } from '../vehicle/driver/cast';
+import { SIGHT } from '../vehicle/driver';
+import type { Seen, Who } from '../vehicle/driver/greet';
 import type { TramView } from './traffic/drivers';
 
 const MOST = 14, SEEN = 60, FACES = 120; // trams drawn at once, metres past the fog's end at which one is still drawn, and within which its passengers are
@@ -14,12 +17,20 @@ export function viewOf({ tram, path }: Service): TramView {
   return { body: spots(tram.s - TRAM.length + 1.2, tram.s - 1.2, 1.5).reverse(), ahead: spots(tram.s + 2, tram.s + 14 + tram.v * 4, 3), dx: head.dx, dz: head.dz, v: tram.v };
 }
 
+/** The player as the other drivers see them: the place of the eyes, which way they face, and what they are in, if anything. */
+export interface Player { x: number; y: number; z: number; dx: number; dz: number; kind: Who }
+
 interface Car { vehicle: Vehicle; runner?: Runner; wreck?: TramWreck }
 
 /** Draws the other trams: a few models that are handed on to whichever are nearest. */
 export class Trams {
   readonly group = new THREE.Group();
   private readonly cars: Car[] = [];
+  /** A driver rings the bell for the player, so many metres away. */
+  onBell: (away: number) => void = () => {};
+  /** Who drives which tram, for as long as it runs. */
+  private readonly shifts = new WeakMap<Runner, number>();
+  private player?: Player;
 
   /** Makes the first one ahead of time, so that its materials are ready when it is needed. */
   constructor() { this.make(); }
@@ -43,11 +54,36 @@ export class Trams {
   clear(): void { for (const c of this.cars) if (c.wreck) this.sweep(c); }
   private sweep(car: Car): void { car.wreck = undefined; car.vehicle.strew(); car.vehicle.group.visible = false; }
 
-  fly(dt: number, ground: (x: number, z: number) => number | undefined, onExplode: (p: Piece) => void): void {
+  fly(dt: number, ground: (x: number, z: number, y: number) => number | undefined, onExplode: (p: Piece) => void): void {
     if (dt) for (const c of this.cars) if (c.wreck) { c.wreck.step(dt, ground, onExplode); if (c.wreck.over) this.sweep(c); else c.vehicle.strew(c.wreck.pieces); }
   }
 
-  update(camera: THREE.Vector3, fog: number, runners: readonly Runner[], dt: number): void {
+  /** The player waves, or shows the middle finger: the drivers who can see it answer. */
+  greet(kind: 'wave' | 'rude', from: THREE.Vector3): void {
+    const me = this.player;
+    for (const c of this.cars) if (c.runner && c.vehicle.pilot.group.visible) c.vehicle.pilot.greeter.answer(kind, this.seen(c, from, me ? me.dx : 0, me ? me.dz : 0, me?.kind ?? 'foot'));
+  }
+  /** Somebody as seen from the driver's seat in another tram. */
+  private seen({ vehicle: { cab } }: Car, p: { x: number; y: number; z: number }, dx: number, dz: number, kind: Who): Seen {
+    AT.set(p.x, p.y, p.z).sub(cab.position).applyQuaternion(TURN.copy(cab.quaternion).invert()).sub(SIGHT);
+    const sin = Math.sin(cab.rotation.y), cos = Math.cos(cab.rotation.y);
+    EYES.kind = kind; EYES.ahead = -AT.z; EYES.side = AT.x; EYES.up = AT.y; EYES.facing = -dx * sin - dz * cos;
+    return EYES;
+  }
+  private man(car: Car, runner: Runner, dt: number): void {
+    const { pilot, doorSide } = car.vehicle, { tram } = runner.service, me = this.player;
+    let who = this.shifts.get(runner);
+    if (who === undefined) this.shifts.set(runner, who = onDuty(runner.trip.key, (p) => this.cars.some((c) => c.runner && c !== car && this.shifts.get(c.runner) === p)));
+    pilot.relieve(who);
+    const seen = me && this.seen(car, me, me.dx, me.dz, me.kind);
+    pilot.greeter.step(dt, seen, tram.doorsOpen ? doorSide : 0, tram.v);
+    if (pilot.greeter.rings && seen) this.onBell(Math.hypot(seen.ahead, seen.side));
+    pilot.update(dt, tram.notch, tram.v === 0);
+  }
+
+  /** `player` is whoever the other drivers may greet, if they can be seen. */
+  update(camera: THREE.Vector3, fog: number, runners: readonly Runner[], dt: number, player?: Player): void {
+    this.player = player;
     const near = runners.map((runner) => { const { path, tram } = runner.service, p = path.pose(tram.s - TRAM.length / 2); return { runner, away: Math.hypot(p.x - camera.x, p.z - camera.z) }; })
       .filter((r) => r.away < fog + SEEN).sort((a, b) => a.away - b.away).slice(0, MOST);
     for (const c of this.cars) if (c.runner && !near.some((r) => r.runner === c.runner)) { c.runner = undefined; c.vehicle.group.visible = false; }
@@ -65,6 +101,9 @@ export class Trams {
       if (service.tram.doorsOpen && stop) car.vehicle.doorSide = stop.site.side;
       car.vehicle.update(service.tram, service.limit, false, dt);
       car.vehicle.seat(service, away < FACES);
+      if (away < FACES) this.man(car, runner, dt); else car.vehicle.vacate();
     }
   }
 }
+
+const AT = new THREE.Vector3(), TURN = new THREE.Quaternion(), EYES: Seen = { kind: 'tram', ahead: 0, side: 0, up: 0, facing: 0 };

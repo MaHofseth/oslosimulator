@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/pro
 import { area, geometry, inside, loadOsm } from './osm.mjs';
 import { ahead, buildChains, buildGraph, smoothHeights, smoothPlan } from './track.mjs';
 import { DEPOT_WAYS, addLimits, buildDepots, buildSignals, buildStops, depotSites } from './railway.mjs';
+import { underBridges } from './underbridge.mjs';
 import { buildWorld, heightGrid, heightOf } from './world.mjs';
 
 const t0 = Date.now();
@@ -14,7 +15,7 @@ const save = async (file, data) => { // readers never see half a file
   return text.length;
 };
 
-const osm = await loadOsm(), geo = geometry(osm.index), heights = heightGrid(JSON.parse(await readFile('data/raw/heights.json', 'utf8')));
+const osm = await loadOsm(), geo = geometry(osm.index), heights = underBridges(heightGrid(JSON.parse(await readFile('data/raw/heights.json', 'utf8'))));
 log(`${osm.tiles.length} tiles, ${osm.index.size} elements`);
 
 // The Briskeby line, line 11's own, is being rebuilt until 2027. Its missing middle is laid already here, or the track would end in the street.
@@ -71,6 +72,8 @@ const LANDMARKS = [{ id: 'radhuset', way: 24900009, h: 66 }, { id: 'stortinget',
   { id: 'slottet', relation: 12267199, h: 24 }, { id: 'domus-media', way: 5004366, h: 18 }, { id: 'domus-academica', relation: 13943077, h: 16 }, { id: 'domus-bibliotheca', way: 5004360, h: 16 }, { id: 'nasjonalgalleriet', way: 31106819, h: 20 }, { id: 'historisk-museum', way: 31106820, h: 24 },
   // src/world/areas/vestbanen.ts
   { id: 'nasjonalmuseet', relation: 13920125, h: 20 }, { id: 'nobels-fredssenter', way: 24900008, h: 16 }, { id: 'aker-brygge', way: 92647224, h: 24 }, { id: 'nasjonalbiblioteket', way: 25409857, h: 22 }, { id: 'majorstuhuset', way: 24032662, h: 20 },
+  // src/world/areas/vestbanen/quayside.ts: sheds, pavilions and kiosks on the quays
+  { id: 'ab-shelter-4', way: 784616906, h: 3.2 }, { id: 'ab-shelter-3', way: 519586657, h: 3.2 }, { id: 'ab-shelter-3b', way: 519586658, h: 3.2 }, { id: 'ab-shelter-2', way: 592419644, h: 3.2 }, { id: 'ab-hut-1', way: 592419645, h: 2.7 }, { id: 'ab-hut-2', way: 755849310, h: 2.7 }, { id: 'ab-terminal', way: 1039892683, h: 4 }, { id: 'ab-charger', way: 1181827534, h: 8.5 }, { id: 'ab-fish', way: 545698014, h: 4.4 }, { id: 'ab-kiosk-1', way: 1039892711, h: 2.9 }, { id: 'ab-kiosk-2', way: 1039892742, h: 2.9 }, { id: 'ab-kiosk-3', way: 592419647, h: 3 }, { id: 'ab-kiosk-4', way: 669303835, h: 3 }, { id: 'ab-kiosk-5', way: 337046076, h: 3 }, { id: 'ab-kiosk-6', way: 1039892227, h: 3 }, { id: 'ab-kiosk-7', way: 394470128, h: 3 }, { id: 'ab-kiosk-8', way: 1181870091, h: 3 }, { id: 'ab-clock', way: 592419646, h: 13.5 }, { id: 'ab-lighthouse', way: 592419648, h: 8 }, { id: 'ab-barge', way: 1039892226, h: 3.6 }, { id: 'ab-alta', way: 772265973, h: 5 }, { id: 'ab-shed-28', way: 904746556, h: 5.6 }, { id: 'ab-shed-29', way: 904746555, h: 5.6 }, { id: 'ab-shed-30', way: 111833887, h: 6 }, { id: 'ab-shed-31', way: 905726071, h: 5.5 }, { id: 'ab-shed-31b', way: 905726070, h: 4.5 }, { id: 'ab-shed-31c', way: 1442700469, h: 4 }, { id: 'ab-shed-32', way: 905726072, h: 5.5 }, { id: 'ab-shed-32b', way: 905726069, h: 4.5 }, { id: 'ab-shed-34', way: 111833895, h: 5 }, { id: 'ab-shed-34b', way: 592419642, h: 3.4 }, { id: 'ab-cruise', way: 111833921, h: 6.5 }, { id: 'ab-pub-1', way: 545698010, h: 4 }, { id: 'ab-pub-2', way: 545698011, h: 4 }, { id: 'ab-pub-3', way: 111833920, h: 4 }, { id: 'ab-pub-4', way: 545698012, h: 2.9 }, { id: 'ab-pub-5', way: 545698013, h: 2.9 }, { id: 'ab-pub-6', way: 545698009, h: 4 }, { id: 'ab-info-1', way: 1538940350, h: 2.6 }, { id: 'ab-info-2', way: 1105519898, h: 2.6 },
   // src/world/areas/bjorvika.ts
   { id: 'operahuset', way: 810259696, h: 32 }, { id: 'munch', way: 545260792, h: 58 }, { id: 'deichman', way: 621094378, h: 28 }, { id: 'oslo-atrium', way: 108228376, h: 31 }, { id: 'barcode-klp', way: 135175595, h: 67 }, { id: 'barcode-deg8', way: 131315901, h: 46 }, { id: 'barcode-deloitte', way: 273891730, h: 64 }, { id: 'barcode-deg16', way: 135175594, h: 71 }, { id: 'barcode-mad', way: 273891731, h: 51 }, { id: 'barcode-dnb-a', way: 141942216, h: 64 }, { id: 'barcode-dnb-b', way: 141942217, h: 56 }, { id: 'barcode-dnb-c', way: 135175593, h: 56 }, { id: 'plaza', way: 1509499373, h: 117 },
   // src/world/areas/stortorvet.ts
@@ -128,7 +131,27 @@ const EKEBERG = {
   way: [111546665, 111546660, 111548124, 111548130, 111548135, 111548115, 111548126, 111548131, 111548119, 111548138, 111548122, 111548125, 111548118,
     111555053, 111555033, 111555050, 111556682, 115901284, 115901299, 1285854246, 258334865, 720699886, 137620239],
 };
-for (const [short, street] of Object.entries({ kj: STREET, br: BRISKEBY, fr: FROGNER, gl: LOKKA, bi: BISLETT, ek: EKEBERG })) for (const [type, list] of Object.entries(street)) for (const n of list) {
+// Akershus festning, from Kontraskjæret to Vippetangen (src/world/areas/akershus/).
+const AKERSHUS = {
+  way: [111833883, 111833891, 111833902, 906178590, 906824676, 906824678, 906899512, 54829933, 54829956, 54830048, 54830211, 54830235, 54830257, 54830274, 54830300, 71960808, 111833873, 111833875, 111833879,
+    111833892, 111833898, 111833899, 111833904, 111833908, 111833912, 111833917, 111833918, 111843167, 111843170, 111843171, 111843178, 111843186, 111843187, 111843188, 111843190, 111843192, 111843205, 111843210,
+    111843211, 292242386, 559018470, 592419641, 620165309, 669390503, 669390504, 669390505, 669390508, 669390518, 669390521, 904579420, 907149533, 1040907144, 1040907145, 1040907164, 1040907165],
+  relation: [13931023, 13931028, 15093128, 15093129, 15093131, 15093132, 15093133, 15093134, 15093135, 15093298],
+};
+// Gunerius, Oslo City, Folketeaterbygningen and Clarion Hotel The Hub (src/world/areas/storgata.ts).
+const STORGATA = { way: [43364377, 1040907172, 1040907182, 1040907123, 1040907157, 10568050, 310669560, 1040313975, 669529754, 112054964, 1040313653, 1040907181] };
+// Posthuset, the dark block beside it and Galleri Oslo (src/world/areas/oslos/station.ts).
+const OSLOS = { way: [4390874, 137313681, 4757710] };
+// Grensen, Storgata and Prinsens gate, along the trams through the centre (src/world/areas/sentrum/).
+const SENTRUM = {
+  way: [
+    112051231, 112051212, 1040647135, 394299230, 112047262, 112089131, 112089111, 1041933873, 112089112, 112089113, 669513101, 669513087, 111851887, 111851880, 111851882, 111851888, 112051234, 112054953, 112054968, 112054995,
+    112054990, 112054925, 112054942, 112054940, 112233126, 112233122, 112233113, 112401077, 112401122, 112401102, 112401109, 523288325, 622465200, 112401080, 1031362523, 110198955, 112087231, 112087246, 619758018, 1040907180,
+    619758017, 112237586, 112237565, 112237557, 112237550, 669529760, 112236665, 112236656, 108172721, 112236647, 112236667, 112236666, 112236683, 110198925, 110198943, 110198962, 111767422, 111866963, 112504966, 112504967, 112504949,
+    1043827020, 112491968, 112491957, 112491964, 112491996, 669476299, 112195514, 112195503, 112507902, 1041933854, 112509668, 112509674, 1040907111, 112500577, 112500562, 112500585, 112495466, 112495461, 852399723],
+  relation: [7076467, 9313155, 9313156, 9313163, 9313154, 9313164, 13923939, 9313158, 9313160, 1792521, 9312405, 9312406, 13931026, 13965034, 9312418, 9312419, 8596226, 9312411, 9312412, 13931024, 13931036, 7008087],
+};
+for (const [short, street] of Object.entries({ kj: STREET, br: BRISKEBY, fr: FROGNER, gl: LOKKA, bi: BISLETT, ek: EKEBERG, af: AKERSHUS, sg: STORGATA, os: OSLOS, se: SENTRUM })) for (const [type, list] of Object.entries(street)) for (const n of list) {
   const e = osm.index.get(`${type}/${n}`);
   LANDMARKS.push({ id: `${short}-${n}`, [type]: n, h: Math.round(heightOf(e, area(geo.polygons(e)[0].outer)) * 10) / 10 });
 }

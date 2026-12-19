@@ -1,0 +1,55 @@
+/**
+ * Where the land is not as the map has it. The map knows one height every 10 m; parts of town that need more than that, with cuttings,
+ * tunnels and banks, answer here, for the main thread (world.ts) and for the worker that makes the ground (chunk.worker.ts) alike. No graphics.
+ */
+import { bank } from './areas/gaustad/plan';
+import { floor as platform, yard } from './areas/oslos/plan';
+import { BOX, floor, inBox, surface } from './areas/sinsen/land';
+import { ceiling, deckHeight } from './decks';
+
+/** The height of the land at a place open to the sky: of the floor in a cutting, and of what is on top over a tunnel. `h` is the map's. */
+export function land(x: number, z: number, h: number): number {
+  if (inBox(x, z)) return floor(x, z)?.y ?? surface(x, z, h);
+  const b = bank(x, z); return b !== undefined && b > h ? b : h;
+}
+/** The floor of a tunnel under the land, for somebody at about height y. The tram's own tunnels are in car/ground.ts. */
+export function below(x: number, z: number, y: number, reach = 1.3): number | undefined { const f = floor(x, z, true); return f && Math.abs(f.y - y) < reach ? f.y : undefined; }
+/** The lowest thing overhead above y, of a bridge or a tunnel. */
+export function roof(x: number, z: number, y: number): number | undefined {
+  const a = ceiling(x, z, y), f = floor(x, z, true), b = f && f.y < y + 1 && f.y + f.cut.plan.clear > y ? f.y + f.cut.plan.clear : undefined;
+  return a === undefined ? b : b === undefined ? a : Math.min(a, b);
+}
+/** The tunnel a point is in, between its floor and its roof. */
+const within = (x: number, y: number, z: number): { low: number; high: number } | undefined => { const f = floor(x, z, true); return f && y > f.y - 1 && y < f.y + f.cut.plan.clear + 0.3 ? { low: f.y, high: f.y + f.cut.plan.clear } : undefined; };
+/** What somebody or something at height y stands on or falls towards. `h` is the height of the land there. */
+export const support = (x: number, y: number, z: number, h: number): number => within(x, y, z)?.low ?? deckHeight(x, z, y) ?? h;
+/** Where a camera that would be at height y may be: `up` over the land, or between the floor and the roof of a tunnel, and not in the slab of a bridge. If what it looks at is at `from`, it stays below whatever that is below. */
+export function lens(x: number, y: number, z: number, h: number, up: number, from?: number): number {
+  const t = within(x, y, z); if (t) return Math.max(t.low + 0.4, Math.min(t.high - 0.3, y));
+  y = Math.max(y, h + up);
+  const a = ceiling(x, z, Math.max(h, from ?? -Infinity)); if (a === undefined || y < a - 0.3) return y;
+  if (from !== undefined) return Math.max(h + 0.3, a - 0.3);
+  return y < a + 2 ? a + 2 : y; // an underside and the road on top of it are at most 1.5 m apart
+}
+/** Whether a tunnel, a bridge or the edge of a cutting hides one place from another. `height` is the map's. */
+export function hidden(ax: number, ay: number, az: number, bx: number, by: number, bz: number, height: (x: number, z: number) => number | undefined): boolean {
+  if (within(ax, ay, az)) return true;
+  const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 2);
+  for (let i = 1; i < n; i++) {
+    const t = i / n, x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t, c = ceiling(x, z, ay);
+    if ((c !== undefined && y > c && y < c + 2.2 + (by - ay) / n) || (inBox(x, z) && y < (height(x, z) ?? -1e3) - 0.3)) return true;
+  }
+  return false;
+}
+/** Below this it neither rains nor snows: the underside of a bridge, or the land over a tunnel. */
+export function cover(x: number, z: number): number | undefined { const f = floor(x, z, true); return f ? f.y + f.cut.plan.clear : ceiling(x, z, -1e3); }
+/** Whether a post that stands at height y would be in the earth, in a tunnel or under a low bridge. */
+export function buried(x: number, z: number, y: number, up = 3.4): boolean {
+  if (inBox(x, z) && land(x, z, y) > y + 0.7) return true;
+  const r = roof(x, z, y + 1); return r !== undefined && r < y + up;
+}
+/** No trees and no houses made up here: they would stand in a cutting or grow through a bridge. */
+export function built(x: number, z: number): boolean { return ceiling(x, z, -1e3) !== undefined || yard(x, z) || platform(x, z) !== undefined || (inBox(x, z) && [0, 2, -2].some((a) => [0, 2, -2].some((b) => floor(x + a, z + b)))); }
+
+/** Squares of the map's grid that are drawn finer, and cut open: see fine.ts. */
+export const FINE = [BOX];

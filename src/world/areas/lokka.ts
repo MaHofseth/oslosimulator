@@ -1,9 +1,11 @@
+import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
 import type { Layer } from '../landmarks/builder';
+import { walked, walks } from '../sidewalks/walks';
 import { Terrain } from '../terrain';
 import type { KarlJohan } from './karljohan';
 import { Works, type Material, type Plan } from './karljohan/kit';
@@ -81,15 +83,15 @@ export class Lokka implements Area {
     this.started = true;
     const size = this.net.chunkSize, keys = new Set([...SPINES.flat(), ...this.houses.flatMap((q) => q.outline.map(([u, v]) => [u, -v] as const))].map(([x, z]) => `${Math.floor(x / size)}_${Math.floor(z / size)}`));
     const terrain = new Terrain(this.net, import.meta.env.BASE_URL);
-    try { await Promise.all([...keys].map((k) => terrain.load(k))); } catch { this.started = false; return; } // tried again on the next frame
+    try { await Promise.all([...keys].map((k) => terrain.load(k))); await walks.ready(keys); } catch { this.started = false; return; } // tried again on the next frame
     this.work = this.build(terrain);
   }
 
   private *build(terrain: Terrain): Generator<void> {
-    const y = (x: number, z: number): number => terrain.height(x, z) ?? 0, make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
+    const y = (x: number, z: number): number => terrain.height(x, z) ?? 0, up = walked(y), make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
     const panes = windows(); yield;
     this.mat = {
-      ...this.square.mat, glass: make({ map: panes, roughness: 0.3 }),
+      ...this.square.mat, glass: rooms(make({ map: panes, roughness: 0.3 })),
       decal: make({ map: decals(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     }; yield;
     const outlines = [...this.houses, ...this.specials].map((q) => q.outline), seats: Table[] = parasols();
@@ -105,13 +107,13 @@ export class Lokka implements Area {
       this.draw(fine, 0, FINE, WHEN.always, sphere); yield;
     }
     for (let i = 0; i < 3; i++) {
-      const o = sets(), walls = new Works(); dressPlace(i, o, y); yield;
+      const o = sets(), walls = new Works(); dressPlace(i, o, up); yield;
       for (const key of Object.keys(o) as (keyof Sets)[]) { if (LAYERS.some((l) => o[key].has(l))) this.draw([o[key]], 0, SMALL, WHEN[key]); walls.solid.push(...o[key].solid); }
       this.things[i].geometry = walls.collider(); yield;
     }
-    for (let i = 1; i < CUTS.length + TORSHOV; i++) { const o = sets(), list = seats.filter((t) => piece(t.x, t.z) === i); if (!list.length) continue; dressTables(o, list, y); this.draw([o.summer], 0, 150, WHEN.summer); yield; }
-    this.sitters = new Sitters(seats, y); this.group.add(this.sitters.mesh); yield;
-    this.strollers = new Strollers(y, new THREE.Vector3(1750, 20, -480), rounds(), 150); this.strollers.dress(this.weather); this.group.add(this.strollers.mesh);
+    for (let i = 1; i < CUTS.length + TORSHOV; i++) { const o = sets(), list = seats.filter((t) => piece(t.x, t.z) === i); if (!list.length) continue; dressTables(o, list, up); this.draw([o.summer], 0, 150, WHEN.summer); yield; }
+    this.sitters = new Sitters(seats, up); this.group.add(this.sitters.mesh); yield;
+    this.strollers = new Strollers(up, new THREE.Vector3(1750, 20, -480), rounds(), 150); this.strollers.dress(this.weather); this.group.add(this.strollers.mesh);
     this.setWeather(this.weather);
   }
 

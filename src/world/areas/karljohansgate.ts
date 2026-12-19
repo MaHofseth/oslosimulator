@@ -1,3 +1,4 @@
+import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
@@ -69,7 +70,7 @@ export class KarlJohansGate implements Area {
     const y = (x: number, z: number): number => terrain.height(x, z) ?? 0, make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
     const panes = windows(); yield;
     this.mat = {
-      ...this.square.mat, glass: make({ map: panes, roughness: 0.3 }),
+      ...this.square.mat, glass: rooms(make({ map: panes, roughness: 0.3 })),
       decal: make({ map: decals(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     }; yield;
     const stone = slabs(); yield; const sett = setts(); yield;

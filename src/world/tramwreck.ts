@@ -18,13 +18,13 @@ export class TramWreck {
   }
   get over(): boolean { return this.pieces.every((p) => p.gone); }
 
-  step(dt: number, ground: (x: number, z: number) => number | undefined, onExplode: (p: Piece) => void): void {
+  step(dt: number, ground: (x: number, z: number, y: number) => number | undefined, onExplode: (p: Piece) => void): void {
     for (const p of this.pieces) {
       if (p.gone) continue;
       p.vy -= G * dt;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       p.yaw += p.spin * dt; p.pitch += p.tumble * dt; p.roll += p.turn * dt;
-      const low = ground(p.x, p.z) ?? -1e3;
+      const low = ground(p.x, p.z, p.y) ?? -1e3;
       if (p.y < low) { p.y = low; p.vy = Math.abs(p.vy) * 0.3; p.vx *= 0.6; p.vz *= 0.6; p.tumble *= 0.6; p.turn *= 0.6; }
       if ((p.fuse -= dt) <= 0) { p.gone = true; onExplode(p); }
     }

@@ -324,7 +324,12 @@ export class Finishes {
             if (shine > .01) {
               vec3 eye = normalize(vViewPosition), ripple = .012 * vec3(sin(vFace.x * 23. + vFace.y * 9.), sin(vFace.y * 31. + vFace.x * 7.), 0.), n = normalize(normal + ripple);
               vec3 r = inverseTransformDirection(reflect(-eye, n), viewMatrix);
-              vec3 sky = mix(mix(haze * .34, haze, smoothstep(-.04, .16, r.y)), zenith, smoothstep(.1, .7, r.y));
+              
+              #ifdef AIR_LIT
+                vec3 sky = airMirror(eye, n, .05) * .9;
+              #else
+                vec3 sky = mix(mix(haze * .34, haze, smoothstep(-.04, .16, r.y)), zenith, smoothstep(.1, .7, r.y));
+              #endif
               float f = shine * mix(.25, 1., pow(1. - abs(dot(eye, n)), 4.));
               outgoingLight = mix(outgoingLight, sky, f); diffuseColor.a = max(diffuseColor.a, f);
             }

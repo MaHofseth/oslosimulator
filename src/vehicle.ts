@@ -6,8 +6,10 @@ import type { Service } from './sim/service';
 import type { Tram } from './sim/tram';
 import { CabControls, type CabControl, type Shown, type Trip } from './vehicle/cab';
 import { Christmas } from './vehicle/christmas';
+import { Driver } from './vehicle/driver';
 import { Lights } from './vehicle/lights';
 import { Mirrors } from './vehicle/mirrors';
+import { HEAD_AT, Pantograph } from './vehicle/pantograph';
 import { Saloon } from './vehicle/saloon';
 import { Signs } from './vehicle/signs';
 import { frames, lay } from './vehicle/plan';
@@ -31,9 +33,11 @@ export class Vehicle {
   private readonly signs: Signs;
   private readonly skeleton: THREE.Skeleton;
   private readonly bellows: THREE.Object3D;
+  private readonly pantograph: Pantograph;
   /** Only the tram being driven needs working controls and mirrors. */
   private driver?: { controls: CabControls; mirrors: Mirrors; lights: Lights };
   private christmas?: Christmas;
+  private atDesk?: Driver;
   private people?: Riders;
   private saloon?: Saloon;
   private destination = { line: '', text: 'Ikke i trafikk' };
@@ -73,6 +77,8 @@ export class Vehicle {
     this.skeleton = new THREE.Skeleton(this.sections, SECTIONS.map((s) => new THREE.Matrix4().makeTranslation(0, 0, -s.centre * K)));
     bellows.bind(this.skeleton, new THREE.Matrix4());
     this.group.add(this.bellows = bellows);
+    this.pantograph = new Pantograph(this.sections[2], material.arm);
+    this.group.add(this.pantograph.mesh);
 
     const count = [0, 0];
     for (const { section, d, leaf: width } of DOORS) for (const x of [1, -1]) for (const dir of [-1, 1]) {
@@ -115,6 +121,8 @@ export class Vehicle {
   /** Pushes a control in or lets it go; without an action, lets go of everything. Does what `cab:` actions do. */
   press(action: string | undefined, down: boolean): void { this.driver?.controls.press(action, down); }
   hover(action: string | undefined): void { this.driver?.controls.hover(action); }
+  /** Headlights: 0 off, 1 low, 2 high. */
+  get beam(): number { return this.driver?.controls.beam ?? 0; }
 
   setLivery(l: Livery): void {
     if (l === 'christmas' && !this.christmas) this.group.add((this.christmas = new Christmas(this.sections, this.skeleton)).group);
@@ -127,6 +135,11 @@ export class Vehicle {
   ride(service: Service, dt: number, camera: THREE.Camera, cab: boolean): void { this.riders.ride(service, dt, this.doorGap, this.doorSide, camera, cab); }
   /** Another tram's, seated: only when somebody is near enough to see them. */
   seat(service: Service, near: boolean): void { if (near) this.riders.sit(service); else this.people?.hide(); }
+
+  /** Whoever drives another tram, in its front cab. The player's own has none but the player. */
+  get pilot(): Driver { if (!this.atDesk) this.cab.add((this.atDesk = new Driver()).group); return this.atDesk; }
+  /** Too far off for the driver to be seen. */
+  vacate(): void { this.atDesk?.hide(); }
 
   /** Draws the next of the mirror screen's two pictures. Call once a frame in the cab, before drawing the scene. */
   renderMirrors(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
@@ -161,6 +174,7 @@ export class Vehicle {
     const s = this.sections;
     lay((back) => this.track.pose(tram.s - back), this.lies);
     this.lies.forEach((f, i) => { s[i].position.set(f.x, f.y, f.z); s[i].rotation.set(f.pitch, f.yaw, 0, 'YXZ'); });
+    this.pantograph.follow(this.track, tram.s - HEAD_AT);
 
     // The view swings with the first section's body, not with the bare track.
     s[0].visible = !insideCab;

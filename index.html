@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Oslo tram simulator</title>
+  <title>Oslo simulator</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='5' y='3' width='22' height='25' rx='5' fill='%232f7fc1'/><rect x='8' y='7' width='16' height='10' rx='2' fill='%23e8eef2'/></svg>">
   <link rel="stylesheet" href="/src/style.css">
   <link rel="stylesheet" href="/src/hud.css">
@@ -36,6 +36,9 @@
       <button data-key="KeyR">Change ends <kbd>R</kbd></button>
       <button data-key="KeyJ">Leave the tracks <kbd>J</kbd></button>
       <button data-key="KeyV">Leave the seat <kbd>V</kbd></button>
+      <button class="wave">Wave <kbd>Y</kbd></button>
+      <button data-key="KeyQ">Inventory <kbd>Q</kbd></button>
+      <button class="use"><span>Fire</span> <kbd>U</kbd></button>
       <button data-key="KeyB">Bell <kbd>B</kbd></button>
       <button data-key="KeyC">Camera <kbd>C</kbd></button>
       <button data-key="KeyN" class="look-mode"></button>
@@ -49,6 +52,9 @@
       <button data-key="KeyJ">Back on the tracks <kbd>J</kbd></button>
       <button data-key="KeyV">Leave the seat <kbd>V</kbd></button>
       <button data-key="KeyO">Doors <kbd>O</kbd></button>
+      <button class="wave">Wave <kbd>Y</kbd></button>
+      <button data-key="KeyQ">Inventory <kbd>Q</kbd></button>
+      <button class="use"><span>Fire</span> <kbd>U</kbd></button>
       <button data-key="KeyB">Bell <kbd>B</kbd></button>
       <button data-hold="KeyH">Horn <kbd>H</kbd></button>
       <button data-key="KeyC">Camera <kbd>C</kbd></button>
@@ -63,6 +69,9 @@
       <button data-key="KeyE">Get out <kbd>E</kbd></button>
       <button data-key="KeyL" aria-pressed="false">Beacon <kbd>L</kbd></button>
       <button data-hold="KeyH">Horn <kbd>H</kbd></button>
+      <button class="wave">Wave <kbd>Y</kbd></button>
+      <button data-key="KeyQ">Inventory <kbd>Q</kbd></button>
+      <button class="use"><span>Fire</span> <kbd>U</kbd></button>
       <button data-key="KeyR">Back on the street <kbd>R</kbd></button>
       <button data-key="KeyC">Camera <kbd>C</kbd></button>
       <button data-key="KeyN" class="look-mode"></button>
@@ -78,11 +87,25 @@
       <button data-key="KeyE">Use, get in <kbd>E</kbd></button>
       <button data-key="KeyV">Back to driving <kbd>V</kbd></button>
       <button data-key="KeyR">Put record back <kbd>R</kbd></button>
+      <button class="wave">Wave <kbd>Y</kbd></button>
       <button data-key="KeyQ">Inventory <kbd>Q</kbd></button>
-      <button id="use"><span>Fire</span> <kbd>Space</kbd></button>
+      <button class="use"><span>Fire</span> <kbd>U</kbd></button>
       <button data-key="KeyN" class="look-mode"></button>
       <button data-key="KeyG">Fast travel <kbd>G</kbd></button>
       <button class="boost">Run <kbd>Shift</kbd></button>
+    </nav>
+    <nav id="ride-buttons">
+      <div class="pedals"><button data-hold="KeyA" aria-label="Left">←</button><button data-hold="KeyD" aria-label="Right">→</button><button data-hold="KeyS">Brake</button><button data-hold="KeyW" id="ride-go">Go</button></div>
+      <button data-key="KeyE">Get off <kbd>E</kbd></button>
+      <button data-key="KeyB">Bell <kbd>B</kbd></button>
+      <button class="wave">Wave <kbd>Y</kbd></button>
+      <button data-key="KeyQ">Inventory <kbd>Q</kbd></button>
+      <button class="use"><span>Fire</span> <kbd>U</kbd></button>
+      <button data-key="KeyC">Camera <kbd>C</kbd></button>
+      <button data-key="KeyN" class="look-mode"></button>
+      <button data-key="KeyG">Fast travel <kbd>G</kbd></button>
+      <button class="boost">Faster <kbd>Shift</kbd></button>
+      <button data-hold="Space">Brake hard <kbd>Space</kbd></button>
     </nav>
     <div id="notices" role="status"></div>
   </div>

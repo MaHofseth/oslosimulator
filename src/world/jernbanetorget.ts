@@ -1,3 +1,4 @@
+import { rooms } from '../shade/rooms';
 import * as THREE from 'three';
 import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
@@ -30,7 +31,7 @@ export class Jernbanetorget {
     if (old) ostbane(k, old.p, shed?.p, old.y + 0.2);
     if (shed) hall(k, shed.p, shed.y);
     if (shops) byporten(k, shops.p, shops.y + 1.3);
-    if (station) central(k, station.p, station.y);
+    if (station) central(k, station.y);
     if (shops && station) {
       deck(k, base);
       canopies(k, [1284.6, 742], [1303.4, 751], DECK);
@@ -48,7 +49,7 @@ export class Jernbanetorget {
     const rock = stone(), words = signs();
     // Only the far sides of walls cast shadows, so that sunlit fronts do not shade themselves in stripes.
     this.mat.set('stone', make({ map: rock, side: THREE.DoubleSide, shadowSide: THREE.BackSide }));
-    this.mat.set('glass', make({ map: windows(), roughness: 0.38 }));
+    this.mat.set('glass', rooms(make({ map: windows(), roughness: 0.38 })));
     this.mat.set('decal', make({ map: words, emissiveMap: words, emissive: '#ffffff', emissiveIntensity: 0.3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));
     this.mat.set('top', make({ map: rock, side: THREE.DoubleSide }));
     this.mat.set('brick', make({ color: '#b9dcd8', roughness: 0.2, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }));

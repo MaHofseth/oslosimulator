@@ -118,16 +118,10 @@ export function byporten(k: Kit, p: number[], ground: number): void {
   k.prism(o, street, top);
 }
 
-/** Oslo S, plain: dark brown posts and large panes under a sloping eave, with gabled bays towards the old station. */
-export function central(k: Kit, p: number[], ground: number): void {
-  const o = plan(p), eave = DECK + 9.2, ridge = eave + 2.6, depth = 4.5;
-  const a = at(1313.5, 763.7), b = at(1293.4, 805.1), c = at(1340.2, 817.7), front = face(a, b), side = face(b, c);
-  const on = (f: Face) => near([a, b], f) || near([b, c], f) || [[a, b], [b, c]].some(([s, e]) => { const w = face(s as [number, number], e as [number, number]), m = [f.u + (f.du * f.len) / 2, f.v + (f.dv * f.len) / 2], t = (m[0] - w.u) * w.du + (m[1] - w.v) * w.dv; return t > 0 && t < w.len && Math.abs((m[0] - w.u) * w.dv - (m[1] - w.v) * w.du) < 1.5; });
-  for (const f of walls(o)) {
-    if (on(f)) continue;
-    k.panel('stone', f, 0, f.len, ground - 1, eave, 0, BROWN, 0.95, PLAIN);
-    if (f.len > 8) k.bays(f, 0.6, f.len - 0.6, eave - 4.2, eave - 1.2, 6, WINDOW.ribbon, 0.04);
-  }
+/** The front of Oslo S (the rest of it is in areas/oslos/station.ts): dark brown posts and large panes under a sloping eave, with gabled bays towards the old station. */
+export function central(k: Kit, ground: number): void {
+  const eave = DECK + 9.2, ridge = eave + 2.6, depth = 4.5;
+  const a = at(1313.5, 763.7), b = at(1293.4, 805.1), c = at(1340.2, 817.7), front = face(a, b), side = face(b, c), o: Plan = [a, b, c, at(1342, 818.2), at(1333, 815.8), at(1344.3, 778.2)];
   k.cap(o, eave, BROWN_ROOF);
 
   // Main front: glazing between posts, then the entrance, then the corner.

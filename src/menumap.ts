@@ -16,6 +16,14 @@ type Box = [number, number, number, number];
 type Spot = { x: number; y: number };
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** The middle of the view along one axis, kept on the network, so that it can be moved at any zoom but never lost. */
+export const within = (mid: number, from: number, to: number) => Math.max(from, Math.min(to, mid));
+/** The same after zooming out: the middle of the network if there is room for all of it, otherwise no further than its edge. `size` and `pad` in pixels, `k` pixels per metre. */
+export function settled(mid: number, from: number, to: number, size: number, pad: number, k: number): number {
+  const room = (size / 2 - pad) / k;
+  return from + room >= to - room ? (from + to) / 2 : Math.max(from + room, Math.min(to - room, mid));
+}
+
 /** The network to scale, north up, for picking where to start. Redrawn in pixels on every change so that text and strokes keep their size. */
 export class NetworkMap {
   onStop: (name: string) => void = () => {};
@@ -139,19 +147,24 @@ export class NetworkMap {
 
   private magnify(by: number, x: number, y: number): void {
     const { width: w, height: h } = this.svg.getBoundingClientRect(), zoom = Math.max(1, Math.min(ZOOM, this.zoom * by)), k = this.scale, to = (k * zoom) / this.zoom;
-    if (!this.middle || zoom === this.zoom) return;
-    // What is under the pointer stays there.
+    if (!this.middle || (zoom === this.zoom && by >= 1)) return;
+    // What is under the pointer stays there, but zooming out brings the whole network back into view.
     this.middle = [this.middle[0] + (x - w / 2) * (1 / k - 1 / to), this.middle[1] + (y - h / 2) * (1 / k - 1 / to)];
+    if (by < 1) {
+      const { x0, x1, z0, z1 } = this.box, [padX, padY] = this.pads(w, h);
+      this.middle = [settled(this.middle[0], x0, x1, w, padX, to), settled(this.middle[1], z0, z1, h, padY, to)];
+    }
     this.scale = to; this.zoom = zoom;
     this.later();
   }
   private pan(x: number, y: number): void {
-    if (this.middle && this.zoom > 1) { this.middle = [this.middle[0] - x / this.scale, this.middle[1] - y / this.scale]; this.later(); }
+    if (this.middle) { this.middle = [this.middle[0] - x / this.scale, this.middle[1] - y / this.scale]; this.later(); }
   }
-  /** Brings a stop into view, if the map is zoomed in. */
+  private pads(w: number, h: number): Point { return w < 400 || h < 400 ? [30, 22] : [48, 40]; }
+  /** Brings a stop into view. */
   private reveal(i: number): void {
     const { width: w, height: h } = this.svg.getBoundingClientRect(), { x, y } = this.spots[i] ?? {}, edge = 16;
-    if (x === undefined || !this.middle || this.zoom === 1 || (x > edge && x < w - edge && y > edge && y < h - edge)) return;
+    if (x === undefined || !this.middle || (x > edge && x < w - edge && y > edge && y < h - edge)) return;
     this.middle = [this.middle[0] + (x - w / 2) / this.scale, this.middle[1] + (y - h / 2) / this.scale];
     this.draw();
   }
@@ -176,13 +189,11 @@ export class NetworkMap {
   private draw(animate = false): void {
     const { width: w, height: h } = this.svg.getBoundingClientRect(), { mode, net } = this;
     if (w < 50 || h < 50 || !mode) return;
-    const { x0, x1, z0, z1 } = this.box, small = w < 400 || h < 400, padX = small ? 30 : 48, padY = small ? 22 : 40;
+    const { x0, x1, z0, z1 } = this.box, small = w < 400 || h < 400, [padX, padY] = this.pads(w, h);
     const k = this.zoom * Math.min((w - 2 * padX) / (x1 - x0 || 1), (h - 2 * padY) / (z1 - z0 || 1));
     this.middle ??= [(x0 + x1) / 2, (z0 + z1) / 2];
-    /** In the middle if there is room for all of it, otherwise no further than its edge. */
-    const shift = (size: number, pad: number, from: number, to: number, mid: number) => ((to - from) * k + 2 * pad <= size + 1 ? (size - (to - from) * k) / 2 : Math.max(size - pad - (to - from) * k, Math.min(pad, size / 2 - (mid - from) * k)));
-    const ox = shift(w, padX, x0, x1, this.middle[0]), oy = shift(h, padY, z0, z1, this.middle[1]);
-    this.middle = [x0 + (w / 2 - ox) / k, z0 + (h / 2 - oy) / k];
+    this.middle = [within(this.middle[0], x0, x1), within(this.middle[1], z0, z1)];
+    const ox = w / 2 - (this.middle[0] - x0) * k, oy = h / 2 - (this.middle[1] - z0) * k;
     this.scale = k;
     const px = ([x, z]: Point): Point => [ox + (x - x0) * k, oy + (z - z0) * k];
     const path = (line: Point[]) => line.map((p, i) => `${i ? 'L' : 'M'}${px(p).map((v) => v.toFixed(1)).join(' ')}`).join('');
@@ -293,10 +304,10 @@ export class NetworkMap {
     const focus = this.world.contains(document.activeElement) ? document.activeElement!.getAttribute('data-at') : null;
     this.svg.setAttribute('class', `${small ? 'small ' : ''}${mode.kind}`);
     this.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    this.svg.style.touchAction = this.zoom > 1 ? 'none' : 'pan-y'; // the page scrolls under a finger until there is something to pan
+    this.svg.style.touchAction = this.zoom > 1 || innerWidth >= 820 ? 'none' : 'pan-y'; // on phones the page scrolls under a finger until the map is zoomed in
     this.world.innerHTML = out.join('');
     if (focus !== null) this.world.querySelector<SVGElement>(`[data-at="${focus}"]`)?.focus({ preventScroll: true });
-    this.zooms[0].disabled = this.zoom >= ZOOM; this.zooms[1].disabled = this.zoom <= 1;
+    this.zooms[0].disabled = this.zoom >= ZOOM; this.zooms[1].disabled = this.zoom <= 1 && Math.hypot(this.middle[0] - (x0 + x1) / 2, this.middle[1] - (z0 + z1) / 2) * k < 1; // moved, it brings the map back
     this.point();
   }
 }

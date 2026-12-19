@@ -4,7 +4,7 @@ import { Mesher, at } from './mesh';
 import { HALF, K, SECTIONS, TOTAL, skin, skinNormal } from './sl18';
 
 /** Frame on the nose at a headlight, with x to the right for somebody looking at it. */
-function nose(s: number, out: number): THREE.Matrix4 {
+export function nose(s: number, out: number): THREE.Matrix4 {
   const p = skin(s, 0.9), n = skinNormal(s, 0.9), right = new THREE.Vector3(0, 1, 0).cross(n).normalize();
   return new THREE.Matrix4().makeBasis(right, n.clone().cross(right), n).setPosition(p.x + n.x * out, p.y + n.y * out, (p.z + n.z * out) * K);
 }

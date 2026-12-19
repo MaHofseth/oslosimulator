@@ -11,6 +11,7 @@ import { Mesher, at, cell, loft } from './mesh';
 import { cabShell } from './cab/model';
 import { CAB_END, CEILING, DOORS, EYE, FLOOR, HALF, HALF_WHEELBASE, K, PIVOTS, POLES, SEATS, SECTIONS, SEAT_DEPTH, TOTAL, WHEEL_BOX } from './plan';
 import { SIGN } from './signs';
+import { DOWN, GAP, HINGE, REST, UP, tip } from './cab/wiper';
 
 export { CAB_END, DOORS, EYE, HALF, HALF_WHEELBASE, K, PIVOTS, SECTIONS, TOTAL };
 const SILL = 0.3, HEAD = 2.56;
@@ -176,10 +177,12 @@ function endSection(lead: boolean): Parts {
     p.paint.add(new THREE.SphereGeometry(0.08, 12, 8).scale(0.8, 1, 1.1), C.black, at(s * 1.3, 2.99, z(2.2)));
     const v = skin(s * 2.2, 0.93); p.paint.box(0.02, 0.05, 0.11, C.amber, v.x, v.y, z(v.z), 0, s * 0.1);
   }
-  // Wiper, parked upright on the right. The cab has its own that moves.
-  { const wiper = (s: number, y: number, o: number): [number, number, number] => { const v = skin(s, y, o); return [v.x, v.y, z(v.z)]; };
-    for (let i = 0; i < 4; i++) p.paint.rod(wiper(0.985, 1.5 + i * 0.275, 0.035), wiper(0.985, 1.775 + i * 0.275, 0.035), 0.009, C.black, 5);
-    p.paint.rod(wiper(0.97, 1.2, 0.03), wiper(0.985, 1.95, 0.05), 0.012, C.black, 6); }
+  // Wiper at rest: two arms from the middle, and the blade upright on the driver's left. The cab has its own that moves.
+  { const on = (s: number, y: number, o: number): [number, number, number] => { const v = skin(s || 1e-6, y, o); return [v.x, v.y, z(v.z)]; }, [s, y] = tip(REST);
+    const along = (n: number, r: number, at: (t: number) => [number, number, number]) => { for (let i = 0; i < n; i++) p.paint.rod(at(i / n), at((i + 1) / n), r, C.black, 5); };
+    for (const side of [-GAP, GAP]) along(6, 0.013, (t) => on(side + s * t, HINGE + (y - HINGE) * t, 0.045));
+    along(7, 0.009, (t) => on(s, y - DOWN + t * (UP + DOWN), 0.03));
+    p.paint.rod(on(s - GAP, y, 0.045), on(s + GAP, y, 0.045), 0.02, C.black, 5); }
   // Roof equipment.
   p.paint.slab([[z(1.75), 3.25], [z(1.75), 3.42], [z(2.5), 3.6], [z(7.1), 3.6], [z(7.1), 3.25]], 1.5, C.roof);
   for (const [a, b] of [[2.55, 3.7], [3.78, 5.3], [5.38, 7.05]]) p.paint.box(1.3, 0.05, (b - a) * K, C.plate, 0, 3.625, z((a + b) / 2));
@@ -227,17 +230,9 @@ function middleSection(): Parts {
   seats(p.lit, 2); poles(p.lit, 2); overWheels(p.lit, z, o);
   for (const s of [1, -1]) p.signs.face(1.02, 0.17, at(s * 1.322, 2.4, z(16.275), 0, (s * Math.PI) / 2), SIGN.side);
   p.paint.box(1.3, 0.2, 1.1, C.roof, 0, 3.34, z(15.85));
-  // Pantograph: one arm, elbow to the rear, with the head under the contact wire at 5.6 m.
-  const grey = '#30363a', [hinge, elbow, head] = [z(18.25), z(18.75), z(17.45)], top = 5.46;
+  // What the pantograph (pantograph.ts) stands on.
   p.paint.box(1.1, 0.08, 1.2, C.roof, 0, 3.42, z(17.95));
   for (const x of [-0.45, 0.45]) for (const d of [17.5, 18.4]) p.paint.add(new THREE.CylinderGeometry(0.05, 0.06, 0.16, 8), '#7b3b2c', at(x, 3.32, z(d)));
-  p.paint.rod([0, 3.48, hinge], [0, 4.5, elbow], 0.055, grey, 10).rod([0.12, 3.48, hinge - 0.18], [0.12, 4.42, elbow - 0.1], 0.018, grey, 6);
-  for (const x of [-0.42, 0.42]) p.paint.rod([x * 0.25, 4.5, elbow], [x, top - 0.07, head], 0.022, grey, 6);
-  p.paint.rod([-0.3, 4.5, elbow], [0.3, 4.5, elbow], 0.035, grey).rod([-0.5, top - 0.07, head], [0.5, top - 0.07, head], 0.022, grey, 6);
-  for (const s of [-0.16, 0.16]) {
-    p.paint.box(1.05, 0.035, 0.04, grey, 0, top, head + s);
-    for (const x of [1, -1]) p.paint.rod([x * 0.52, top, head + s], [x * 0.75, top - 0.06, head + s], 0.016, grey, 6).rod([x * 0.75, top - 0.06, head + s], [x * 0.86, top - 0.2, head + s], 0.016, grey, 6);
-  }
   return p;
 }
 
@@ -312,8 +307,10 @@ function materials() {
   return {
     paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.05, envMap, envMapIntensity: 0.2 }),
     bellows: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }),
+    /** As the paint, but one of its own, as one material for both skinned and plain meshes would be set up anew at each change. */
+    arm: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.05, envMap, envMapIntensity: 0.2 }),
     trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }),
-    glass: new THREE.MeshStandardMaterial({ color: '#0d1418', roughness: 0.06, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false, envMap, envMapIntensity: 1.6 }),
+    glass: new THREE.MeshStandardMaterial({ vertexColors: true, color: '#0d1418', roughness: 0.06, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false, envMap, envMapIntensity: 1.6 }),
     lit: new THREE.MeshBasicMaterial({ vertexColors: true }),
   };
 }
@@ -322,10 +319,17 @@ function build() {
   const front = endSection(true), rear = endSection(false), hung = hungSection(), middle = middleSection();
   const done = (p: Parts) => ({ paint: p.paint.build(), glass: p.glass.build(), lit: p.lit.build(), signs: p.signs.triangles ? p.signs.build() : undefined });
   const ahead = leaf(-1), behind = leaf(1);
+  /** The windows of the cab are clearer than the tinted ones of the saloon: one can see who drives. */
+  const clear = <T extends { glass: THREE.BufferGeometry }>(part: T, end: number) => {
+    const { position: at, color } = part.glass.attributes, rgba = new Float32Array(at.count * 4);
+    for (let i = 0; i < at.count; i++) rgba.set([color.getX(i), color.getY(i), color.getZ(i), at.getZ(i) < end ? 0.5 : 1], i * 4);
+    part.glass.setAttribute('color', new THREE.BufferAttribute(rgba, 4));
+    return part;
+  }, cab = (CAB_END - SECTIONS[0].centre) * K + 0.01;
   return {
-    front: done(front), rear: done(rear), hung: done(hung), middle: done(middle), bellows: bellows(),
+    front: clear(done(front), cab), rear: clear(done(rear), cab), hung: clear(done(hung), -Infinity), middle: clear(done(middle), -Infinity), bellows: bellows(),
     // In the order of `dir`: the leaf ahead of the meeting edge, then the one behind it.
-    leaves: [ahead, behind].map((l) => ({ paint: l.paint.build(), glass: l.glass.build() })),
+    leaves: [ahead, behind].map((l) => clear({ paint: l.paint.build(), glass: l.glass.build() }, -Infinity)),
     trim: cabShell().build(), material: materials(),
   };
 }

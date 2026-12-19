@@ -1,3 +1,4 @@
+import { rooms } from '../shade/rooms';
 import * as THREE from 'three';
 import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
@@ -37,7 +38,7 @@ export class Landmarks {
       brick: make({ map: places.some((l) => l.id === 'radhuset') ? brick() : null, side: THREE.DoubleSide }),
       yellow: make({ map: places.some((l) => l.id !== 'radhuset') ? yellowBrick() : null, side: THREE.DoubleSide }),
       stone: make({ map: rock, side: THREE.DoubleSide }),
-      glass: make({ map: places.length ? glass() : null, roughness: 0.35 }),
+      glass: rooms(make({ map: places.length ? glass() : null, roughness: 0.35 })),
       decal: make({ map: places.length ? decals() : null, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
       top: make({ map: rock, shadowSide: THREE.DoubleSide }), // seen from the sun, or roofs would let light through
       snow: make({ vertexColors: false, color: '#eef2f6', shadowSide: THREE.DoubleSide }),

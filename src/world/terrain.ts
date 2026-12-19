@@ -1,4 +1,7 @@
 import type { ChunkData, NetworkData } from '../map';
+import { carve } from './areas/akershus/ground';
+import { level } from './areas/oslos/plan';
+import { settle } from './areas/vestbanen/plan';
 
 /** One cell of the world grid. Cells the map does not cover are filled in from their neighbours' edges. */
 export interface Cell { key: string; i: number; j: number; n: number; h: Float32Array; data?: ChunkData }
@@ -51,11 +54,21 @@ export class Terrain {
     return c && bilinear(c.h, c.n, this.size, x - i * this.size, z - j * this.size);
   }
 
+  /** The same on the two triangles that are drawn in each square of the grid (see patch() in ground.ts), a little off from the above where the land bends. */
+  drawn(x: number, z: number): number | undefined {
+    const i = Math.floor(x / this.size), j = Math.floor(z / this.size), c = this.cells.get(`${i}_${j}`);
+    return c && faceted(c.h, c.n, this.size, x - i * this.size, z - j * this.size);
+  }
+
   private async fetch(key: string): Promise<Cell> {
     const res = await fetch(`${this.base}map/chunks/${key}.json`);
     if (!res.ok) throw new Error(`chunk ${key}: HTTP ${res.status}`);
     const data: ChunkData = await res.json(), [i, j] = key.split('_').map(Number);
-    return { key, i, j, n: data.terrain.n, h: Float32Array.from(data.terrain.h, (v) => v / 100), data };
+    const h = Float32Array.from(data.terrain.h, (v) => v / 100);
+    settle(h, data.terrain.n, i * this.size, j * this.size, this.size);
+    level(h, data.terrain.n, i * this.size, j * this.size, this.size); // the railway yard of Oslo S
+    carve(i, j, data.terrain.n, this.size, h, true); // the rock of Akershus is steeper than the map knows
+    return { key, i, j, n: data.terrain.n, h, data };
   }
 
   private async fill(key: string): Promise<Cell> {
@@ -79,12 +92,18 @@ export class Terrain {
       }
       h[k] = weight ? sum / weight : 0;
     }
+    carve(i, j, n, size, h, false);
     return { key, i, j, n, h };
   }
 }
 
 const gap = (i: number, j: number, a: number, b: number) => Math.hypot(Math.max(0, Math.abs(i - a) - 1), Math.max(0, Math.abs(j - b) - 1));
 
+/** The same as `bilinear` on the two flat triangles that each square is drawn with. */
+export function faceted(h: Float32Array, n: number, size: number, x: number, z: number): number {
+  const fx = Math.max(0, Math.min(n - 1e-6, (x / size) * n)), fz = Math.max(0, Math.min(n - 1e-6, (z / size) * n)), a = Math.floor(fx), b = Math.floor(fz), u = fx - a, v = fz - b, k = b * (n + 1) + a;
+  return u + v < 1 ? h[k] + (h[k + 1] - h[k]) * u + (h[k + n + 1] - h[k]) * v : h[k + n + 2] + (h[k + n + 1] - h[k + n + 2]) * (1 - u) + (h[k + 1] - h[k + n + 2]) * (1 - v);
+}
 /** Height at (x, z) metres from the corner of a square grid of (n + 1)^2 samples. */
 export function bilinear(h: Float32Array, n: number, size: number, x: number, z: number): number {
   const fx = Math.max(0, Math.min(n - 1e-6, (x / size) * n)), fz = Math.max(0, Math.min(n - 1e-6, (z / size) * n));

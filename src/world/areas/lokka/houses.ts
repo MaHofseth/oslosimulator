@@ -7,20 +7,22 @@ import { street } from './line';
 import { DECAL, SIGN, type Name } from './textures';
 
 export type Height = (x: number, z: number) => number;
-export interface House {
+export interface House<N extends string = Name> {
   /** Number in OpenStreetMap; the footprint is the landmark `gl-<id>`. */
   id: number;
   /** Its address: a number alone is in Thorvald Meyers gate, V in Vogts gate, O at Olaf Ryes plass. With ? the address is known but not the looks, which are then typical ones. */
   at: string;
   /** Floors over the ground floor. */
   floors: number; css: string; trim: string;
-  storey?: number; shop?: number; bay?: number; wall?: 'brick' | 'buff'; pane?: Pane;
+  storey?: number; shop?: number; bay?: number; wall?: 'brick' | 'buff' | 'stone'; pane?: Pane;
   /** Ground floor: shops (as if left out), windows as above, or round-headed windows. */
   ground?: 'flat' | 'arches';
+  /** Shop windows with round heads. */
+  vault?: boolean;
   /** Shops: their wall, the board over them, the letters, what is on show, and the cloth over the windows. */
   front?: string; band?: string; letters?: string; show?: Pane[]; awning?: string;
   /** Names and how far along the front towards the tram they stand, from 0 to 1; 2 is the cut-off corner. */
-  names?: [Name, number][];
+  names?: [N, number][];
   /** Gateway to the yard: how far along the front, and the colour of its doors. */
   gate?: [number, string];
   /** Upper windows: plain surrounds, those and shelves over the first floor, sills only, or pilasters between them. */
@@ -32,10 +34,25 @@ export interface House {
   even?: number;
   /** Roof: its colour, how high it rises, steep or not, and a dormer over every `dormer`th window. */
   slate?: string; rise?: number; steep?: boolean; dormer?: number;
+  /** How far in the slopes of the roof go, if not as usual for its height. */
+  deep?: number;
+  /** Walls that end without mouldings, as from about 1930. */
+  sharp?: boolean;
   /** Small gable in the middle of the front. */
   gable?: boolean;
   /** On the cut-off corner: a dome, a small flat tower, or a bay window under a spire. */
   tower?: ['dome' | 'cap' | 'bay', string];
+}
+
+/** What another part of town brings along: its streets, its names, and its own way of building what it needs other than here. */
+export interface Town<H extends House<string>> {
+  street(x: number, z: number, nx: number, nz: number): number;
+  /** How many of those streets have trams; they come first. */
+  trams: number;
+  sign: Record<string, { cell: Cell; wide: number }>;
+  /** Tells whether it has made the ground floor of a wall. */
+  foot?(b: Works, h: H, w: Wall, base: number, at: Built, fine: boolean): boolean;
+  upper?(b: Works, h: H, w: Wall, base: number, top: number, fine: boolean): void;
 }
 
 const SLATE = '#43474b', BLACK = '#25282b', CAFE: Pane[] = ['cafe', 'cafe', 'dim'], SHOW: Pane[] = ['fashion', 'bags', 'books', 'cafe'], DARK = '#3c3f43';
@@ -163,7 +180,7 @@ export const HOUSES: readonly House[] = [
 ];
 
 /** How high the eaves stand over the highest ground at the front. */
-export const eaves = (h: House): number => (h.shop ?? 4.4) + h.floors * (h.storey ?? 3.6) + (h.floors ? 0.5 : 0.1);
+export const eaves = (h: House<string>): number => (h.shop ?? 4.4) + h.floors * (h.storey ?? 3.6) + (h.floors ? 0.5 : 0.1);
 
 type Kind = 'front' | 'side' | 'party';
 export interface Wall { f: Face; kind: Kind; y0: number; y1: number; /** Street it looks at, see line.ts. */ street: number }
@@ -171,48 +188,50 @@ export interface Wall { f: Face; kind: Kind; y0: number; y1: number; /** Street 
 export interface Built { walls: Wall[]; main: Wall; corner?: Wall; base: number; top: number; body: Plan }
 /** A footprint as corners in order; some in OpenStreetMap name a corner twice. */
 export const outline = (p: number[], even?: number): Plan => corners(p.filter((_, i) => { const j = i - (i % 2); return !j || Math.hypot(p[j] - p[j - 2], p[j + 1] - p[j - 1]) > 0.05; }), even);
-const layerOf = (h: House): 'brick' | 'yellow' => (h.wall === 'brick' ? 'brick' : 'yellow');
+export const layerOf = (h: House<string>): 'brick' | 'yellow' | 'stone' => (h.wall === 'brick' || h.wall === 'stone' ? h.wall : 'yellow');
 
 /** The walls of a house and what each of them looks at. `others` are the outlines round it: walls against them have no windows. */
-export function survey(b: Works, h: House, p: number[], y: Height, others: readonly Plan[]): Built {
+export function survey(b: Works, h: House<string>, p: number[], y: Height, others: readonly Plan[], town: { street: typeof street; trams: number } = { street, trams: 2 }): Built {
   const body = outline(p, h.even), list: Wall[] = walls(body).map((f) => {
-    const [u, , v] = b.at(f, f.len / 2, 0), g = (x: number): number => { const q = b.at(f, x, 0, 0.6); return y(q[0], -q[2]); }, s = street(u, -v, f.dv, f.du);
+    const [u, , v] = b.at(f, f.len / 2, 0), g = (x: number): number => { const q = b.at(f, x, 0, 0.6); return y(q[0], -q[2]); }, s = town.street(u, -v, f.dv, f.du);
     const shut = [0.2, 0.5, 0.8].filter((t) => { const q = b.at(f, f.len * t, 0, 1.3); return others.some((o) => inside(o, q[0], q[2])); }).length;
     return { f, kind: shut > 1 ? 'party' : s >= 0 ? 'front' : 'side', y0: g(0), y1: g(f.len), street: s };
   });
-  const fronts = list.filter((w) => w.kind === 'front'), long = (l: Wall[]): Wall => l.reduce((a, w) => (w.f.len > a.f.len ? w : a)), tram = fronts.filter((w) => w.street >= 0 && w.street < 2 && w.f.len > 7);
+  const fronts = list.filter((w) => w.kind === 'front'), long = (l: Wall[]): Wall => l.reduce((a, w) => (w.f.len > a.f.len ? w : a)), tram = fronts.filter((w) => w.street >= 0 && w.street < town.trams && w.f.len > 7);
   const main = long(tram.length ? tram : fronts.length ? fronts : list), n = list.length;
   const corner = list.find((w, i) => w.kind === 'front' && w.f.len > 1.8 && w.f.len < 6.5 && [list[(i + n - 1) % n], list[(i + 1) % n]].every((o) => o.kind === 'front' && o.f.len > 6.5));
   const base = Math.max(...(fronts.length ? fronts : list).flatMap((w) => [w.y0, w.y1])) + (h.shop ?? 4.4);
   return { walls: list, main, corner, base, top: base - (h.shop ?? 4.4) + eaves(h), body };
 }
 
-const wide = (h: House): number => Math.min(1.5, (h.bay ?? 2.7) * 0.46);
-const bays = (h: House, len: number): number => Math.max(1, Math.round((len - 0.7) / (h.bay ?? 2.7)));
+export const wide = (h: House<string>): number => Math.min(1.5, (h.bay ?? 2.7) * 0.46);
+export const bays = (h: House<string>, len: number): number => Math.max(1, Math.round((len - 0.7) / (h.bay ?? 2.7)));
 
 /** One house with everything on it. */
-export function house(b: Works, h: House, at: Built): void {
+export function house<H extends House<string>>(b: Works, h: H, at: Built, town?: Town<H>): void {
   const { walls: list, body, base, top } = at, layer = layerOf(h), open = new Set(list.filter((w) => w.kind !== 'party').map((w) => w.f)), same = (f: Face): boolean => [...open].some((o) => Math.hypot(o.u - f.u, o.v - f.v) < 0.05);
   for (const w of list) {
     const { f, kind } = w, low = Math.min(w.y0, w.y1) - 0.8;
     if (kind !== 'front') { const foot = kind === 'side' && f.len < 2.5 && !h.ground ? base : low; // round the corner of a shop
       if (foot > low) b.panel('stone', f, 0, f.len, low, base, 0, h.front ?? h.css, 0.93, PLAIN); b.panel(layer, f, 0, f.len, foot, top, 0, w.kind === 'party' ? blend(h.css, '#b9b2a6') : h.css, 0.93); if (kind === 'side') panes(b, h, w, base, top); continue; }
-    if (h.ground) flat(b, h, w, base, w === at.main); else shops(b, h, w, base, w === at.main || w === at.corner, w === at.main);
-    signs(b, h, w, base, at);
-    if (h.floors) upper(b, h, w, base, top);
+    if (town?.foot?.(b, h, w, base, at, true)) { /* made there */ } else if (h.ground) flat(b, h, w, base, w === at.main); else shops(b, h, w, base, w === at.main || w === at.corner, w === at.main);
+    signs(b, h, w, base, at, town?.sign ?? SIGN);
+    if (h.floors) if (town?.upper) town.upper(b, h, w, base, top, true); else upper(b, h, w, base, top);
   }
-  if (h.floors) b.belt(body, base - 0.14, base + 0.16, 0.16, h.trim, 1, same);
+  if (h.floors && !h.sharp) b.belt(body, base - 0.14, base + 0.16, 0.16, h.trim, 1, same);
   const lid = roof(b, h, at, top, same, true);
   if (h.tower && at.corner) tower(b, h, at, lid);
 }
 
 /** The same house for seeing from afar: walls, windows and a roof, in a few dozen triangles. */
-export function plain(b: Works, h: House, at: Built): void {
+export function plain<H extends House<string>>(b: Works, h: H, at: Built, town?: Town<H>): void {
   const { walls: list, base, top } = at, layer = layerOf(h);
   for (const w of list) {
     const low = Math.min(w.y0, w.y1) - 0.8, { f } = w;
     if (w.kind !== 'front') { b.panel(layer, f, 0, f.len, low, top, 0, h.css, 0.93); continue; }
-    b.panel(layer, f, 0, f.len, low, base, 0, h.front ?? h.css, 0.9); b.panel(layer, f, 0, f.len, base, top, 0, h.css);
+    if (!town?.foot?.(b, h, w, base, at, false)) b.panel(layer, f, 0, f.len, low, base, 0, h.front ?? h.css, 0.9);
+    if (town?.upper) { if (f.len > 4 && !h.ground) b.bays(f, 0.4, f.len - 0.4, Math.max(w.y0, w.y1) + 0.5, base - 1, 5, GLASS[(h.show ?? SHOW)[0]], 0.03); if (h.floors) town.upper(b, h, w, base, top, false); continue; }
+    b.panel(layer, f, 0, f.len, base, top, 0, h.css);
     if (f.len > 4 && !h.ground) b.bays(f, 0.4, f.len - 0.4, Math.max(w.y0, w.y1) + 0.5, base - 1, 5, GLASS[(h.show ?? SHOW)[0]], 0.03);
     panes(b, h, w, base, top, h.ground ? 0 : 1);
     if (h.floors) b.bar(f, 0, f.len, top - 0.6, top, 0, 0.4, h.trim);
@@ -221,14 +240,14 @@ export function plain(b: Works, h: House, at: Built): void {
 }
 
 /** Windows without depth, for yards and for far away. `from` 1 leaves the ground floor out. */
-function panes(b: Works, h: House, { f, y0, y1 }: Wall, base: number, top: number, from = 0): void {
+function panes(b: Works, h: House<string>, { f, y0, y1 }: Wall, base: number, top: number, from = 0): void {
   if (f.len < 2.4) return;
   const n = bays(h, f.len), bay = (f.len - 0.7) / n, storey = h.storey ?? 3.6, half = wide(h) / 2 + 0.06;
   for (let i = 0; i < n; i++) { const x = 0.35 + (i + 0.5) * bay; for (let k = from; k <= h.floors; k++) { const y = k ? base + (k - 1) * storey + 0.85 : Math.max(y0, y1) + 1.1, t = k ? y + storey - 1.4 : base - 1; if (t < top) b.panel('glass', f, x - half, x + half, y, t, 0.03, '#ffffff', 0.92, GLASS[h.pane ?? 'white']); } }
 }
 
 /** A way into the yard or a stair, with its door set back. */
-function gateway(b: Works, f: Face, x: number, w: number, low: number, foot: number, head: number, css: string, door: string, arch: boolean): void {
+export function gateway(b: Works, f: Face, x: number, w: number, low: number, foot: number, head: number, css: string, door: string, arch: boolean): void {
   const a = x - w / 2, c = x + w / 2, d = -0.5, q = (u: number, t: number, o: number): Point => b.at(f, u, t, o);
   b.panel('stone', f, a, c, low, head, d, door, 1, PLAIN);
   for (const s of [a + w * 0.08, x + w * 0.04]) b.bar(f, s, s + w * 0.38, foot + 0.3, head - 0.5, d, d + 0.05, door, 0.8);
@@ -236,7 +255,7 @@ function gateway(b: Works, f: Face, x: number, w: number, low: number, foot: num
   if (arch) corner2(b, f, a, c, head, css);
 }
 /** Fills the upper corners of an opening, so that its head is round. */
-function corner2(b: Works, f: Face, a: number, c: number, head: number, css: string): void {
+export function corner2(b: Works, f: Face, a: number, c: number, head: number, css: string): void {
   const r = (c - a) / 2, layer = 'stone', n = 4;
   for (const s of [0, 1]) for (let k = 0; k < n; k++) {
     const p = (i: number): [number, number] => { const t = (i / n) * Math.PI / 2; return [s ? c - r * (1 - Math.cos(t)) : a + r * (1 - Math.cos(t)), head - r * 0.8 * (1 - Math.sin(t))]; }, A = p(k), C = p(k + 1), e = s ? c : a;
@@ -245,8 +264,8 @@ function corner2(b: Works, f: Face, a: number, c: number, head: number, css: str
 }
 
 /** Windows on show between piers, with a board for the names over them. They follow the slope of the street. */
-function shops(b: Works, h: House, { f, y0, y1 }: Wall, base: number, dressed: boolean, main: boolean): void {
-  const low = Math.min(y0, y1) - 0.8, css = h.front ?? h.css, g = (x: number): number => y0 + ((y1 - y0) * x) / f.len, n = Math.max(1, Math.round((f.len - 0.6) / 3.3)), layer = h.front || h.wall ? 'stone' : 'yellow', tone = layer === 'stone' ? PLAIN : undefined;
+function shops(b: Works, h: House<string>, { f, y0, y1 }: Wall, base: number, dressed: boolean, main: boolean): void {
+  const low = Math.min(y0, y1) - 0.8, css = h.front ?? h.css, g = (x: number): number => y0 + ((y1 - y0) * x) / f.len, n = Math.max(1, Math.round((f.len - 0.6) / 3.3)), layer = h.front || h.wall ? 'stone' : 'yellow', tone = layer === 'stone' && (h.front || h.wall !== 'stone') ? PLAIN : undefined;
   if (f.len < 2) { b.panel(layer, f, 0, f.len, low, base, 0, css, 1, tone); return; }
   const pitch = (f.len - 0.6) / n, half = 0.3, head = base - 1.05, d = -0.34, show = h.show ?? SHOW, door = Math.floor(n / 2), yard = main && h.gate ? Math.min(n - 1, Math.floor(h.gate[0] * n)) : -1;
   b.panel(layer, f, 0, f.len, head, base, 0, css, 1, tone);
@@ -262,6 +281,7 @@ function shops(b: Works, h: House, { f, y0, y1 }: Wall, base: number, dressed: b
     b.panel('glass', f, x0, x2, foot, head, d, '#ffffff', 1.05, GLASS[show[(i + h.id) % show.length]]);
     b.quad('stone', q(x0, low, 0), q(x0, low, d), q(x0, head, d), q(x0, head, 0), css, PLAIN, 0.7); b.quad('stone', q(x1, low, d), q(x1, low, 0), q(x1, head, 0), q(x1, head, d), css, PLAIN, 0.7);
     b.quad('stone', q(x0, head, d), q(x1, head, d), q(x1, head, 0), q(x0, head, 0), css, PLAIN, 0.5);
+    if (h.vault) corner2(b, f, x0, x1, head, css);
     if (h.awning && dressed) { // cloth out over the pavement, with a hanging edge
       const a = head + 0.08, o = 1.2, t = a - 0.75;
       b.quad('stone', q(x0 - 0.1, t, o), q(x1 + 0.1, t, o), q(x1 + 0.1, a, 0.06), q(x0 - 0.1, a, 0.06), h.awning, PLAIN); b.quad('stone', q(x0 - 0.1, t - 0.24, o), q(x1 + 0.1, t - 0.24, o), q(x1 + 0.1, t, o), q(x0 - 0.1, t, o), h.awning, PLAIN, 0.88);
@@ -270,7 +290,7 @@ function shops(b: Works, h: House, { f, y0, y1 }: Wall, base: number, dressed: b
 }
 
 /** A ground floor with windows like those above, or with round heads, over a dark foot. */
-function flat(b: Works, h: House, { f, y0, y1 }: Wall, base: number, main: boolean): void {
+function flat(b: Works, h: House<string>, { f, y0, y1 }: Wall, base: number, main: boolean): void {
   const low = Math.min(y0, y1) - 0.8, css = h.front ?? h.css, layer = layerOf(h), n = bays(h, f.len), bay = (f.len - 0.7) / n, g = Math.max(y0, y1), gate = main && h.gate ? Math.floor(h.gate[0] * n) : -1, arches = h.ground === 'arches';
   if (f.len < 1.8) { b.panel(layer, f, 0, f.len, low, base, 0, css); return; }
   const w = arches ? Math.min(1.9, bay * 0.62) : wide(h), head = base - (arches ? 0.75 : 0.95);
@@ -282,29 +302,29 @@ function flat(b: Works, h: House, { f, y0, y1 }: Wall, base: number, main: boole
 }
 
 /** The names over the shops. */
-function signs(b: Works, h: House, w: Wall, base: number, at: Built): void {
+function signs(b: Works, h: House<string>, w: Wall, base: number, at: Built, all: Record<string, { cell: Cell; wide: number }>): void {
   for (const [name, t] of h.names ?? []) {
     if (w !== (t > 1 ? at.corner ?? at.main : at.main)) continue;
-    const { cell, wide: r } = SIGN[name], high = Math.min(0.6, (w.f.len - 0.5) / r), half = (high * r) / 2, c = Math.max(half + 0.2, Math.min(w.f.len - half - 0.2, (t > 1 ? 0.5 : t) * w.f.len));
+    const { cell, wide: r } = all[name], high = Math.min(0.6, (w.f.len - 0.5) / r), half = (high * r) / 2, c = Math.max(half + 0.2, Math.min(w.f.len - half - 0.2, (t > 1 ? 0.5 : t) * w.f.len));
     b.panel('decal', w.f, c - half, c + half, base - 0.61 - high / 2, base - 0.61 + high / 2, 0.12, h.letters ?? '#ffffff', 1, cell);
   }
 }
 
 /** Mouldings round a window: 0 a flat frame, 1 with a shelf over it, 2 the same with a gable. */
-function surround(b: Works, f: Face, o: Opening, css: string, rich: 0 | 1 | 2): void {
+export function surround(b: Works, f: Face, o: Opening, css: string, rich: 0 | 1 | 2): void {
   const a = o.x - o.w / 2, c = o.x + o.w / 2, line = (x0: number, x1: number, y0: number, y1: number, out: number): void => b.panel('stone', f, x0, x1, y0, y1, out, css, 1, PLAIN);
   line(a - 0.15, a, o.y0, o.y1 + 0.15, 0.05); line(c, c + 0.15, o.y0, o.y1 + 0.15, 0.05); line(a, c, o.y1, o.y1 + 0.15, 0.05);
   shelf(b, f, a - 0.22, c + 0.22, o.y0, 0.14, css);
   if (rich) shelf(b, f, a - 0.28, c + 0.28, o.y1 + 0.42, 0.26, css);
   if (rich === 2) b.shape('stone', f, [[a - 0.28, o.y1 + 0.42], [c + 0.28, o.y1 + 0.42], [o.x, o.y1 + 0.82]], 0.2, css);
 }
-function shelf(b: Works, f: Face, x0: number, x1: number, y: number, out: number, css: string): void {
+export function shelf(b: Works, f: Face, x0: number, x1: number, y: number, out: number, css: string): void {
   const p = (x: number, t: number, o: number): Point => b.at(f, x, t, o);
   b.panel('stone', f, x0, x1, y - 0.14, y, out, css, 1, PLAIN); b.quad('top', p(x0, y, out), p(x1, y, out), p(x1, y, 0), p(x0, y, 0), css, PLAIN); b.quad('stone', p(x0, y - 0.14, 0), p(x1, y - 0.14, 0), p(x1, y - 0.14, out), p(x0, y - 0.14, out), css, PLAIN, 0.65);
 }
 
 /** The floors over the shops. */
-function upper(b: Works, h: House, w: Wall, base: number, top: number): void {
+function upper(b: Works, h: House<string>, w: Wall, base: number, top: number): void {
   const { f } = w, storey = h.storey ?? 3.6, layer = layerOf(h), style = h.style ?? 'frames', n = bays(h, f.len), bay = (f.len - 0.7) / n, cell = GLASS[h.pane ?? 'white'], half = wide(h);
   if (f.len < 1.8) { b.panel(layer, f, 0, f.len, base, top, 0, h.css); return; }
   const holes: (Opening & { k: number; i: number })[] = [];
@@ -329,11 +349,11 @@ function upper(b: Works, h: House, w: Wall, base: number, top: number): void {
 }
 
 /** Cornice, slopes and a flat top, dormers and chimneys. Gives the height of the eaves. */
-function roof(b: Works, h: House, at: Built, top: number, same: (f: Face) => boolean, rich: boolean): number {
+function roof(b: Works, h: House<string>, at: Built, top: number, same: (f: Face) => boolean, rich: boolean): number {
   const { body, walls: list } = at, lid = top + 0.2;
-  if (rich) b.cornice(body, top - 0.5, [[0.26, 0.12], [0.22, 0.3], [0.22, 0.5]], h.trim, same);
+  if (h.sharp) b.belt(body, top - 0.12, lid, 0.07, h.trim, 1, same); else if (rich) b.cornice(body, top - 0.5, [[0.26, 0.12], [0.22, 0.3], [0.22, 0.5]], h.trim, same);
   if (!h.slate) { b.belt(body, lid, lid + 0.35, 0.03, h.trim, 0.95); b.cap(body, lid + 0.02, '#8b8a86'); return lid; }
-  const rise = h.rise ?? 1.8, deep = h.steep ? Math.min(1.5, rise * 0.5) : Math.min(2.6, rise * 1.35), low = grow(body, rich ? 0.42 : 0.1), high = grow(body, -deep), up = walls(high);
+  const rise = h.rise ?? 1.8, deep = h.deep ?? (h.steep ? Math.min(1.5, rise * 0.5) : Math.min(2.6, rise * 1.35)), low = grow(body, rich ? 0.42 : 0.1), high = grow(body, -deep), up = walls(high);
   walls(low).forEach((f, i) => { const g = up[i]; b.quad('top', b.at(f, 0, lid), b.at(f, f.len, lid), b.at(g, g.len, lid + rise), b.at(g, 0, lid + rise), h.slate!, [0, 0, f.len / 4, rise / 4]); });
   b.cap(high, lid + rise, h.slate, 1.12);
   if (!rich) return lid;
@@ -358,7 +378,7 @@ function roof(b: Works, h: House, at: Built, top: number, same: (f: Face) => boo
 }
 
 /** What crowns the cut-off corner. */
-function tower(b: Works, h: House, { corner, base }: Built, lid: number): void {
+function tower(b: Works, h: House<string>, { corner, base }: Built, lid: number): void {
   const [kind, css] = h.tower!, f = corner!.f, m = f.len / 2, storey = h.storey ?? 3.6, n = Math.max(1, h.floors);
   if (kind === 'cap') { // the corner goes up one more floor, under a small roof
     const w = Math.min(m - 0.1, 1.7), t = lid + 2.7;

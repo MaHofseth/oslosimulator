@@ -61,17 +61,20 @@ export class Spray {
     for (const [m, n] of [[this.damp, SPOTS], [this.smoke, PUFFS]] as const) m.geometry.setAttribute('much', new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage));
   }
 
+  /** The smoke is gone. */
+  air(): void { for (const p of this.puffs) p.alive = false; }
   /** Nothing is left of any of it. */
   clear(): void { for (const d of this.drops) d.alive = false; for (const p of this.puffs) p.alive = false; this.wets.length = this.nextWet = 0; }
 
-  /** Water out of a nozzle, for a while. `meet` says what it comes down on. */
-  squirt(dt: number, from: Readonly<THREE.Vector3>, dir: Readonly<THREE.Vector3>, meet: Meet): Landing {
-    const { target } = this, vx = dir.x * SPEED, vy = dir.y * SPEED, vz = dir.z * SPEED;
+  /** Water out of a nozzle, for a while. `meet` says what it comes down on, and `carry` is how fast the vehicle goes that one sits in, as water goes along with it. */
+  squirt(dt: number, from: Readonly<THREE.Vector3>, dir: Readonly<THREE.Vector3>, meet: Meet, carry: Readonly<Spot> = STILL): Landing {
+    const { target } = this, vx = dir.x * SPEED + carry.x, vy = dir.y * SPEED + carry.y, vz = dir.z * SPEED + carry.z;
     land(from, V.set(vx, vy, vz), meet, target);
     for (this.owed += dt * RATE; this.owed >= 1; this.owed--) {
       const wild = Math.random() < 0.25 ? 0.5 : 0.1;
       const d = this.drop(from.x, from.y, from.z, vx + spread(wild), vy + spread(wild), vz + spread(wild), target.time, 0.0055 + Math.random() * 0.005);
       d.main = true; d.what = target.what; d.age = (this.owed - 1) / RATE - dt; // one after the other, or they would come in bunches
+      const ago = (this.owed - 1) / RATE; d.ox -= carry.x * ago; d.oy -= carry.y * ago; d.oz -= carry.z * ago; // the nozzle was further back then
     }
     return target;
   }
@@ -94,7 +97,8 @@ export class Spray {
     Object.assign((this.puffs[i] ??= {} as Puff), { x: at.x, y: at.y, z: at.z, vx, vy, vz, age: 0, life, from, to, thick, turn: Math.random() * 6, alive: true });
   }
 
-  update(dt: number, camera: THREE.Camera): void {
+  /** Smoke in a vehicle goes along at the speed of `carry`. */
+  update(dt: number, camera: THREE.Camera, carry: Readonly<Spot> = STILL): void {
     let n = 0;
     for (const d of this.drops) {
       if (!d.alive) continue;
@@ -127,7 +131,7 @@ export class Spray {
       if (p.age >= p.life) { p.alive = false; continue; }
       const f = p.age / p.life;
       p.vx *= slow; p.vz *= slow; p.vy += (0.16 - p.vy) * (1 - slow);
-      p.x += (p.vx + Math.sin(p.age * 3 + p.turn) * 0.02) * dt; p.y += p.vy * dt; p.z += (p.vz + Math.cos(p.age * 2.6 + p.turn) * 0.02) * dt;
+      p.x += (p.vx + carry.x + Math.sin(p.age * 3 + p.turn) * 0.02) * dt; p.y += (p.vy + carry.y) * dt; p.z += (p.vz + carry.z + Math.cos(p.age * 2.6 + p.turn) * 0.02) * dt;
       M.compose(O.set(p.x, p.y, p.z), Q.copy(camera.quaternion).multiply(R.setFromAxisAngle(Z, p.turn + p.age * 0.3)), S.setScalar(p.from + (p.to - p.from) * Math.sqrt(f)));
       thick.setXY(n, p.thick * Math.min(1, f * 8) * (1 - f) ** 1.4, p.turn); this.smoke.setMatrixAt(n++, M);
     }
@@ -135,5 +139,6 @@ export class Spray {
   }
 }
 function show(m: THREE.InstancedMesh, n: number): void { m.count = n; m.visible = n > 0; if (n) m.instanceMatrix.needsUpdate = true; }
+const STILL: Spot = { x: 0, y: 0, z: 0 };
 const spread = (v: number) => (Math.random() - 0.5) * 2 * v;
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), R = new THREE.Quaternion(), O = new THREE.Vector3(), V = new THREE.Vector3(), S = new THREE.Vector3(), N = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);

@@ -12,6 +12,10 @@ export type { CarShift } from './pick';
 export type Livery = 'standard' | 'christmas';
 const VAN = '#f0692b';
 const WEATHER: [Weather, string][] = [['clear', 'Dry'], ['rain', 'Rain'], ['snow', 'Snow']];
+/** How dark it is, as Sky.setTime wants it. */
+export const DARK = { day: 0, evening: 0.5, night: 1 } as const;
+export type Time = keyof typeof DARK;
+const TIMES: [Time, string][] = [['day', 'Day'], ['evening', 'Evening'], ['night', 'Night']];
 const TRAMS: [Livery, string][] = [['standard', 'SL18'], ['christmas', 'Juletrikken']];
 const FREE_NOTE = 'Any track in town, you set the points', VAN_NOTE = 'Your own van, and a tram to look after';
 /** Lines that do not run in real life. Their badge is an outline, as line 15 took over the colour of 11. */
@@ -19,7 +23,7 @@ const CLOSED_NOTE = 'Closed in real life, open here';
 const STORE = 'oslo-tram-sim.choice';
 
 /** What is picked now. */
-interface Choice extends Start { weather: Weather; tram: Livery }
+interface Choice extends Start { weather: Weather; time: Time; tram: Livery }
 
 const listed = (names: string[]) => names.join(', ').replace(/, ([^,]+)$/, ' or $1');
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -38,7 +42,10 @@ export class Menu {
     ['R', 'Change ends (free roam)'],
     ['J', 'Leave the tracks and drive the tram like a car: W, S, A, D, and Space for the handbrake. J again puts it back on the track it stands over, or else the nearest'],
     ['V', 'Leave the seat and walk through the tram (stop first), and take the seat again. Out by any open door; try the record shop Big Dipper by Stortorvet'],
-    ['Q', 'On foot: the inventory, a wheel of things to have in your hand: middle finger, gun, water gun, cigarette or beer. Click or Space uses it'],
+    ['E', 'On foot: ride a bicycle or an e-scooter, wherever one stands. W, S, A, D to ride, Shift for speed, Space to brake hard, B or H for the bell, C for the view from behind, E to get off'],
+    ['Q', 'The inventory, at the controls and on foot: a wave, the middle finger, a gun, a water gun, a cigarette or a beer. Pick with the mouse or the keys 1 to 6'],
+    ['U, click', 'Use what is in your hand. On foot Space does it, too'],
+    ['Y', 'Wave at once, to a tram that passes for example. Each wave is another one; hold Y, or scroll with the wave in your hand, to choose'],
     ['C', 'Change camera'],
     ['F', 'Free camera: fly with W, A, S, D, Q, E and Shift'],
     ['G', 'Fast travel: jump to any stop'],
@@ -56,7 +63,10 @@ export class Menu {
     ['L', 'Amber beacon: other cars make room'],
     ['H', 'Horn'],
     ['E', 'Get out and walk (stop first). Try the record shop Big Dipper by Stortorvet'],
-    ['Q', 'On foot: the inventory, a wheel of things to have in your hand: middle finger, gun, water gun, cigarette or beer. Click or Space uses it'],
+    ['E', 'On foot: ride a bicycle or an e-scooter, wherever one stands. W, S, A, D to ride, Shift for speed, Space to brake hard, B or H for the bell, C for the view from behind, E to get off'],
+    ['Q', 'The inventory, at the controls and on foot: a wave, the middle finger, a gun, a water gun, a cigarette or a beer. Pick with the mouse or the keys 1 to 6'],
+    ['U, click', 'Use what is in your hand. On foot Space does it, too'],
+    ['Y', 'Wave at once, to a tram that passes for example. Each wave is another one; hold Y, or scroll with the wave in your hand, to choose'],
     ['R', 'Back on the nearest street'],
     ['G', 'Fast travel: jump to any stop'],
     ['C', 'Inside, behind or free camera'],
@@ -69,6 +79,7 @@ export class Menu {
   onStart: (mode: Mode | CarShift, weather: Weather, tram: Livery) => void = () => {};
   /** These fire on every change and when the menu opens. */
   onWeather: (w: Weather) => void = () => {};
+  onTime: (dark: number) => void = () => {};
   onTram: (tram: Livery) => void = () => {};
   /** Fires when anything about where or what to drive is picked, and when the menu opens. */
   onChoice: (mode: Mode | CarShift) => void = () => {};
@@ -117,6 +128,7 @@ export class Menu {
     this.refresh(false);
     this.go.focus({ preventScroll: true }); // Enter or one click repeats the last drive
     this.onWeather(this.choice.weather);
+    this.onTime(DARK[this.choice.time]);
     this.onTram(this.choice.tram);
     this.onChoice(this.mode());
   }
@@ -162,6 +174,7 @@ export class Menu {
     return {
       ...restore(this.net, this.bases, { what: this.net.lines.find((l) => !CLOSED.includes(l.id))?.id, ...saved }),
       weather: WEATHER.find(([w]) => w === saved.weather)?.[0] ?? 'clear',
+      time: TIMES.find(([t]) => t === saved.time)?.[0] ?? 'day',
       tram: TRAMS.find(([t]) => t === saved.tram)?.[0] ?? 'standard',
     };
   }
@@ -170,6 +183,7 @@ export class Menu {
     const c = this.choice, { name, value } = input;
     if (name === 'tram') this.onTram(c.tram = value as Livery);
     else if (name === 'weather') this.onWeather(c.weather = value as Weather);
+    else if (name === 'time') this.onTime(DARK[c.time = value as Time]);
     else this.pick(name === 'what' ? drive(this.net, c, value) : name === 'dir' ? turn(this.net, c, Number(value) as 0 | 1) : name === 'site' ? { ...c, site: Number(value) } : { ...c, [name]: value, site: undefined });
   }
 
@@ -183,12 +197,12 @@ export class Menu {
     const setting = (title: string, name: string, options: [string, string][]) => `<div class="setting" role="radiogroup" aria-label="${title}"><span aria-hidden="true">${title}</span>
       <div class="seg">${options.map(([value, text]) => `<label><input type="radio" name="${name}" value="${value}"><span>${text}</span></label>`).join('')}</div></div>`;
     return `<form>
-      <header><h1>Oslo tram simulator</h1><button type="button" id="keys" aria-expanded="false" aria-controls="key-list">Controls</button></header>
+      <header><h1>Oslo simulator</h1><button type="button" id="keys" aria-expanded="false" aria-controls="key-list">Controls</button></header>
       <div class="choices">
         <div class="what" role="radiogroup" aria-label="What to drive">${rows.join('')}</div>
         <div><p class="from"><span>Start</span><b aria-live="polite"></b><button type="button"></button></p>
           <div class="seg where" role="radiogroup"></div></div>
-        <div class="settings">${setting('Weather', 'weather', WEATHER)}${setting('Tram', 'tram', TRAMS)}</div>
+        <div class="settings">${setting('Time', 'time', TIMES)}${setting('Weather', 'weather', WEATHER)}${setting('Tram', 'tram', TRAMS)}</div>
         <dl id="key-list"></dl>
       </div>
       <div class="map"></div>
@@ -218,7 +232,7 @@ export class Menu {
     const keys = this.form.querySelector('dl')!, list = car ? Menu.carControls : Menu.controls;
     keys.innerHTML = list.map(([k, d]) => `<dt>${esc(k)}</dt><dd>${esc(d)}</dd>`).join('');
     const base = car ? baseAt(this.net, this.bases, c)?.id ?? '' : c.base;
-    for (const [name, value] of Object.entries({ what: c.what, dir: c.dir, depot: c.depot, base, site: c.site, weather: c.weather, tram: c.tram })) {
+    for (const [name, value] of Object.entries({ what: c.what, dir: c.dir, depot: c.depot, base, site: c.site, weather: c.weather, time: c.time, tram: c.tram })) {
       for (const input of this.form.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)) input.checked = input.value === String(value);
     }
     this.form.querySelector('.from b')!.textContent = this.place();

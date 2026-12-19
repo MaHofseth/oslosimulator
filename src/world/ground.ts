@@ -2,7 +2,15 @@ import type { Weather } from '../sim/tram';
 import { sphereOf, type Part } from './mesh';
 import { PALETTES, type Palette } from './palette';
 import { bilinear, type Cell, type Terrain } from './terrain';
+import type { Laid } from './sidewalks';
+import { FALL, STRIDE } from './sidewalks/walks';
 import type { Run, Tracks } from './tracks';
+import { HOLE } from './areas/vestbanen/plan';
+import { BALLAST, CUTOUT } from './areas/oslos/plan';
+import { BEDS, fine } from './areas/sinsen/fine';
+import { surface } from './areas/sinsen/land';
+import { grounded } from './decks';
+import { FINE } from './land';
 
 type Ctx = OffscreenCanvasRenderingContext2D;
 interface Shape { box: [number, number, number, number]; path: Path2D; draw: (c: Ctx, p: Path2D, pal: Palette) => void }
@@ -27,10 +35,11 @@ export class Painter {
   private readonly grain = makeGrain();
   private readonly size: number;
 
-  constructor(private readonly cell: Cell, tracks: Tracks, private readonly density: Float32Array, onRoad: (x: number, z: number) => boolean, height: (x: number, z: number) => number) {
+  constructor(private readonly cell: Cell, tracks: Tracks, private readonly density: Float32Array, onRoad: (x: number, z: number) => boolean, height: (x: number, z: number) => number, laid?: Laid) {
     const { data } = cell;
     this.size = tracks.net.chunkSize;
-    this.holes = tracks.holes(cell.key, height).map((h) => toPath([h], true));
+    // Round Pipervika the sea has its exact edge, and the 10 m grid must not stick out of it as a bank: see areas/vestbanen/quay.ts.
+    this.holes = [...tracks.holes(cell.key, height), HOLE.flat(), ...CUTOUT].map((h) => toPath([h], true));
     if (!data) return;
     const fill = (rings: number[][], color: keyof Palette) =>
       this.shapes.push({ ...toPath(rings, true), draw: (c, p, pal) => { c.fillStyle = pal[color]; c.fill(p, 'evenodd'); } });
@@ -40,9 +49,14 @@ export class Painter {
     for (const ring of data.sea) fill([ring], 'water');
     const color = { w: 'water', g: 'green', f: 'wood', s: 'sand', p: 'plaza' } as const;
     for (const a of data.areas) fill([a.p, ...a.o], color[a.t]);
-    for (const r of data.roads) if (r.t === 'f') stroke(r.p, 'foot', r.w);
-    for (const r of data.roads) if (r.t === 'r') stroke(r.p, 'kerb', r.w + 0.5);
-    for (const r of data.roads) if (r.t === 'r') stroke(r.p, 'road', r.w);
+    // What runs over a bridge is drawn with it, and not down here: see decks.ts.
+    const low = (t: 'f' | 'r') => data.roads.flatMap((r) => (r.t === t ? grounded(r.p, t === 'f').map((p) => ({ p, w: r.w, cap: (p === r.p ? 'round' : 'butt') as CanvasLineCap })) : [])), streets = low('r');
+    for (const r of low('f')) stroke(r.p, 'foot', r.w, [], r.cap);
+    if (cell.i > 1 && cell.i < 5 && cell.j > 0 && cell.j < 4) for (const p of BALLAST) stroke(p, 'ballast', 8.5, [], 'butt'); // the railway, drawn in areas/oslos
+    for (const r of streets) stroke(r.p, 'kerb', r.w + 0.5, [], r.cap);
+    for (const r of streets) stroke(r.p, 'road', r.w, [], r.cap);
+    for (const b of BEDS) fill([b.p], b.color);
+    if (laid) for (const p of laid.street) fill([p], 'road');
     const beds = (tracks.touching.get(cell.key) ?? []).flatMap((r) => split(r, tracks, onRoad));
     for (const b of beds) if (b.kind === 'ballast') stroke(b.p, 'ballast', 3.4, [], 'butt');
     for (const b of beds) if (b.kind === 'ballast') stroke(b.p, 'sleeper', 2.5, [0.26, 0.4], 'butt');
@@ -51,7 +65,29 @@ export class Painter {
       const e = tracks.net.edges[sw.edges[b.option]], n = e.y.length, k = Math.min(n, 5);
       stroke(e.a === sw.node ? e.p.slice(0, k * 2) : e.p.slice((n - k) * 2), 'plate', 1.9, [], 'butt');
     });
-    for (const r of data.roads) if (r.t === 'x') stroke(r.p, 'zebra', r.w, [0.5, 0.5], 'butt');
+    for (const p of laid?.zebra ?? data.roads.filter((r) => r.t === 'x').map((r) => r.p)) stroke(p, 'zebra', 3, [0.5, 0.5], 'butt');
+    if (laid) this.sidewalks(laid);
+  }
+
+  /** A soft dark line in the gutter, which gives the kerbs depth, and under the strips their own colours for whoever is too far away to see the real ones. */
+  private sidewalks({ strips, kerbs }: Laid): void {
+    const T = 100, at = (x: number, z: number) => `${Math.floor(x / T)}_${Math.floor(z / T)}`; // sorted by tile, so that each paints only its own
+    const tiles = new Map<string, { gutters: number[][]; slabs: number[][]; kerbs: number[][] }>(), tile = (key: string) => { let t = tiles.get(key); if (!t) tiles.set(key, t = { gutters: [], slabs: [], kerbs: [] }); return t; };
+    for (const k of kerbs) for (let i = 0; i + 3 < k.length;) {
+      const key = at(k[i], k[i + 1]), p: number[] = [k[i], k[i + 1]]; let j = i + 3;
+      for (; j < k.length; j += 3) { p.push(k[j], k[j + 1]); if (at(k[j], k[j + 1]) !== key) break; }
+      tile(key).gutters.push(p); i = j;
+    }
+    for (const { p } of strips) for (let i = STRIDE; i < p.length; i += STRIDE) {
+      const j = i - STRIDE, t = tile(at(p[j], p[j + 1])), w = p[j + 4] + FALL * 0.6, v = p[i + 4] + FALL * 0.6, to = (k: number, r: number) => [p[k] + p[k + 2] * r, p[k + 1] + p[k + 3] * r];
+      t.slabs.push([...to(j, 0), ...to(i, 0), ...to(i, v), ...to(j, w)]); t.kerbs.push([...to(j, 0.12), ...to(i, 0.12)]);
+    }
+    const add = (rings: number[][], close: boolean, draw: Shape['draw']) => { const { path, box: [a, b, c, d] } = toPath(rings, close); this.shapes.push({ path, box: [a - 1, b - 1, c + 1, d + 1], draw }); };
+    for (const t of tiles.values()) add(t.gutters, false, (c, p, pal) => { c.strokeStyle = pal.gutter; c.lineCap = 'butt'; for (const w of [1.5, 0.9, 0.45]) { c.lineWidth = w; c.stroke(p); } });
+    for (const t of tiles.values()) {
+      add(t.slabs, true, (c, p, pal) => { c.fillStyle = c.strokeStyle = pal.foot; c.lineWidth = 0.1; c.fill(p); c.stroke(p); });
+      add(t.kerbs, false, (c, p, pal) => { c.strokeStyle = pal.kerb; c.lineCap = 'round'; c.lineWidth = 0.24; c.stroke(p); });
+    }
   }
 
   paint(x0: number, z0: number, span: number, size: number, weather: Weather): ImageBitmap {
@@ -111,15 +147,28 @@ export function patch(terrain: Terrain, cell: Cell, x0: number, z0: number, span
   const pos = new Float32Array((n + 1) ** 2 * 3), nor = new Int8Array((n + 1) ** 2 * 4), uv = new Float32Array((n + 1) ** 2 * 2), idx = new Uint16Array(n * n * 6);
   const own = (x: number, z: number) => bilinear(cell.h, cell.n, size, x - cx, z - cz);
   const high = (x: number, z: number) => (x < cx || z < cz || x > cx + size || z > cz + size ? terrain.height(x, z) : undefined) ?? own(x, z);
-  for (let j = 0, k = 0, q = 0; j <= n; j++) for (let i = 0; i <= n; i++, k++) {
+  let q = 0;
+  for (let j = 0, k = 0; j <= n; j++) for (let i = 0; i <= n; i++, k++) {
     const x = x0 + i * step, z = z0 + j * step;
     pos[k * 3] = x - cx; pos[k * 3 + 1] = own(x, z); pos[k * 3 + 2] = z - cz;
     const nx = high(x - step, z) - high(x + step, z), ny = 2 * step, nz = high(x, z - step) - high(x, z + step), l = Math.hypot(nx, ny, nz) / 127;
     nor[k * 4] = nx / l; nor[k * 4 + 1] = ny / l; nor[k * 4 + 2] = nz / l;
     uv[k * 2] = i / n; uv[k * 2 + 1] = j / n;
-    if (i < n && j < n) { idx.set([k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2], q); q += 6; }
+    if (i < n && j < n && !FINE.some((b) => x >= b[0] && z >= b[1] && x < b[2] && z < b[3])) { idx.set([k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2], q); q += 6; }
   }
-  return { pos, nor, uv, idx, sphere: sphereOf(pos) };
+  if (q === idx.length) return { pos, nor, uv, idx, sphere: sphereOf(pos) };
+  // Some of it is drawn finer, with cuttings in it.
+  const more = { pos: [...pos], nor: [...nor], uv: [...uv], idx: [...idx.subarray(0, q)] }, slope = (x: number, z: number) => surface(x, z, high(x, z));
+  fine(x0, z0, span, own, (p, floor) => {
+    const first = more.pos.length / 3;
+    for (const [x, z, y] of p) {
+      const nx = floor ? 0 : slope(x - 2, z) - slope(x + 2, z), nz = floor ? 0 : slope(x, z - 2) - slope(x, z + 2), l = Math.hypot(nx, 4, nz) / 127;
+      more.pos.push(x - cx, y, z - cz); more.nor.push(nx / l, 4 / l, nz / l, 0); more.uv.push((x - x0) / span, (z - z0) / span);
+    }
+    for (let i = 2; i < p.length; i++) more.idx.push(first, first + i - 1, first + i);
+  });
+  const all = new Float32Array(more.pos);
+  return { pos: all, nor: new Int8Array(more.nor), uv: new Float32Array(more.uv), idx: all.length < 3 * 65536 ? new Uint16Array(more.idx) : new Uint32Array(more.idx), sphere: sphereOf(all) };
 }
 
 function makeGrain(): OffscreenCanvas {

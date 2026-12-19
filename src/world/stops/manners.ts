@@ -1,21 +1,29 @@
 /** How people in the street and in the trams take what the player does: they turn their heads, and hop when they get wet. All crowds share it, in the shader. */
 import * as THREE from 'three';
 
-const HOPS = 3, HOP = 0.45, HIGH = 0.17, STARE = 3.2;
-/** Where there is something to look at, with how much they do (w), and who hops, with how high they are (w). */
-export const uniforms = { uStare: { value: new THREE.Vector4() }, uHop: { value: Array.from({ length: HOPS }, () => new THREE.Vector4()) } };
+const HOPS = 3, HOP = 0.45, HIGH = 0.17, STARE = 3.2, SMILE = 2.6;
+/** Where there is something to look at, with how much they do (w), whether it is a kind thing, and who hops, with how high they are (w). */
+export const uniforms = { uStare: { value: new THREE.Vector4() }, uKind: { value: 0 }, uHop: { value: Array.from({ length: HOPS }, () => new THREE.Vector4()) } };
 
 /** Goes into every crowd's shader. `look` turns the head, `hop` lifts all of somebody. */
 export const MANNERS = `
-uniform vec4 uStare, uHop[${HOPS}];
+uniform vec4 uStare, uHop[${HOPS}]; uniform float uKind;
 #ifdef USE_INSTANCING
 vec3 look(vec3 p, float seed, float time) {
-  if (uStare.w < .01 || p.y < 1.36 || (part.y > 6.5 && part.y < 8.5) || part.y > 9.5) return p;
+  if (uStare.w < .01) return p;
+#ifndef ABOARD
+  if (uKind > .5 && part.y > 4.5 && part.y < 5.5 && part.z > 2.5 && part.z < 4.5 && fract(seed * 11.7) < .55) { // many wave back, with the arm that is free
+    float far = distance(uStare.xyz, (modelMatrix * instanceMatrix)[3].xyz), up = uStare.w * (1. - smoothstep(17., 20., far)) * (2.55 + .22 * sin(time * 9. + seed * 40.)), l = 1.4 - p.y, o = p.x - .2;
+    return far > 20. ? p : vec3(.2 + o * cos(up) + l * sin(up), 1.4 - l * cos(up) + o * sin(up), p.z);
+  }
+#endif
+  if (p.y < 1.36 || (part.y > 6.5 && part.y < 8.5) || part.y > 9.5) return p;
   mat4 own = modelMatrix * instanceMatrix; vec3 to = uStare.xyz - own[3].xyz; float far = length(to);
-  if (far > 14.) return p;
+  float end = mix(14., 20., uKind);
+  if (far > end) return p;
   vec3 v = transpose(mat3(own)) * to;
-  float a = atan(-v.x, -v.z), much = uStare.w * (1. - smoothstep(10., 14., far)) * (1. - smoothstep(2.1, 2.8, abs(a))) * smoothstep(1.36, 1.56, p.y);
-  a = (clamp(a, -1.2, 1.2) + sin(time * 10. + seed * 40.) * .3 * step(.4, fract(seed * 7.3))) * much; // most of them shake it, too
+  float a = atan(-v.x, -v.z), much = uStare.w * (1. - smoothstep(end - 4., end, far)) * (1. - smoothstep(2.1, 2.8, abs(a))) * smoothstep(1.36, 1.56, p.y);
+  a = (clamp(a, -1.2, 1.2) + sin(time * 10. + seed * 40.) * .3 * step(.4, fract(seed * 7.3)) * (1. - uKind)) * much; // most of them shake it, too, at something rude
   return vec3(p.x * cos(a) + p.z * sin(a), p.y, p.z * cos(a) - p.x * sin(a));
 }
 vec3 hop(vec3 p) {
@@ -34,7 +42,9 @@ const hops = Array.from({ length: HOPS }, () => ({ age: Infinity }));
 let stared = Infinity;
 
 /** Somebody does something rude here. */
-export function rude(x: number, y: number, z: number): void { uniforms.uStare.value.set(x, y, z, uniforms.uStare.value.w); stared = 0; }
+export function rude(x: number, y: number, z: number): void { uniforms.uStare.value.set(x, y, z, uniforms.uStare.value.w); uniforms.uKind.value = 0; stared = 0; }
+/** Somebody waves from here. */
+export function kind(x: number, y: number, z: number): void { uniforms.uStare.value.set(x, y, z, uniforms.uStare.value.w); uniforms.uKind.value = 1; stared = STARE - SMILE; }
 /** The person at this place gets wet, and jumps. Not again while still in the air. */
 export function wet(x: number, y: number, z: number): void {
   if (hops.some((h, i) => h.age < HOP * 2 && Math.hypot(uniforms.uHop.value[i].x - x, uniforms.uHop.value[i].z - z) < 0.8)) return;

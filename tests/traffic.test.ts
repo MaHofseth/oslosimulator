@@ -43,7 +43,7 @@ describe('traffic', () => {
     const { drivers } = new Traffic(net, { height: () => 0, streets: () => [] });
     const spot = { x: 5000, y: 0, z: 5000 }, tram: TramView = { body: [spot], ahead: [], dx: 1, dz: 0, v: 10 };
     drivers.step(0.02, spot, tram);
-    drivers.movers.push({ kind: 'scooter', color: 0.5, x: 5001, y: 0, z: 5000.2, yaw: 0, pitch: 0, roll: 0, street: { w: 7, p: [5001, 5000, 5001, 4900] }, seg: 0, t: 0, dir: 1, side: 0, ex: 0, ez: 0, rx: 5001, rz: 5001, hx: 0, hz: -1, v: 0, cruise: 0, careful: false, stuck: 0 });
+    drivers.movers.push({ kind: 'scooter', color: 0.5, x: 5001, y: 0, z: 5000.2, yaw: 0, pitch: 0, roll: 0, street: { w: 7, p: [5001, 5000, 5001, 4900] }, seg: 0, t: 0, dir: 1, side: 0, ex: 0, ez: 0, rx: 5001, rz: 5001, hx: 0, hz: -1, v: 0, cruise: 0, careful: false, stuck: 0, rolled: 0, steer: 0, lx: 0, lz: 0 });
     drivers.step(0.02, spot, tram);
     expect([drivers.movers.length, drivers.wrecks.length, drivers.riders.length]).toEqual([0, 1, 1]);
     const [r] = drivers.riders;
@@ -54,7 +54,7 @@ describe('traffic', () => {
   });
   it('takes three shots for a car and one for a scooter, whose rider comes down unhurt', () => {
     const { drivers } = new Traffic(net, { height: () => 0, streets: () => [] });
-    const put = (kind: 'car' | 'scooter', x: number) => drivers.movers.push({ kind, color: 0.5, x, y: 0, z: -20, yaw: 0, pitch: 0, roll: 0, street: { w: 7, p: [x, 0, x, -90] }, seg: 0, t: 20, dir: 1, side: 0, ex: 0, ez: 0, rx: x, rz: -18, hx: 0, hz: -1, v: 0, cruise: 0, careful: true, stuck: 0 });
+    const put = (kind: 'car' | 'scooter', x: number) => drivers.movers.push({ kind, color: 0.5, x, y: 0, z: -20, yaw: 0, pitch: 0, roll: 0, street: { w: 7, p: [x, 0, x, -90] }, seg: 0, t: 20, dir: 1, side: 0, ex: 0, ez: 0, rx: x, rz: -18, hx: 0, hz: -1, v: 0, cruise: 0, careful: true, stuck: 0, rolled: 0, steer: 0, lx: 0, lz: 0 });
     put('car', 0); put('scooter', 10);
     const eye = { x: 0, y: 1.65, z: 0 }, l = Math.hypot(0.9, 20), low = { x: 0, y: -0.9 / l, z: -20 / l };
     expect(drivers.shoot(eye, { x: 1, y: 0, z: 0 }, 150)).toEqual({ far: 150, hit: false });

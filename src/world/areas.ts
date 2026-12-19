@@ -1,16 +1,22 @@
 import * as THREE from 'three';
 import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
+import { Akershus } from './areas/akershus';
 import { BigDipper } from './areas/bigdipper';
 import { Bislett } from './areas/bislett';
 import { Bjorvika } from './areas/bjorvika';
 import { Briskeby } from './areas/briskeby';
 import { Ekeberg } from './areas/ekeberg';
 import { Frogner } from './areas/frogner';
+import { Gaustad } from './areas/gaustad';
 import { KarlJohan } from './areas/karljohan';
 import { KarlJohansGate } from './areas/karljohansgate';
 import type { Passing } from './areas/karljohansgate/crowd';
 import { Lokka } from './areas/lokka';
+import { OsloS } from './areas/oslos';
+import { Sentrum } from './areas/sentrum';
+import { Sinsen } from './areas/sinsen';
+import { Storgata } from './areas/storgata';
 import { Stortorvet } from './areas/stortorvet';
 import { Vestbanen } from './areas/vestbanen';
 
@@ -34,7 +40,7 @@ export class Areas implements Area {
   constructor(net: NetworkData) {
     this.dipper = new BigDipper(net);
     const square = new KarlJohan(net);
-    this.all = [this.dipper, square, new KarlJohansGate(net, square), new Lokka(net, square), new Frogner(net, square), new Vestbanen(net), new Bjorvika(net), new Stortorvet(net), new Briskeby(net, square), new Bislett(net, square), new Ekeberg(net, square)];
+    this.all = [this.dipper, square, new KarlJohansGate(net, square), new Lokka(net, square), new Frogner(net, square), new Vestbanen(net), new Bjorvika(net), new Stortorvet(net), new Briskeby(net, square), new Bislett(net, square), new Gaustad(net), new Ekeberg(net, square), new Akershus(net, square), new Sinsen(), new OsloS(net), new Storgata(net, square), new Sentrum(net, square)];
     this.solids = this.all.flatMap((a) => a.solids);
     this.group.add(...this.all.map((a) => a.group));
   }

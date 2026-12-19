@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { Weather } from '../sim/tram';
+import type { Stands } from '../ride/stands';
+import type { Footing } from './sidewalks/walks';
 
 /** Sharp ground tiles near the camera: size in metres, and texture sizes in pixels for tiles, mapped chunks and the land between. */
 export const TILE = 100, SHARP = 1024, COARSE = 1024, PLAIN = 128;
 
 /** Geometry is made in a worker, sent as plain arrays, and wrapped into meshes by World. */
-export type MaterialKey = 'facade' | 'prop' | 'rail' | 'light' | 'sign' | 'sea';
+export type MaterialKey = 'facade' | 'prop' | 'rail' | 'light' | 'sign' | 'sea' | 'walk';
 export interface Part {
   pos: Float32Array; nor?: Int8Array; col?: Uint8Array; uv?: Float32Array; idx?: Uint16Array | Uint32Array;
   /** Bounding sphere, so the main thread need not compute it. */
@@ -21,7 +23,11 @@ export interface ChunkResult {
   n: number; heights: Float32Array;
   /** Streets wide enough for traffic. */
   streets: { w: number; p: number[]; o?: 1 }[];
+  /** Where bicycles stand. */
+  bikes?: Stands;
   ground: Part; texture: ImageBitmap;
+  /** Raised sidewalks, for standing on. */
+  walks: Footing;
   parts: { mat: MaterialKey; part: Part }[];
   forests: Forest[];
   wires?: Part;
@@ -30,8 +36,9 @@ export interface ChunkResult {
 }
 export interface PaintResult { kind: 'paint'; id: number; key: string; weather: Weather; texture: ImageBitmap }
 export interface TileResult { kind: 'tile'; id: number; key: string; weather: Weather; ground: Part; texture: ImageBitmap }
+export interface WalksResult { kind: 'walks'; id: number; key: string; walks: Footing }
 export interface Failure { kind: 'error'; id: number; key: string; message: string }
-export type Result = ChunkResult | PaintResult | TileResult | Failure;
+export type Result = ChunkResult | PaintResult | TileResult | WalksResult | Failure;
 
 export type RGB = readonly [number, number, number];
 const scratch = new THREE.Color();

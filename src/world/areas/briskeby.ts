@@ -1,9 +1,11 @@
+import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
 import type { Layer } from '../landmarks/builder';
+import { walked, walks } from '../sidewalks/walks';
 import { Terrain } from '../terrain';
 import { bulk, church } from './briskeby/church';
 import { CHURCH, HOMES, type Home } from './briskeby/houses';
@@ -72,15 +74,15 @@ export class Briskeby implements Area {
     this.started = true;
     const terrain = new Terrain(this.net, import.meta.env.BASE_URL), keys = new Set<string>();
     for (const [x, z] of [...ROUTE, ...this.homes.map((q) => [q.l.p[0], q.l.p[1]] as const)]) for (const a of [-40, 40]) for (const c of [-40, 40]) keys.add(`${Math.floor((x + a) / terrain.size)}_${Math.floor((z + c) / terrain.size)}`);
-    try { await Promise.all([...keys].map((k) => terrain.load(k))); } catch { this.started = false; return; } // tried again on the next frame
+    try { await Promise.all([...keys].map((k) => terrain.load(k))); await walks.ready(keys); } catch { this.started = false; return; } // tried again on the next frame
     this.work = this.build(terrain);
   }
 
   private *build(terrain: Terrain): Generator<void> {
-    const y = (x: number, z: number): number => terrain.height(x, z) ?? 0, make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
+    const y = (x: number, z: number): number => terrain.height(x, z) ?? 0, up = walked(y), make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
     const panes = windows(); yield;
     this.mat = {
-      ...this.square.mat, glass: make({ map: panes, roughness: 0.3 }),
+      ...this.square.mat, glass: rooms(make({ map: panes, roughness: 0.3 })),
       decal: make({ map: decals(), transparent: true, alphaTest: 0.04, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
       wood: make({ map: boards(), side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }),
     }; this.setWeather(this.weather); yield;
@@ -102,7 +104,7 @@ export class Briskeby implements Area {
     for (let i = 1; i < CUTS.length; i++) {
       const o = sets(), leaves = new Leaves(), walls = new Works(), yard = { ...o, always: new Works() }; let green = false;
       for (const { h, l, s } of this.homes) if (GARDENS[h.id] && s >= CUTS[i - 1] && s < CUTS[i]) { garden(yard, leaves, h.id, l.p, h.doors ?? [], y); green = true; yield; }
-      furnish(o, y, CUTS[i - 1], CUTS[i]); yield;
+      furnish(o, up, CUTS[i - 1], CUTS[i]); yield;
       for (const [key, b] of [...Object.entries(o), ['always', yard.always]] as [keyof Sets, Works][]) { if (LAYERS.some((l) => b.has(l))) yield* this.draw([b], [0, SMALL], WHEN[key]); walls.solid.push(...b.solid); }
       if (green) { const m = new THREE.Mesh(leaves.geometry(), this.leaf); m.castShadow = m.receiveShadow = true; this.add(m, [0, 230], WHEN.always); }
       if (walls.solid.length) this.things[i].geometry = walls.collider();

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { settled, within } from '../src/menumap';
 import { bases } from '../src/car/bases';
 import type { NetworkData } from '../src/map';
 import { along, drive, modeOf, nearest, pickStop, restore, siteOf, startIndex, step, turn, type Start } from '../src/pick';
@@ -126,5 +127,17 @@ describe('the map', () => {
       for (const at of seen) for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) seen.add(step(points, at, key, route));
       expect(stops.filter((_, i) => !seen.has(i)).map((p) => p.name)).toEqual([]);
     }
+  });
+});
+
+describe('The start map', () => {
+  it('can be moved at any zoom, but the network never leaves the middle', () => {
+    expect(within(300, -5000, 5000)).toBe(300);
+    expect(within(9000, -5000, 5000)).toBe(5000);
+  });
+  it('shows the whole network again when zoomed all the way out', () => {
+    expect(settled(4000, -5000, 5000, 1000, 50, 0.09)).toBe(0); // 10 km in 900 px: all of it fits
+    expect(settled(4900, -5000, 5000, 1000, 50, 0.9)).toBeCloseTo(4500, 6); // zoomed in: no further than the edge
+    expect(settled(1200, -5000, 5000, 1000, 50, 0.9)).toBe(1200);
   });
 });

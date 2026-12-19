@@ -56,14 +56,6 @@ export const van = () => ({
     .box(0.3, 0.2, 0.06, LAMP, [-0.75, 0.8, -2.53]).box(0.3, 0.2, 0.06, LAMP, [0.75, 0.8, -2.53]).box(0.14, 0.4, 0.06, TAIL, [-0.88, 1.0, 2.6]).box(0.14, 0.4, 0.06, TAIL, [0.88, 1.0, 2.6])
     .box(0.5, 0.11, 0.04, '#f4f4f0', [0, 0.5, -2.6]).build(),
 });
-/** Somebody on a scooter, feet at y = 0: the coat takes a colour, the rest does not. */
-export const rider = () => ({
-  paint: new Shapes().taper(0.78, 1.36, 0.17, 0.22, 0.1, 0.16, 0.13, 0.08, PAINT)
-    .add(new THREE.BoxGeometry(0.09, 0.09, 0.5).rotateX(-0.45), PAINT, [-0.24, 1.15, -0.3]).add(new THREE.BoxGeometry(0.09, 0.09, 0.5).rotateX(-0.45), PAINT, [0.24, 1.15, -0.3]).build(),
-  trim: new Shapes().box(0.14, 0.8, 0.16, '#26303f', [-0.09, 0.4, -0.1]).box(0.14, 0.8, 0.16, '#26303f', [0.09, 0.4, 0.14]).box(0.13, 0.08, 0.27, '#f0f0ee', [-0.09, 0.04, -0.14]).box(0.13, 0.08, 0.27, '#f0f0ee', [0.09, 0.04, 0.1])
-    .add(new THREE.IcosahedronGeometry(0.125, 1), '#d9a783', [0, 1.52, -0.06]).add(new THREE.SphereGeometry(0.155, 10, 5, 0, 7, 0, 1.5), '#22262b', [0, 1.54, -0.05])
-    .box(0.26, 0.36, 0.14, '#3a3f45', [0, 1.1, 0.2]).build(),
-});
 /** Hangs over somebody whose feet are at y = 0. Seen from below too, so it is closed. */
 export const parachute = () => {
   const s = new Shapes().add(new THREE.SphereGeometry(1.5, 10, 4, 0, Math.PI * 2, 0, 1.25).scale(1, 0.6, 1), PAINT, [0, 3.2, 0]).add(new THREE.CircleGeometry(1.42, 10).rotateX(Math.PI / 2), '#d8d8d8', [0, 3.49, 0]);
@@ -73,7 +65,3 @@ export const parachute = () => {
   }
   return s.build();
 };
-export const scooter = () => new Shapes().box(0.17, 0.06, 0.62, DARK, [0, 0.17, 0.02]).box(0.18, 0.03, 0.5, PAINT, [0, 0.125, 0.02])
-  .add(new THREE.CylinderGeometry(0.03, 0.035, 1.0, 8).rotateX(0.2), PAINT, [0, 0.66, -0.36]).box(0.5, 0.035, 0.035, DARK, [0, 1.15, -0.26]).box(0.09, 0.1, 0.06, PAINT, [0, 1.1, -0.28])
-  .add(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 12).rotateZ(Math.PI / 2), '#14161a', [0, 0.12, -0.5]).add(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 12).rotateZ(Math.PI / 2), '#14161a', [0, 0.12, 0.45])
-  .box(0.1, 0.03, 0.26, PAINT, [0, 0.27, 0.43]).box(0.05, 0.05, 0.02, LAMP, [0, 0.98, -0.34]).box(0.06, 0.04, 0.02, TAIL, [0, 0.25, 0.57]).build();

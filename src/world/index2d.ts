@@ -1,4 +1,5 @@
 import type { ChunkData } from '../map';
+import { carried } from './decks';
 
 /** Quick "what is here" questions about one chunk's roads and houses. */
 export class Index2d {
@@ -10,6 +11,7 @@ export class Index2d {
       if (r.t === 'x' || (r.t === 'f' && r.w < 5)) continue;
       for (let i = 2; i < r.p.length; i += 2) {
         const [ax, az, bx, bz] = [r.p[i - 2], r.p[i - 1], r.p[i], r.p[i + 1]];
+        if (carried(ax, az, bx, bz)) continue; // up on a bridge
         each(Math.min(ax, bx) - r.w, Math.min(az, bz) - r.w, Math.max(ax, bx) + r.w, Math.max(az, bz) + r.w, (k) => add(this.roads, k, ax, az, bx, bz, r.w / 2));
       }
     }

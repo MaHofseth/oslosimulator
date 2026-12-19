@@ -1,6 +1,8 @@
 import type { ChunkData, NetworkData } from '../map';
+import { inside as fortress } from './areas/akershus/ground';
+import { built } from './land';
 import { inside, type Index2d } from './index2d';
-import type { Cell, Terrain } from './terrain';
+import { bilinear, type Cell, type Terrain } from './terrain';
 
 /** How far from the track the map has houses and trees: REACH in tools/world.mjs. Beyond it the view is made up. */
 const REACH = 300;
@@ -67,6 +69,12 @@ export class Scenery {
     return out;
   }
 
+  /** The same anywhere in the cell and just beyond. */
+  mass50(c: Cell): (x: number, z: number) => number {
+    const d = this.density(c), n = Math.round(Math.sqrt(d.length)) - 1;
+    return (x, z) => bilinear(d, n, this.terrain.size, x - c.i * this.terrain.size, z - c.j * this.terrain.size);
+  }
+
   /** Whether a place is town enough for shops at street level. */
   town(c: Cell): (x: number, z: number) => boolean {
     const d = this.density(c), n = Math.round(Math.sqrt(d.length)) - 1, at = (v: number, i: number) => Math.max(0, Math.min(n, Math.round(v / BIN - i * n)));
@@ -83,7 +91,7 @@ export class Scenery {
     const taken: [number, number, number][] = [], L = 36;
     for (let x = x0 + L / 2; x < x0 + size; x += L) for (let z = z0 + L / 2; z < z0 + size; z += L) {
       const r = hash(x, z), q = hash(z, x), px = x + (r - 0.5) * 12, pz = z + (q - 0.5) * 12, m = at(x, z);
-      if (this.toTrack(px, pz) < REACH + 25 || height(px, pz) < 1.5 || r > m / 1.6) continue;
+      if (this.toTrack(px, pz) < REACH + 25 || height(px, pz) < 1.5 || r > m / 1.6 || fortress(px, pz) || built(px, pz)) continue;
       const block = m > 2.6, w = block ? 13 + r * 3 : 4.5 + r * 2, d = block ? 8 + q * 3 : 4 + q, turn = (block ? 0 : Math.floor(q * 4) * 0.4) + hash(c.i, c.j) * 1.5;
       if ([[0, 0], [w, 0], [-w, 0], [0, w], [0, -w]].some(([a, b]) => index.road(px + a, pz + b, 4) || index.building(px + a, pz + b)) || [water, open, parks, woods].some((l) => within(l, px, pz))) continue;
       const cos = Math.cos(turn), sin = Math.sin(turn);
@@ -96,7 +104,7 @@ export class Scenery {
     for (let x = x0 + T / 2; x < x0 + size; x += T) for (let z = z0 + T / 2; z < z0 + size; z += T) {
       const px = x + (hash(z, x + 5) - 0.5) * 12, pz = z + (hash(x, z + 9) - 0.5) * 12, m = at(x, z), far = this.toTrack(px, pz);
       if (hash(x + 3, z) > (m < 0.5 ? 0.6 : m < 2.6 ? 0.3 : far > REACH + 25 ? 0.12 : 0) || far < 20) continue;
-      if (Math.hypot(px + 1142, pz + 700) < 45) continue; // the open square before the gate of Vigelandsparken
+      if (Math.hypot(px + 1142, pz + 700) < 45 || fortress(px, pz) || built(px, pz)) continue; // the open square before the gate of Vigelandsparken, and Akershus
       if (blocked(px, pz) || within(woods, px, pz) || (far < REACH && within(parks, px, pz)) || taken.some(([a, b, d]) => Math.hypot(a - px, b - pz) < d)) continue;
       trees.push(px, pz);
     }

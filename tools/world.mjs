@@ -245,7 +245,11 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
     const x = i * G, z = j * G, n = surface.get(k);
     let h = Math.max(0.8, heights.at(x, z));
     if ((!n || n.d > 12) && wet(x, z)) h = -3;
-    else if (n) { const f = Math.max(0, Math.min(1, (n.d - FLAT) / (BLEND - FLAT))); h = railAt(n.s, x, z) * (1 - f) + h * f; }
+    else if (n) {
+      const between = (a, b) => Math.max(0, Math.min(1, (n.d - a) / (b - a))), fine = heights.near?.(x, z), w = fine?.w ?? 0;
+      const f = between(FLAT, BLEND) * (1 - w) + (w && between(...fine.rail) * w); // where the land is known well, banks and walls stand close to the rails
+      h = railAt(n.s, x, z) * (1 - f) + h * f;
+    }
     if (sunk(x, z) && (street.get(k) ?? 20) > 14) h -= SUNK;
     for (const c of cellars) if (c.corners.has(k)) h = Math.min(h, c.y);
     h = Math.round(h * 100);

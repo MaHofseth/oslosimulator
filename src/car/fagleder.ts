@@ -1,6 +1,7 @@
 import type { NetworkData } from '../map';
 import { besideStreet, nearestStreet, railsNear, type Spot } from '../sim/travel';
 import type { Weather } from '../sim/tram';
+import { streetHeight } from '../world/decks';
 import type { TramView, VanView } from '../world/traffic/drivers';
 import { HALF_TRAM, type Around, type City } from './around';
 import type { CityGround } from './ground';
@@ -43,29 +44,31 @@ export class Fagleder implements VanView {
   park(to: Spot): void {
     this.around.gather(to, 'now');
     const rails = railsNear(this.net.edges, to), at = besideStreet((x, z) => this.city.streets(x, z), to, ({ x, z, dx, dz }) => HULL.at.some((f) => {
-      const px = x + dx * f, pz = z + dz * f, y = this.city.height(px, pz);
+      const px = x + dx * f, pz = z + dz * f, y = this.level(px, pz, { dx, dz });
       return y === undefined || rails.some((r) => Math.hypot(r.x - px, r.z - pz) < OFF_RAILS) || !!this.ground.touch(px, pz, HULL.r + 0.15, y + 0.4, y + 2);
-    }));
+    }), (at) => this.level(at.x, at.z, at));
     if (!at) return this.recover(to);
     this.stand(at.x, at.z, at);
   }
   /** Back on the very nearest street, whatever runs there, or on the tracks if there is none. */
   recover(to: Spot = this): void {
     this.around.gather(to, 'now');
-    const at = nearestStreet((x, z) => this.city.streets(x, z), to) ?? this.track(to);
+    const at = nearestStreet((x, z) => this.city.streets(x, z), to, (at) => this.level(at.x, at.z, at)) ?? this.track(to);
     // Along the street until nothing is in the way.
     const clear = (x: number, z: number, y: number) => HULL.at.every((f) => !this.ground.touch(x + at.dx * f, z + at.dz * f, HULL.r + 0.15, y + 0.4, y + 2));
     let { x, z } = at;
     for (const d of [0, 4, -4, 8, -8, 13, -13, 19, -19]) {
-      const px = at.x + at.dx * d, pz = at.z + at.dz * d, y = this.city.height(px, pz);
+      const px = at.x + at.dx * d, pz = at.z + at.dz * d, y = this.level(px, pz, at);
       if (y !== undefined && clear(px, pz, y)) { x = px; z = pz; break; }
     }
     this.stand(x, z, at);
   }
   private stand(x: number, z: number, { dx, dz }: Spot): void {
-    this.car.place(x, this.city.height(x, z) ?? 0, z, Math.atan2(-dx, -dz));
+    this.car.place(x, this.level(x, z, { dx, dz }) ?? 0, z, Math.atan2(-dx, -dz));
     this.swim = 0;
   }
+  /** Of the street that runs that way there, be it on a bridge. */
+  private level(x: number, z: number, { dx, dz }: { dx: number; dz: number }): number | undefined { const h = this.city.height(x, z); return h === undefined ? h : streetHeight(x, z, dx, dz) ?? h; }
 
   private track({ x, z, dx, dz }: Spot): Spot {
     let best = Infinity, out: Spot = { x, z, dx, dz };
