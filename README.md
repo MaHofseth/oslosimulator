@@ -46,7 +46,8 @@ npm run build    # static site in dist/
 
 - `tools/` downloads map data (`npm run map:fetch`) and bakes it into `public/map/` (`npm run map:build`). The downloads, in `data/raw/`, are not in the repository; the baked map is. Line 15 is put together from 12 and 13 in `tools/build-map.mjs`, as OSM has no relation for it.
 - `npm run timetable` fetches the trams' timetable from Entur: an ordinary Tuesday, Saturday and Sunday. Give it three other dates when the timetable changes.
-- `npm run voice` records the stop announcements, and what the assistant and the boss at Big Dipper say (`src/shop/lines.ts`), with macOS's Norwegian voice, Nora, into `public/voice/`. The boss is speaker MON of the [Piper](https://huggingface.co/rhasspy/piper-voices) voice `no_NO-nvcc-medium`; `tools/voice.mjs` says how to set that up, and without it he is Nora played slowly. Check Apple's terms for its voices before you publish the recordings.
+- `PIPER=<folder> npm run voice` records the stop announcements, and what people at Big Dipper say (`src/shop/lines.ts`), into `public/voice/` with three speakers of the [Piper](https://huggingface.co/rhasspy/piper-voices) voice `no_NO-nvcc-medium`. `tools/voice.mjs` says how to set that up (macOS only, for `afconvert`).
+- Every push to `main` is tested, built and published to GitHub Pages by `.github/workflows/pages.yml`.
 - `src/sim/` is the simulation: track, tram dynamics, stops, signals, scoring and autopilot. It has no graphics code, so tests can drive whole lines.
 - `src/world/`, `src/vehicle.ts`, `src/audio.ts` and `src/hud.ts` draw and voice what the simulation says.
 
@@ -62,4 +63,4 @@ Estimated: heights and details of the hand-made landmarks, where line signals st
 
 ## Data
 
-Map data © OpenStreetMap contributors, ODbL. Terrain © Kartverket, CC BY 4.0. Timetable from Entur, NLOD. Keep the credits visible if you publish this.
+Map data © OpenStreetMap contributors, ODbL. Terrain © Kartverket, CC BY 4.0. Timetable from Entur, NLOD. Voices by Piper, `no_NO-nvcc-medium`, trained on data from the National Library of Norway, CC0. Keep the credits visible if you publish this.
