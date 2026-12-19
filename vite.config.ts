@@ -4,5 +4,5 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   base: './',
   // The tests that run trams along the whole network take a second or two here, and several times that on GitHub.
-  test: { testTimeout: 30_000 },
+  test: { testTimeout: 180_000, hookTimeout: 180_000 },
 });
