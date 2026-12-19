@@ -1,0 +1,321 @@
+/**
+ * The other trams in town, after the real timetable (tools/timetable.mjs). No graphics here.
+ * Far away a tram is only where the timetable says. Near the player it is a Service of its own, driven by the
+ * autopilot: it keeps its stops, its signals and its distance, and may run late.
+ */
+import { autopilot, type Traffic } from './autopilot';
+import type { Network } from './network';
+import { Service, type Aspect } from './service';
+import { TRAM, type Weather } from './tram';
+
+/** Minutes. A run is a set of running times, starting at stop `from` of the line; a trip is a departure and its run. */
+interface Dir { runs: { from: number; t: number[] }[]; trips: [start: number, run: number][] }
+/** An ordinary weekday, a Saturday and a Sunday. Trips after midnight belong to the day before, from minute 1440 on. */
+export interface Timetable { days: Record<string, Dir[]>[] }
+
+interface Trip { key: string; line: string; dir: 0 | 1; from: number; /** Seconds of the day at each stop from `from` on. */ at: number[] }
+/** A line as laid out: where its stops are, and a place every few metres. */
+interface Course { stops: number[]; step: number; xz: Float64Array }
+export interface Runner {
+  readonly trip: Trip; readonly service: Service;
+  /** Where its line leads, as on its signs. */ readonly to: string;
+  /** Seconds since it reached the end of its trip. */ over: number;
+  /** Seconds held up by another tram, at a standstill. */ stuck: number;
+  traffic: Traffic; look: number;
+}
+interface Eye { x: number; z: number; /** Whether somebody looking from there would notice a tram come or go. */ sees?: (x: number, z: number) => boolean }
+/** Places along a tram, front first, and along the track it is about to take. Triples of x, y, z. */
+interface Shape { service: Service; body: number[]; ahead: number[]; x: number; z: number }
+
+/** Two tracks so close for a while that only one tram fits: like single track, it is for one at a time. */
+interface Narrow { sides: { edge: number; from: number; to: number }[]; holder?: Service; /** Where on its odometer the holder is out again. */ until: number }
+
+const NEAR = 1000, GONE = 1300; // metres: where a tram becomes real, and stops being so
+const EARLY = 75, DWELL = 18, LINGER = 25; // seconds before departure at the first stop, at a stop, and after the last
+const STEP = 2.5, GAP = 3, TOUCH = 2.1, CROSS = 1.9; // metres: between places looked at, kept to the next tram, and from middle to middle where trams would meet
+const CLEAR = 14; // metres before a place where tracks meet that a tram must stop to leave room for another
+const THINK = 0.2, REDRAW = 0.1, JAM = 60; // seconds: between looks ahead, between notes of where everybody is, and until a jam is cleared
+
+export class Fleet {
+  readonly runners: Runner[] = [];
+  /** Seconds of the timetable's day, which may go on past midnight. */
+  clock = 0;
+  /** What the player does instead, as a trip's key. */
+  private own = '';
+  private trips: Trip[] = [];
+  private day = -1;
+  private readonly courses = new Map<string, Course>();
+  private scan = 0;
+  private last?: { x: number; z: number };
+  private readonly finished = new Set<string>();
+  private shapes: Shape[] = [];
+  private readonly narrows: Narrow[];
+  private look = 0;
+  private drawn = 0;
+
+  constructor(private readonly network: Network, private readonly table: Timetable, private readonly random: () => number = Math.random, private readonly near = NEAR) { this.narrows = narrows(network); }
+
+  /**
+   * A new shift at a certain time. Whoever drives a line gets its nearest departure, and the clock is set by it.
+   * At night, when hardly any tram is out, it is noon instead. Returns the departure, in seconds of the day.
+   */
+  begin(now: { day: number; seconds: number }, line?: { line: string; dir: 0 | 1 }): number | undefined {
+    this.clear();
+    this.load(now.day);
+    this.clock = now.seconds;
+    if (this.trips.filter((t) => t.at[0] <= this.clock && t.at[t.at.length - 1] >= this.clock).length < 8) this.clock = 12 * 3600 + (this.clock % 3600);
+    this.own = '';
+    if (!line) return undefined;
+    const mine = this.trips.filter((t) => t.line === line.line && t.dir === line.dir && t.from === 0), off = (t: Trip) => Math.abs(t.at[0] - this.clock);
+    if (!mine.length) return undefined;
+    const trip = mine.reduce((a, b) => (off(b) < off(a) ? b : a));
+    this.own = trip.key;
+    this.clock = trip.at[0] - DWELL;
+    return trip.at[0];
+  }
+  clear(): void { this.runners.length = 0; this.shapes.length = 0; this.finished.clear(); for (const n of this.narrows) n.holder = undefined; this.scan = 0; this.last = undefined; }
+
+  /** `me` is the tram that is not the fleet's own: the player's, or the one the fagleder looks after. */
+  step(dt: number, me: Service, eye: Eye): void {
+    this.clock += dt;
+    const jumped = !this.last || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > 200;
+    this.last = { x: eye.x, z: eye.z };
+    if (jumped || !this.shapes.length || (this.drawn -= dt) <= 0) { this.drawn = REDRAW; this.shapes = [shape(me), ...this.runners.map((r) => shape(r.service))]; }
+    if (jumped) this.makeRoom(me);
+    for (const n of this.narrows) if (n.holder && (n.holder.loose || n.holder.tram.s > n.until || !this.shapes.some((o) => o.service === n.holder))) n.holder = undefined;
+    if ((this.look -= dt) <= 0) { this.look = THINK; if (me.tram.v > 0 && !me.loose) this.room(me); } // so that the player gets the narrow places too
+    this.scan -= dt;
+    if (jumped || this.scan <= 0) { this.scan = 1; this.muster(me, eye, jumped); }
+
+    for (const r of this.runners) {
+      const { service: s, trip } = r, { tram } = s, i = s.next - trip.from;
+      if (r.over || (tram.doorsOpen && i >= trip.at.length - 1)) { r.over += dt; continue; }
+      r.look -= dt;
+      if (r.look <= 0) {
+        r.look = THINK;
+        const room = this.room(s);
+        r.traffic = { room, wait: this.clock < trip.at[i] - 4 || room < 3 };
+      } else if (r.traffic.room < Infinity) r.traffic.room -= tram.v * dt;
+      r.stuck = tram.v === 0 && !tram.doorsOpen && r.traffic.room < 3 ? r.stuck + dt : 0;
+      autopilot(s, r.traffic);
+      s.step(dt);
+    }
+  }
+
+  /** What the player's own autopilot should know. */
+  ahead(service: Service): Traffic { return { room: this.room(service), wait: false }; }
+
+  /** The tram that another one's front has run into, if any. Off the rails any part of it counts. */
+  hit(service: Service): Runner | undefined {
+    const f = service.path.pose(service.tram.s), mine = service.loose && { body: bodyOf(service) };
+    return this.runners.find((r) => {
+      const { tram, path } = r.service, m = path.pose(tram.s - TRAM.length / 2);
+      if (mine) return Math.hypot(m.x - f.x, m.z - f.z) < TRAM.length * 2 && clash(mine, { body: bodyOf(r.service) }, 2.2);
+      return Math.hypot(m.x - f.x, m.z - f.z) < TRAM.length && apart(bodyOf(r.service), f.x, f.y, f.z) < 1.7;
+    });
+  }
+
+  /** Gone for good, and out of everybody's way at once. */
+  remove(runner: Runner): void {
+    this.runners.splice(this.runners.indexOf(runner), 1);
+    this.shapes = this.shapes.filter((s) => s.service !== runner.service);
+    this.finished.add(runner.trip.key);
+  }
+
+  /** What a signal shows to the tram that has called it. */
+  aspect(index: number): Aspect | undefined {
+    for (const r of this.runners) { const a = r.service.calledAspect(index); if (a) return a; }
+    return undefined;
+  }
+
+  // ---------- the timetable ----------
+
+  private load(day: number): void {
+    if (this.day === day) return;
+    this.day = day; this.trips = [];
+    for (const [line, dirs] of Object.entries(this.table.days[day])) dirs.forEach(({ runs, trips }, dir) => {
+      const times = runs.map(({ t }) => spread(t.map((m) => m * 60)));
+      trips.forEach(([start, run], n) => this.trips.push({ key: `${line}/${dir}/${n}`, line, dir: dir as 0 | 1, from: runs[run].from, at: times[run].map((t) => start * 60 + t) }));
+    });
+  }
+
+  private course(line: string, dir: 0 | 1): Course {
+    const key = `${line}/${dir}`;
+    let c = this.courses.get(key);
+    if (!c) {
+      const { route, path } = new Service(this.network, { kind: 'line', line, dir }), step = 10, n = Math.ceil(path.end / step) + 1, xz = new Float64Array(n * 2);
+      for (let i = 0; i < n; i++) { const p = path.pose(Math.min(path.end, i * step)); xz[i * 2] = p.x; xz[i * 2 + 1] = p.z; }
+      this.courses.set(key, c = { stops: route.map((r) => r.s), step, xz });
+    }
+    return c;
+  }
+
+  /** Where a trip is now by the timetable: the front on the line, and the stop it is at or heads for. */
+  private due({ line, dir, from, at }: Trip): { s: number; next: number; x: number; z: number } | undefined {
+    const { clock } = this;
+    if (clock < at[0] - EARLY || clock > at[at.length - 1] + LINGER) return undefined;
+    const { stops, step, xz } = this.course(line, dir);
+    let i = 0;
+    while (i < at.length - 1 && clock > at[i]) i++;
+    let s = stops[from + i];
+    if (i) { const a = at[i - 1], b = Math.max(a + 5, at[i] - DWELL), f = Math.min(1, (clock - a) / (b - a)); s = stops[from + i - 1] + (s - stops[from + i - 1]) * f; }
+    const k = Math.min(xz.length / 2 - 1, Math.round(s / step)) * 2;
+    return { s, next: from + i, x: xz[k], z: xz[k + 1] };
+  }
+
+  /** Who is near enough to be real, and who no longer is. */
+  private muster(me: Service, eye: Eye, jumped: boolean): void {
+    const { runners } = this, away = (x: number, z: number) => Math.hypot(x - eye.x, z - eye.z), seen = (x: number, z: number) => !jumped && away(x, z) < 450 && (eye.sees?.(x, z) ?? true);
+    for (let i = runners.length - 1; i >= 0; i--) {
+      const r = runners[i], { tram, path } = r.service, p = path.pose(tram.s - TRAM.length / 2), far = away(p.x, p.z), due = r.over ? undefined : this.due(r.trip);
+      const done = r.over > LINGER && (!seen(p.x, p.z) || r.over > 90 || runners.some((o) => o !== r && o.stuck > 2 && away(p.x, p.z) < this.near));
+      const jam = r.stuck > JAM && (!seen(p.x, p.z) || r.stuck > JAM * 3) && this.behindFleet(r, me);
+      if (done || jam || (far > this.near * (GONE / NEAR) && !(due && away(due.x, due.z) < this.near))) { runners.splice(i, 1); if (done || jam) this.finished.add(r.trip.key); }
+    }
+    for (const trip of this.trips) {
+      if (trip.key === this.own || this.clock < trip.at[0] - EARLY || this.clock > trip.at[trip.at.length - 1]) continue;
+      if (this.finished.has(trip.key) || runners.some((r) => r.trip === trip)) continue;
+      const due = this.due(trip);
+      if (due && away(due.x, due.z) < this.near) this.send(trip, due);
+    }
+  }
+  /** Held up by one of ours, and not by the player, for whom everybody waits. */
+  private behindFleet(r: Runner, me: Service): boolean { return this.room(r.service, me) < 3; }
+
+  private send(trip: Trip, { s, next }: { s: number; next: number }): void {
+    const { line, dir } = trip, service = new Service(this.network, { kind: 'line', line, dir }, this.weather, this.random), { route } = service, d = this.network.data.lines.find((l) => l.id === line)!.dirs[dir];
+    service.timetable = []; // nobody asks whether it is late, and working one out takes a while
+    service.time = this.shapes[0].service.time; // signals keep time by it
+    const first = next === trip.from;
+    for (let back = 0; back <= (first ? 0 : 240); back += 12) {
+      const at = s - back;
+      if (at < route[0].s) return;
+      service.next = Math.max(trip.from, route.findIndex((r) => r.s > at - 2));
+      service.relocate(d.path[0], at, d.path);
+      const mine = shape(service);
+      if (this.shapes.some((o) => Math.hypot(o.x - mine.x, o.z - mine.z) < 120 && clash(mine, o))) continue; // somebody stands there: wait behind them
+      service.tram.passengers = 15 + Math.floor(this.random() * 70);
+      const last = this.network.data.stops[d.stops[trip.from + trip.at.length - 1]].name;
+      this.runners.push({ trip, service, to: last, over: 0, stuck: 0, traffic: { room: Infinity, wait: false }, look: 0 });
+      this.shapes.push(mine);
+      return;
+    }
+  }
+  weather: Weather = 'clear';
+
+  /** The player has arrived from elsewhere: whoever stood there is gone. */
+  makeRoom(me: Service): void {
+    const mine = shape(me);
+    for (let i = this.runners.length - 1; i >= 0; i--) if (clash(mine, shape(this.runners[i].service))) this.runners.splice(i, 1);
+    this.shapes = [mine, ...this.runners.map((r) => shape(r.service))];
+  }
+
+  // ---------- keeping clear of each other ----------
+
+  /** Metres a tram may go on before it has to stand still for another one. */
+  private room(service: Service, not?: Service): number {
+    const { tram, path } = service, reach = Math.min(160, (tram.v * tram.v) / 1.5 + 30), front = path.pose(tram.s);
+    const others = this.shapes.filter((o) => o.service !== service && o.service !== not && Math.hypot(o.x - front.x, o.z - front.z) < reach + 60);
+    const tight = this.narrows.filter((n) => n.holder !== service);
+    if (!others.length && !tight.length) return Infinity;
+    for (let d = 0; d <= reach && tram.s + d <= path.end + 1; d += STEP) {
+      const p = path.pose(tram.s + d);
+      if (tight.length) {
+        const { edge, s } = path.locate(tram.s + d), n = tight.find((t) => t.sides.some((k) => k.edge === edge && s >= k.from && s <= k.to));
+        if (n && d > 0) {
+          if (n.holder || tram.doorsOpen || (service.current && service.toStop < d && service.toStop > -2)) return Math.max(0, d - CLEAR); // room to slide a little in snow
+          const side = n.sides.find((k) => k.edge === edge)!;
+          n.holder = service; n.until = tram.s + d + side.to - side.from + TRAM.length + 4;
+          tight.splice(tight.indexOf(n), 1);
+        }
+      }
+      for (const o of others) {
+        if (apart(o.body, p.x, p.y, p.z) < TOUCH) return Math.max(0, d - GAP - 1.3);
+        // Both want the same bit of track. Whoever could no longer stop clear of it goes first, then whoever is nearer, and the player before the others.
+        for (let i = 0; i < o.ahead.length; i += 3) {
+          if (Math.hypot(o.ahead[i] - p.x, o.ahead[i + 2] - p.z) > CROSS || Math.abs(o.ahead[i + 1] - p.y) > 3) continue;
+          const theirs = (i / 3) * STEP - (o === this.shapes[0] ? 15 : 0), mine = d - (service === this.shapes[0].service ? 15 : 0);
+          const first = mine < CLEAR !== theirs < CLEAR ? theirs < CLEAR : theirs < mine || (theirs === mine && this.rank(o.service) < this.rank(service));
+          if (first) return Math.max(0, d - CLEAR);
+          break;
+        }
+      }
+    }
+    return Infinity;
+  }
+  private rank(s: Service): number { return this.runners.findIndex((r) => r.service === s); }
+}
+
+/** Places where the tracks of two lines, or both directions of one, nearly lie on top of each other without meeting at points. */
+function narrows({ data: { edges, lines } }: Network): Narrow[] {
+  const used = [...new Set(lines.flatMap((l) => l.dirs.flatMap((d) => d.path.map((k) => k.edge))))], cells = new Map<string, [edge: number, i: number][]>(), out: Narrow[] = [];
+  const cell = (x: number, z: number) => `${Math.floor(x / 5)}_${Math.floor(z / 5)}`;
+  for (const e of used) for (let i = 0; i < edges[e].p.length; i += 2) { const k = cell(edges[e].p[i], edges[e].p[i + 1]), l = cells.get(k); if (l) l.push([e, i]); else cells.set(k, [[e, i]]); }
+  const spans = new Map<string, [from: number, to: number]>();
+  for (const e of used) {
+    const a = edges[e];
+    for (let i = 0; i < a.p.length; i += 2) for (const dx of [-5, 0, 5]) for (const dz of [-5, 0, 5]) for (const [o, j] of cells.get(cell(a.p[i] + dx, a.p[i + 1] + dz)) ?? []) {
+      const b = edges[o], n = a.p.length / 2 - 1;
+      if (o === e || [b.a, b.b].some((k) => k === a.a || k === a.b) || Math.hypot(b.p[j] - a.p[i], b.p[j + 1] - a.p[i + 1]) > 2.7 || Math.abs(b.y[j / 2] - a.y[i / 2]) > 3) continue;
+      const s = (i / 2 / n) * a.length, key = `${e}_${o}`, span = spans.get(key);
+      spans.set(key, span ? [Math.min(span[0], s), Math.max(span[1], s)] : [s, s]);
+    }
+  }
+  for (const [key, [from, to]] of spans) {
+    const [e, o] = key.split('_').map(Number), other = spans.get(`${o}_${e}`);
+    if (e < o && other && to - from > 15) out.push({ sides: [{ edge: e, from: from - 2, to: to + 2 }, { edge: o, from: other[0] - 2, to: other[1] + 2 }], until: 0 });
+  }
+  return out;
+}
+
+function bodyOf({ tram, path }: Service): number[] {
+  const out: number[] = [];
+  for (let i = 0; i <= 10; i++) { const p = path.pose(tram.s - 1.2 - (i / 10) * (TRAM.length - 2.4)); out.push(p.x, p.y, p.z); }
+  return out;
+}
+function shape(service: Service): Shape {
+  const { tram, path } = service, body = bodyOf(service), ahead: number[] = [];
+  // With its doors open it wants nothing yet.
+  let want = tram.doorsOpen ? 0 : (tram.v * tram.v) / 1.8 + 8;
+  if (service.current) want = Math.min(want, Math.max(0, service.toStop) + 1);
+  const signal = service.nextSignal;
+  if (signal && signal.aspect !== 'go') want = Math.min(want, Math.max(0, signal.s - tram.s));
+  for (let d = 0; d < want; d += STEP) { const p = path.pose(tram.s + d); ahead.push(p.x, p.y, p.z); }
+  return { service, body, ahead, x: body[15], z: body[17] };
+}
+/** From a place to the middle line of a tram; never mind what passes over or under. */
+function apart(body: number[], x: number, y: number, z: number): number {
+  let best = Infinity;
+  for (let i = 0; i + 5 < body.length; i += 3) {
+    if (Math.abs(body[i + 1] - y) > 3) continue;
+    const dx = body[i + 3] - body[i], dz = body[i + 5] - body[i + 2], t = Math.max(0, Math.min(1, ((x - body[i]) * dx + (z - body[i + 2]) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(body[i] + dx * t - x, body[i + 2] + dz * t - z));
+  }
+  return best;
+}
+export function clash(a: Pick<Shape, 'body'>, b: Pick<Shape, 'body'>, within = TOUCH): boolean {
+  for (let i = 0; i < a.body.length; i += 3) if (apart(b.body, a.body[i], a.body[i + 1], a.body[i + 2]) < within) return true;
+  return false;
+}
+export const shapeOf = shape;
+
+/** The timetable only knows whole minutes. Stops in the same minute get their share of it. */
+function spread(t: number[]): number[] {
+  const out = [...t];
+  for (let i = 0; i < t.length;) {
+    let n = 1;
+    while (i + n < t.length && t[i + n] === t[i]) n++;
+    const room = Math.min(60, (t[i + n] ?? t[i] + 60) - t[i]);
+    for (let k = 1; k < n; k++) out[i + k] = t[i] + (room * k) / n;
+    i += n;
+  }
+  return out;
+}
+
+/** What day and time it is in Oslo, as timetables count: the night belongs to the day before. */
+export function inOslo(date: Date): { day: number; seconds: number } {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Oslo', weekday: 'short', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }).formatToParts(date).map((p) => [p.type, p.value]));
+  let week = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday), seconds = Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second);
+  if (seconds < 4 * 3600) { seconds += 86400; week = (week + 6) % 7; }
+  return { day: week === 0 ? 2 : week === 6 ? 1 : 0, seconds };
+}

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Line signals</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 13px system-ui; } canvas { display: block; }
+  #panel { position: fixed; top: 8px; left: 8px; background: #fffd; padding: 8px; border-radius: 6px; display: grid; gap: 6px; width: 260px; }
+</style>
+<div id="panel">
+  <select id="site"></select>
+  <div><button id="back">Back</button> <button id="next">Next</button></div>
+  <label>Driver <input id="away" type="range" min="5" max="120" value="14"> <span id="m"></span></label>
+  <label>Tram <input id="tram" type="range" min="-600" max="1400" value="-600"> <span id="t"></span></label>
+  <div id="info"></div>
+</div>
+<script type="module" src="./linesignals.ts"></script>
+</html>

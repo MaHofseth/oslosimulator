@@ -1,0 +1,134 @@
+import type { Weather } from '../sim/tram';
+import { sphereOf, type Part } from './mesh';
+import { PALETTES, type Palette } from './palette';
+import { bilinear, type Cell, type Terrain } from './terrain';
+import type { Run, Tracks } from './tracks';
+
+type Ctx = OffscreenCanvasRenderingContext2D;
+interface Shape { box: [number, number, number, number]; path: Path2D; draw: (c: Ctx, p: Path2D, pal: Palette) => void }
+
+function toPath(rings: number[][], close: boolean): { path: Path2D; box: Shape['box'] } {
+  const path = new Path2D(), box: Shape['box'] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of rings) {
+    for (let i = 0; i < p.length; i += 2) {
+      if (i === 0) path.moveTo(p[0], p[1]); else path.lineTo(p[i], p[i + 1]);
+      box[0] = Math.min(box[0], p[i]); box[1] = Math.min(box[1], p[i + 1]);
+      box[2] = Math.max(box[2], p[i]); box[3] = Math.max(box[3], p[i + 1]);
+    }
+    if (close) path.closePath();
+  }
+  return { path, box };
+}
+
+/** Streets, parks, water and track beds of one chunk, painted onto its terrain. */
+export class Painter {
+  private shapes: Shape[] = [];
+  private readonly holes: ReturnType<typeof toPath>[];
+  private readonly grain = makeGrain();
+  private readonly size: number;
+
+  constructor(private readonly cell: Cell, tracks: Tracks, private readonly density: Float32Array, onRoad: (x: number, z: number) => boolean, height: (x: number, z: number) => number) {
+    const { data } = cell;
+    this.size = tracks.net.chunkSize;
+    this.holes = tracks.holes(cell.key, height).map((h) => toPath([h], true));
+    if (!data) return;
+    const fill = (rings: number[][], color: keyof Palette) =>
+      this.shapes.push({ ...toPath(rings, true), draw: (c, p, pal) => { c.fillStyle = pal[color]; c.fill(p, 'evenodd'); } });
+    const stroke = (pts: number[], color: keyof Palette, width: number, dash: number[] = [], cap: CanvasLineCap = 'round') =>
+      this.shapes.push({ ...toPath([pts], false), draw: (c, p, pal) => { c.strokeStyle = pal[color]; c.lineWidth = width; c.lineCap = cap; c.setLineDash(dash); c.stroke(p); c.setLineDash([]); } });
+
+    for (const ring of data.sea) fill([ring], 'water');
+    const color = { w: 'water', g: 'green', f: 'wood', s: 'sand', p: 'plaza' } as const;
+    for (const a of data.areas) fill([a.p, ...a.o], color[a.t]);
+    for (const r of data.roads) if (r.t === 'f') stroke(r.p, 'foot', r.w);
+    for (const r of data.roads) if (r.t === 'r') stroke(r.p, 'kerb', r.w + 0.5);
+    for (const r of data.roads) if (r.t === 'r') stroke(r.p, 'road', r.w);
+    const beds = (tracks.touching.get(cell.key) ?? []).flatMap((r) => split(r, tracks, onRoad));
+    for (const b of beds) if (b.kind === 'ballast') stroke(b.p, 'ballast', 3.4, [], 'butt');
+    for (const b of beds) if (b.kind === 'ballast') stroke(b.p, 'sleeper', 2.5, [0.26, 0.4], 'butt');
+    for (const b of beds) if (b.kind === 'street') stroke(b.p, 'bed', 2.5, [], 'butt');
+    for (const sw of tracks.switches.get(cell.key) ?? []) sw.blades.forEach((b) => {
+      const e = tracks.net.edges[sw.edges[b.option]], n = e.y.length, k = Math.min(n, 5);
+      stroke(e.a === sw.node ? e.p.slice(0, k * 2) : e.p.slice((n - k) * 2), 'plate', 1.9, [], 'butt');
+    });
+    for (const r of data.roads) if (r.t === 'x') stroke(r.p, 'zebra', r.w, [0.5, 0.5], 'butt');
+  }
+
+  paint(x0: number, z0: number, span: number, size: number, weather: Weather): ImageBitmap {
+    const hits = (b: Shape['box']) => b[2] >= x0 - 8 && b[0] <= x0 + span + 8 && b[3] >= z0 - 8 && b[1] <= z0 + span + 8;
+    const holes = this.holes.filter((h) => hits(h.box)), canvas = new OffscreenCanvas(size, size);
+    const c = canvas.getContext('2d', { alpha: holes.length > 0 })!, pal = PALETTES[weather];
+    c.fillStyle = pal.land;
+    c.fillRect(0, 0, size, size);
+    c.setTransform(size / span, 0, 0, size / span, (-x0 * size) / span, (-z0 * size) / span);
+    this.land(c, pal);
+    c.lineJoin = 'round';
+    for (const s of this.shapes) if (hits(s.box)) s.draw(c, s.path, pal);
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = span <= 100 ? 0.5 : 0.15;
+    c.fillStyle = c.createPattern(this.grain, 'repeat')!;
+    c.fillRect(0, 0, size, size);
+    c.restore();
+    c.globalCompositeOperation = 'destination-out';
+    for (const h of holes) c.fill(h.path);
+    return canvas.transferToImageBitmap();
+  }
+
+  /** Bare ground: paving between town houses, gardens and grass where houses are few. */
+  private land(c: Ctx, pal: Palette): void {
+    const n = Math.sqrt(this.density.length), small = new OffscreenCanvas(n, n), s = small.getContext('2d')!, step = this.size / (n - 1);
+    this.density.forEach((d, k) => { s.fillStyle = mix(pal.green, pal.land, 0.2 + 0.8 * Math.max(0, Math.min(1, (d - 1.2) / 2))); s.fillRect(k % n, Math.floor(k / n), 1, 1); });
+    c.imageSmoothingEnabled = true;
+    c.drawImage(small, this.cell.i * this.size - step / 2, this.cell.j * this.size - step / 2, n * step, n * step); // pixel centres on grid points
+  }
+}
+
+const mix = (a: string, b: string, t: number) => `color-mix(in srgb, ${a}, ${b} ${Math.round(t * 100)}%)`;
+
+/** Cuts a run where the track leaves or joins a street. */
+function split(r: Run, tracks: Tracks, onRoad: (x: number, z: number) => boolean): { kind: 'street' | 'ballast'; p: number[] }[] {
+  const e = tracks.net.edges[r.edge];
+  if (e.tunnel || e.bridge) return [];
+  const road: boolean[] = [];
+  for (let i = r.from; i <= r.to; i++) road.push(!!e.depot || onRoad(e.p[i * 2], e.p[i * 2 + 1]));
+  const out: { kind: 'street' | 'ballast'; p: number[] }[] = [];
+  let kind: 'street' | 'ballast' | undefined;
+  for (let k = 0; k < road.length; k++) {
+    // A crossing street does not turn the track into a street; look 16 m either way.
+    let yes = 0, all = 0;
+    for (let q = Math.max(0, k - 8); q <= Math.min(road.length - 1, k + 8); q++) { all++; if (road[q]) yes++; }
+    const now = road[k] || yes > all * 0.6 ? 'street' : 'ballast', i = (r.from + k) * 2;
+    if (now !== kind) { if (out.length) out[out.length - 1].p.push(e.p[i], e.p[i + 1]); out.push({ kind: kind = now, p: [] }); }
+    out[out.length - 1].p.push(e.p[i], e.p[i + 1]);
+  }
+  return out;
+}
+
+/** A square of terrain. (cx, cz) is the chunk's corner; positions are relative to it. */
+export function patch(terrain: Terrain, cell: Cell, x0: number, z0: number, span: number): Part {
+  const { size } = terrain, step = size / cell.n, n = Math.round(span / step), cx = cell.i * size, cz = cell.j * size;
+  const pos = new Float32Array((n + 1) ** 2 * 3), nor = new Int8Array((n + 1) ** 2 * 4), uv = new Float32Array((n + 1) ** 2 * 2), idx = new Uint16Array(n * n * 6);
+  const own = (x: number, z: number) => bilinear(cell.h, cell.n, size, x - cx, z - cz);
+  const high = (x: number, z: number) => (x < cx || z < cz || x > cx + size || z > cz + size ? terrain.height(x, z) : undefined) ?? own(x, z);
+  for (let j = 0, k = 0, q = 0; j <= n; j++) for (let i = 0; i <= n; i++, k++) {
+    const x = x0 + i * step, z = z0 + j * step;
+    pos[k * 3] = x - cx; pos[k * 3 + 1] = own(x, z); pos[k * 3 + 2] = z - cz;
+    const nx = high(x - step, z) - high(x + step, z), ny = 2 * step, nz = high(x, z - step) - high(x, z + step), l = Math.hypot(nx, ny, nz) / 127;
+    nor[k * 4] = nx / l; nor[k * 4 + 1] = ny / l; nor[k * 4 + 2] = nz / l;
+    uv[k * 2] = i / n; uv[k * 2 + 1] = j / n;
+    if (i < n && j < n) { idx.set([k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2], q); q += 6; }
+  }
+  return { pos, nor, uv, idx, sphere: sphereOf(pos) };
+}
+
+function makeGrain(): OffscreenCanvas {
+  const c = new OffscreenCanvas(256, 256), g = c.getContext('2d')!, img = g.createImageData(256, 256);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.random();
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v > 0.5 ? 255 : 0;
+    img.data[i + 3] = Math.abs(v - 0.5) * 46;
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}

@@ -1,0 +1,91 @@
+/* Shared look, then the start menu. HUD and report styles are in hud.css. */
+:root { color-scheme: dark; --ink: #f2f5f6; --dim: #a8b6be; --panel: rgb(14 22 27 / .82); --solid: #111b21; --field: #1d2b33; --blue: #5aa9e6; --amber: #ffc53d; --red: #ff6a4d; --green: #58c48a;
+  font: 16px/1.4 "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif; color: var(--ink); }
+* { box-sizing: border-box; margin: 0; }
+body { overflow: hidden; background: #b9c8d2; height: 100dvh; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+button { font: inherit; color: var(--ink); background: var(--panel); border: 0; border-radius: 8px; padding: 9px 13px; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
+button:hover { background: #24343d; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+h1 { font-size: 25px; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+a { color: inherit; }
+.badge { background: var(--line, var(--blue)); color: var(--on-line, #071018); padding: 1px 10px; border-radius: 6px; font-weight: 700; }
+
+/* Phones: one scrolling column, with the start button and credits always in reach at the bottom. */
+#menu { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; background: rgb(17 27 33 / .9); display: flex; flex-direction: column; }
+#menu[hidden] { display: none; }
+#menu form { display: grid; gap: 16px; padding: 18px 16px; flex: 1; align-content: start; }
+#menu-loading { margin: auto; color: var(--dim); }
+#menu fieldset { border: 0; padding: 0; min-width: 0; }
+#menu legend { color: var(--dim); font-size: 14px; margin-bottom: 6px; padding: 0; }
+.choices { display: grid; grid-auto-rows: max-content; gap: 18px; min-width: 0; }
+.map { height: clamp(210px, 36dvh, 340px); min-width: 0; }
+.map svg { width: 100%; height: 100%; display: block; }
+
+#menu input { position: absolute; opacity: 0; pointer-events: none; }
+#menu label { position: relative; cursor: pointer; display: block; }
+#menu label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 1; }
+.row { display: grid !important; grid-template-columns: 46px 1fr; gap: 12px; align-items: center; min-height: 44px; padding: 4px 8px; border-radius: 8px; }
+.row .badge { text-align: center; padding: 2px 0; }
+.row .badge.free { background: none; box-shadow: inset 0 0 0 2px var(--blue); display: grid; place-items: center; height: 26px; }
+.row .badge.van { background: none; box-shadow: inset 0 0 0 2px #f0692b; display: grid; place-items: center; height: 26px; }
+.row .badge svg { width: 24px; fill: none; stroke: var(--blue); stroke-width: 2.5; stroke-linecap: round; }
+.row .badge.van svg { stroke: #ff8a4c; stroke-width: 1.8; stroke-linejoin: round; }
+.row:hover { background: rgb(255 255 255 / .05); }
+.row:has(:checked) { background: var(--field); font-weight: 600; box-shadow: inset 3px 0 0 var(--line); }
+
+.seg { display: grid; grid-auto-columns: 1fr; gap: 6px; }
+.seg label { grid-row: 2; border-radius: 8px; background: var(--field); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1); padding: 9px 10px; text-align: center; min-width: 0; }
+.seg label:hover { background: #263741; }
+.seg label span { display: block; line-height: 1.25; overflow-wrap: anywhere; }
+.seg small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: var(--dim); }
+.seg label:has(:checked) { background: var(--blue); color: #071018; font-weight: 600; }
+.seg label:has(:checked) small { color: #12303f; }
+.seg p { grid-row: 3; grid-column: 1 / span 2; color: var(--dim); font-size: 14px; }
+.seg:has(label:nth-of-type(3)) p { grid-column: 1 / span 3; }
+.where { min-height: 85px; align-content: start; }
+#menu summary { cursor: pointer; color: var(--dim); font-size: 14px; border-radius: 4px; width: max-content; padding: 4px 0; }
+#menu dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 18px; margin-top: 6px; font-size: 14px; }
+#menu dt { font-weight: 600; } #menu dd { color: var(--dim); }
+
+.start { position: sticky; bottom: 0; margin: 0 -16px -18px; padding: 10px 16px 8px; background: var(--solid); }
+#go { width: 100%; background: var(--blue); color: #071018; font-weight: 600; padding: 13px; }
+#go:hover { background: #7cbcec; } #go:focus-visible { outline-color: var(--ink); }
+#go:disabled { background: #2a3b45; color: var(--dim); cursor: wait; }
+#credits { position: sticky; bottom: 0; z-index: 1; padding: 0 16px 10px; background: var(--solid); color: var(--dim); font-size: 12px; line-height: 1.35; text-align: center; }
+.start { bottom: 42px; }
+
+.map path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.map .base { stroke: #52656f; stroke-width: 2.5; }
+.map .base.lit { stroke: var(--blue); stroke-width: 3.5; }
+.map .route { stroke: var(--line); stroke-width: 6; }
+.map .route.draw { stroke-dasharray: 1; animation: draw .7s ease-out; }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+.map .arrow { fill: #fff; stroke: #0e161b; stroke-width: 2; paint-order: stroke; }
+.map .halt { fill: #fff; } .map .end { fill: #0e161b; stroke: #fff; stroke-width: 3; } .map .last { fill: #fff; }
+.map text { fill: var(--ink); font-size: 13px; font-weight: 500; paint-order: stroke; stroke: #111b21; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.map .terminus { font-weight: 700; } .map .stop { fill: var(--dim); } .map .depot { fill: #bcdcf5; }
+.map .pin { cursor: pointer; outline: none; }
+.map .pin .hit { fill: transparent; }
+.map .pin rect { fill: #16242c; stroke: var(--blue); stroke-width: 2; }
+.map .pin path { stroke: var(--blue); stroke-width: 2; }
+.map .pin:hover rect { fill: #24414f; }
+.map .pin.on rect { fill: var(--blue); } .map .pin.on path { stroke: #071018; }
+.map .pin:focus-visible rect { stroke: #fff; stroke-width: 3; }
+.map .scale path { stroke: var(--dim); stroke-width: 1.5; stroke-linecap: butt; }
+.map .scale text { fill: var(--dim); font-size: 12px; font-weight: 400; }
+@media (max-width: 559px) { .map text { font-size: 12px; } }
+
+/* Room for two columns: choices on the left, and the map beside them, drawn straight on the dimmed city. */
+@media (min-width: 820px) {
+  #menu { background: rgb(14 22 27 / .66); backdrop-filter: blur(3px); padding: 16px; overflow: hidden; }
+  #menu form { padding: 0; min-height: 0; grid-template: auto minmax(0, 1fr) auto / 372px minmax(0, 1fr); gap: 0 16px; align-content: stretch; }
+  #menu h1 { grid-area: 1 / 1; background: var(--solid); border-radius: 14px 14px 0 0; padding: 20px 22px 10px; }
+  .choices { grid-area: 2 / 1; background: var(--solid); padding: 10px 22px 14px; overflow-y: auto; align-content: start; gap: 16px; }
+  .start { grid-area: 3 / 1; position: static; margin: 0; padding: 12px 22px 20px; border-radius: 0 0 14px 14px; }
+  .map { grid-area: 1 / 2 / 4 / 3; height: auto; margin-bottom: 34px; }
+  .row { min-height: 38px; }
+  #credits { position: absolute; left: 404px; right: 16px; bottom: 16px; padding: 0; background: none; text-align: left; }
+  #credits span { display: inline-block; padding: 4px 0; }
+}
+@media (min-width: 1200px) and (min-height: 820px) { #menu form { grid-template-columns: 410px minmax(0, 1fr); } #credits { left: 442px; } .row { min-height: 42px; } }

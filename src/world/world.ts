@@ -1,0 +1,421 @@
+import * as THREE from 'three';
+import type { NetworkData } from '../map';
+import type { Weather } from '../sim/tram';
+import type { Request } from './chunk.worker';
+import { Materials } from './materials';
+import { TILE, type ChunkResult, type Forest, type Part, type Result, type SignalPost, type Switch } from './mesh';
+import { bilinear } from './terrain';
+import { RAIL } from './tracks';
+
+import type { Aspect } from '../sim/service';
+type GroundMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+interface Chunk {
+  key: string; group: THREE.Group; n: number; heights: Float32Array; streets: ChunkResult['streets']; signals: SignalPost[]; solids: THREE.Object3D[];
+  /** Not yet in the scene. */
+  waiting: number;
+  ground: GroundMesh; weather: Weather;
+  points?: { mesh: THREE.Mesh; open: Float32Array; closed: Float32Array; switches: Switch[] };
+}
+interface Tile { mesh: GroundMesh; weather: Weather; waiting: boolean }
+
+const LOAD = 1100, DROP = 1400; // metres from the camera to a chunk; fog ends at 900 m at most
+const SHARP_RANGE = 330, SIGNAL_RANGE = 400, MAX_LAMPS = 96;
+const NONE: ChunkResult['streets'] = [];
+const BYTES_PER_FRAME = 1.5e6, IN_FLIGHT = 3;
+
+/** The streamed city: ground, houses, trees, and everything along the rails except platforms and depots. */
+export class World {
+  readonly group = new THREE.Group();
+  /** Meshes of nearby buildings, for keeping cameras out of walls. */
+  readonly solids: THREE.Object3D[] = [];
+  private readonly worker = new Worker(new URL('./chunk.worker.ts', import.meta.url), { type: 'module' });
+  private readonly materials: Materials;
+  private readonly known: Set<string>;
+  private readonly size: number;
+  private readonly chunks = new Map<string, Chunk>();
+  private readonly tiles = new Map<string, Tile>();
+  private readonly nearTrack = new Set<string>();
+  private readonly asked = new Map<number, { kind: 'chunk' | 'paint' | 'tile'; key: string }>();
+  private readonly failed = new Map<string, number>();
+  private id = 0;
+  private weather: Weather = 'clear';
+  /** Finished objects, brought into the scene a few at a time so the graphics card never gets a big upload at once. */
+  private readonly queue: { bytes: number; chunk?: Chunk; show: () => THREE.Object3D }[] = [];
+  private fresh: THREE.Object3D[] = [];
+  private readonly last = new THREE.Vector3(Infinity, 0, 0);
+  private readonly speed = new THREE.Vector2();
+  private readonly forgot = new THREE.Vector2(Infinity, 0);
+  private focus: { x: number; z: number }[] = [];
+  /** A place being prepared by ready(). Kept loaded until the camera has arrived. */
+  private anchor: { x: number; z: number } | undefined;
+  private tick = 0;
+  private readonly chosen = new Map<number, number>();
+  private readonly bars: THREE.InstancedMesh;
+  private readonly esses: THREE.InstancedMesh;
+  private posts: SignalPost[] = [];
+  private warm: THREE.Group | undefined;
+  /** For tests: what streaming cost on the main thread in the last update, in ms. */
+  cost = 0;
+  private received = 0;
+
+  constructor(net: NetworkData, private readonly opts: { anisotropy: number; baseUrl: string }) {
+    this.size = net.chunkSize;
+    this.known = new Set(net.chunks);
+    this.materials = new Materials(opts.anisotropy);
+    this.send({ type: 'init', net, base: new URL(opts.baseUrl, document.baseURI).href });
+    this.worker.onmessage = (e: MessageEvent<Result>) => { const t0 = performance.now(), r = e.data; this.receive(r); this.received += performance.now() - t0; };
+    for (const e of net.edges) for (let i = 0; i < e.p.length; i += 20) {
+      for (const [dx, dz] of [[0, 0], [45, 0], [-45, 0], [0, 45], [0, -45]]) this.nearTrack.add(`${Math.floor((e.p[i] + dx) / TILE)}_${Math.floor((e.p[i + 1] + dz) / TILE)}`);
+    }
+    const white = new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false });
+    this.bars = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.2, 0.065), white, MAX_LAMPS);
+    this.esses = new THREE.InstancedMesh(letterS(), white, MAX_LAMPS);
+    for (const m of [this.bars, this.esses]) { m.count = 0; m.frustumCulled = false; this.group.add(m); }
+    this.warm = this.warmUp();
+    this.group.add(this.warm);
+    this.setWeather('clear');
+  }
+
+  setWeather(w: Weather): void { this.weather = w; this.materials.setWeather(w); } // textures follow in update()
+
+  height(x: number, z: number): number | undefined {
+    const i = Math.floor(x / this.size), j = Math.floor(z / this.size), c = this.chunks.get(`${i}_${j}`);
+    return c && bilinear(c.heights, c.n, this.size, x - i * this.size, z - j * this.size);
+  }
+
+  /** Streets in the chunk at a place; none while it is not loaded. Pieces overlap a little from chunk to chunk. */
+  streets(x: number, z: number): ChunkResult['streets'] { return this.chunks.get(`${Math.floor(x / this.size)}_${Math.floor(z / this.size)}`)?.streets ?? NONE; }
+
+  update(camera: THREE.Vector3, dt: number): void {
+    const t0 = performance.now();
+    const moved = Math.hypot(camera.x - this.last.x, camera.z - this.last.z);
+    if (dt > 0 && moved < 40) this.speed.lerp(new THREE.Vector2(camera.x - this.last.x, camera.z - this.last.z).divideScalar(dt), Math.min(1, dt * 2));
+    else this.speed.set(0, 0);
+    this.last.copy(camera);
+    const ahead = Math.min(3, 250 / (this.speed.length() + 1)); // load a little more in the direction of travel
+    this.focus = [{ x: camera.x, z: camera.z }, { x: camera.x + this.speed.x * ahead, z: camera.z + this.speed.y * ahead }];
+    if (this.anchor && Math.hypot(this.anchor.x - camera.x, this.anchor.z - camera.z) < 150) this.anchor = undefined;
+    this.stream();
+    if (this.tick % 15 === 0) this.posts = [...this.chunks.values()].flatMap((c) => c.signals.filter((s) => Math.hypot(s.x - camera.x, s.z - camera.z) < SIGNAL_RANGE)).slice(0, MAX_LAMPS);
+    if (Math.hypot(camera.x - this.forgot.x, camera.z - this.forgot.y) > 400) {
+      this.forgot.set(camera.x, camera.z);
+      if (!this.anchor) this.send({ type: 'forget', x: camera.x, z: camera.z, beyond: 2900 });
+    }
+    this.cost = performance.now() - t0 + this.received;
+    this.received = 0;
+  }
+
+  /** Resolves once everything the fog does not hide around a point is in the scene. Works without update() being called. */
+  async ready(x: number, z: number): Promise<void> {
+    const here = { x, z };
+    this.anchor = here;
+    while (!this.complete(here)) {
+      const before = this.tick;
+      await new Promise((r) => setTimeout(r, 30));
+      if (this.tick === before) this.stream(4); // nobody is drawing yet
+    }
+  }
+
+  /** Lights the symbol each nearby signal shows. Call every frame. */
+  setSignals(aspect: (index: number) => Aspect): void {
+    let bars = 0, esses = 0;
+    // Local +z faces the driver; the go bar is the dash turned upright.
+    const lay = (s: SignalPost, up: number, upright = false) => basis
+      .makeBasis(upright ? UP : right.set(-s.dz, 0, s.dx), upright ? right.set(s.dz, 0, -s.dx) : UP, back.set(-s.dx, 0, -s.dz))
+      .setPosition(s.x - s.dx * 0.02, s.y + up, s.z - s.dz * 0.02);
+    for (const s of this.posts) {
+      const a = aspect(s.index);
+      if (a === 'stop' || a === 'ready') this.esses.setMatrixAt(esses++, lay(s, 0.36));
+      if (a === 'ready' || a === 'ending') this.bars.setMatrixAt(bars++, lay(s, 0));
+      if (a === 'go') this.bars.setMatrixAt(bars++, lay(s, -0.36, true));
+    }
+    this.bars.count = bars; this.esses.count = esses;
+    this.bars.instanceMatrix.needsUpdate = this.esses.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Lays the blades at a node for the branch that continues onto `edge`. */
+  setPoints(node: number, edge: number): void {
+    if (this.chosen.get(node) === edge) return;
+    this.chosen.set(node, edge);
+    for (const c of this.chunks.values()) if (c.points?.switches.some((s) => s.node === node)) this.layBlades(c, node);
+  }
+
+  /** Streaming state, for tests and debugging. */
+  get stats() { return { chunks: this.chunks.size, tiles: this.tiles.size, queued: this.queue.length, asked: this.asked.size, solids: this.solids.length }; }
+
+  dispose(): void {
+    this.worker.terminate();
+    for (const k of [...this.chunks.keys()]) this.dropChunk(k);
+    for (const k of [...this.tiles.keys()]) this.dropTile(k);
+  }
+
+  // ---------- streaming ----------
+
+  private send(m: Request): void { this.worker.postMessage(m); }
+
+  private ask(kind: 'chunk' | 'paint' | 'tile', key: string): void {
+    this.asked.set(++this.id, { kind, key });
+    this.send({ type: kind, id: this.id, key, weather: this.weather });
+  }
+
+  private points(): { x: number; z: number }[] { return this.anchor ? [this.anchor, ...this.focus] : this.focus; }
+
+  private away(i: number, j: number, size: number, p: { x: number; z: number }): number {
+    return Math.hypot(Math.max(0, i * size - p.x, p.x - (i + 1) * size), Math.max(0, j * size - p.z, p.z - (j + 1) * size));
+  }
+
+  private stream(hurry = 1): void {
+    this.tick++;
+    for (const o of this.fresh) o.frustumCulled = true;
+    this.fresh = [];
+    if (this.warm && this.tick > 4) { this.warm.removeFromParent(); this.warm = undefined; }
+    let left = BYTES_PER_FRAME * hurry;
+    while (this.queue.length && left > 0) {
+      const q = this.queue.shift()!;
+      left -= q.bytes;
+      const o = q.show();
+      if (q.chunk) q.chunk.waiting--;
+      // Drawn once wherever the camera looks, so the upload happens now and not when it turns round.
+      o.frustumCulled = false;
+      this.fresh.push(o);
+    }
+    if (this.tick % 8 === 0) this.prune();
+    if (this.asked.size < IN_FLIGHT && this.queue.length < 60) for (const [kind, key] of this.wanted(IN_FLIGHT - this.asked.size)) this.ask(kind, key);
+  }
+
+  /** The most urgent things missing. */
+  private wanted(count: number): ['chunk' | 'paint' | 'tile', string][] {
+    const out: { kind: 'chunk' | 'paint' | 'tile'; key: string; d: number }[] = [], now = performance.now();
+    const busy = new Set([...this.asked.values()].map((a) => a.kind + a.key)), seen = new Set<string>();
+    const add = (kind: 'chunk' | 'paint' | 'tile', key: string, d: number) => {
+      const id = kind + key;
+      if (!busy.has(id) && !seen.has(id) && now > (this.failed.get(id) ?? 0)) { seen.add(id); out.push({ kind, key, d }); }
+    };
+    for (const p of this.points()) {
+      this.near(p, this.size, LOAD, (key, d) => {
+        const c = this.chunks.get(key);
+        if (!c) add('chunk', key, d);
+        else if (c.weather !== this.weather) add('paint', key, d + 50);
+      });
+      this.near(p, TILE, SHARP_RANGE - 60, (key, d) => {
+        if (!this.nearTrack.has(key) || !this.known.has(this.chunkOf(key))) return;
+        const t = this.tiles.get(key);
+        // A chunk must be there first; tiles outrank distant chunks.
+        if (t ? t.weather !== this.weather : this.chunks.has(this.chunkOf(key))) add('tile', key, d + 1);
+      });
+    }
+    return out.sort((a, b) => a.d - b.d).slice(0, count).map((o) => [o.kind, o.key]);
+  }
+
+  private chunkOf(tile: string): string {
+    const [i, j] = tile.split('_').map(Number), per = this.size / TILE;
+    return `${Math.floor(i / per)}_${Math.floor(j / per)}`;
+  }
+
+  private near(p: { x: number; z: number }, size: number, range: number, f: (key: string, d: number) => void): void {
+    for (let i = Math.floor((p.x - range) / size); i <= Math.floor((p.x + range) / size); i++) {
+      for (let j = Math.floor((p.z - range) / size); j <= Math.floor((p.z + range) / size); j++) {
+        const d = this.away(i, j, size, p);
+        if (d <= range) f(`${i}_${j}`, d);
+      }
+    }
+  }
+
+  private complete(p: { x: number; z: number }): boolean {
+    let ok = true;
+    const now = performance.now();
+    this.near(p, this.size, LOAD - 150, (key) => {
+      const c = this.chunks.get(key);
+      if (c ? c.waiting > 0 || c.weather !== this.weather : now > (this.failed.get('chunk' + key) ?? 0)) ok = false;
+    });
+    this.near(p, TILE, 150, (key) => {
+      if (!this.nearTrack.has(key) || !this.known.has(this.chunkOf(key)) || now < (this.failed.get('tile' + key) ?? 0)) return;
+      const t = this.tiles.get(key);
+      if (!t || t.waiting || t.weather !== this.weather) ok = false;
+    });
+    return ok;
+  }
+
+  private prune(): void {
+    const far = (key: string, size: number, range: number) => { const [i, j] = key.split('_').map(Number); return this.points().every((p) => this.away(i, j, size, p) > range); };
+    for (const key of this.chunks.keys()) if (far(key, this.size, DROP)) this.dropChunk(key);
+    for (const key of this.tiles.keys()) if (far(key, TILE, SHARP_RANGE)) this.dropTile(key);
+  }
+
+  private receive(r: Result): void {
+    this.asked.delete(r.id);
+    if (r.kind === 'error') {
+      console.warn(`World: ${r.message}`);
+      this.failed.set((this.known.has(r.key) ? 'chunk' : 'tile') + r.key, performance.now() + 20000); // try again later
+      return;
+    }
+    if (r.kind === 'chunk') { if (this.chunks.has(r.key)) r.texture.close(); else this.addChunk(r); return; }
+    if (r.kind === 'tile') return this.addTile(r.key, r.ground, r.texture, r.weather);
+    const c = this.chunks.get(r.key);
+    if (!c) return r.texture.close();
+    const map = this.texture(r.texture);
+    c.weather = r.weather;
+    c.waiting++;
+    this.queue.push({ bytes: 4e6, chunk: c, show: () => {
+      if (this.chunks.get(c.key) !== c) map.dispose(), r.texture.close();
+      else { c.ground.material.map?.dispose(); c.ground.material.map = map; }
+      return c.ground;
+    } });
+  }
+
+  private texture(bitmap: ImageBitmap): THREE.Texture {
+    const t = new THREE.Texture(bitmap);
+    t.flipY = false;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = this.opts.anisotropy;
+    t.onUpdate = () => bitmap.close();
+    t.needsUpdate = true;
+    return t;
+  }
+
+  private addChunk(r: ChunkResult): void {
+    const [i, j] = r.key.split('_').map(Number), group = new THREE.Group();
+    group.position.set(i * this.size, 0, j * this.size);
+    // Sharp tiles share the chunk's exact triangles; the offset makes them win cleanly.
+    const ground: GroundMesh = new THREE.Mesh(geometry(r.ground), new THREE.MeshStandardMaterial({ map: this.texture(r.texture), roughness: 1, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }));
+    const c: Chunk = { key: r.key, group, n: r.n, heights: r.heights, streets: r.streets, signals: r.signals, solids: [], waiting: 0, ground, weather: r.weather };
+    this.chunks.set(r.key, c);
+    this.group.add(group);
+    this.put(c, ground, this.known.has(r.key) ? 4e6 : 2e5, false, true);
+    for (const { mat, part } of r.parts) {
+      const mesh = new THREE.Mesh(geometry(part), this.materials[mat]), solid = mat === 'facade' || mat === 'prop';
+      this.put(c, mesh, sizeOf(part), solid, mat !== 'light');
+      if (mat === 'facade') c.solids.push(mesh);
+    }
+    for (const f of r.forests) this.put(c, this.forest(f), f.matrix.byteLength + f.color.byteLength, true, false);
+    if (r.wires) this.put(c, new THREE.LineSegments(geometry(r.wires), this.materials.wire), sizeOf(r.wires), false, false);
+    if (r.points) {
+      const mesh = new THREE.Mesh(geometry(r.points.open), this.materials.rail);
+      c.points = { mesh, open: r.points.open.pos.slice(), closed: r.points.closed, switches: r.points.switches };
+      this.layBlades(c);
+      this.put(c, mesh, sizeOf(r.points.open), false, true);
+    }
+  }
+
+  private forest(f: Forest): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.materials[f.kind], this.materials.tree, f.matrix.length / 16);
+    mesh.instanceMatrix = new THREE.InstancedBufferAttribute(f.matrix, 16);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(f.color, 3);
+    mesh.boundingSphere = sphere(f.sphere);
+    return mesh;
+  }
+
+  private put(c: Chunk, o: THREE.Object3D, bytes: number, casts: boolean, receives: boolean): void {
+    o.castShadow = casts; o.receiveShadow = receives;
+    o.matrixAutoUpdate = false; // everything sits at the chunk's origin
+    c.waiting++;
+    this.queue.push({ bytes, chunk: c, show: () => {
+      c.group.add(o);
+      if (c.solids.includes(o)) this.solids.push(o);
+      return o;
+    } });
+  }
+
+  private dropChunk(key: string): void {
+    const c = this.chunks.get(key)!;
+    this.chunks.delete(key);
+    const left = this.queue.filter((q) => q.chunk === c);
+    for (const q of left) q.show(); // adds it, so that the loop below can dispose of it
+    for (const q of left) this.queue.splice(this.queue.indexOf(q), 1);
+    for (const o of [...c.group.children]) {
+      if (o instanceof THREE.InstancedMesh) o.dispose(); // the tree shape itself is shared
+      else (o as THREE.Mesh).geometry.dispose();
+    }
+    c.ground.material.map?.dispose(); c.ground.material.dispose();
+    c.group.removeFromParent();
+    for (const s of c.solids) { const k = this.solids.indexOf(s); if (k >= 0) this.solids.splice(k, 1); }
+  }
+
+  private addTile(key: string, ground: Part, bitmap: ImageBitmap, weather: Weather): void {
+    const [i, j] = this.chunkOf(key).split('_').map(Number);
+    const mesh: GroundMesh = new THREE.Mesh(geometry(ground), new THREE.MeshStandardMaterial({ map: this.texture(bitmap), roughness: weather === 'rain' ? 0.45 : 1, alphaTest: 0.5 }));
+    mesh.position.set(i * this.size, 0, j * this.size);
+    mesh.receiveShadow = true;
+    const tile: Tile = { mesh, weather, waiting: true };
+    this.queue.unshift({ bytes: 4e6, show: () => {
+      if (this.tiles.has(key)) this.dropTile(key); // the same tile in other weather
+      this.tiles.set(key, tile);
+      tile.waiting = false;
+      this.group.add(mesh);
+      return mesh;
+    } });
+  }
+
+  private dropTile(key: string): void {
+    const { mesh } = this.tiles.get(key)!;
+    mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose();
+    mesh.removeFromParent();
+    this.tiles.delete(key);
+  }
+
+  // ---------- points ----------
+
+  private layBlades(c: Chunk, node?: number): void {
+    const { mesh, open, closed, switches } = c.points!, pos = mesh.geometry.attributes.position as THREE.BufferAttribute, col = mesh.geometry.attributes.color as THREE.BufferAttribute;
+    for (const s of switches) {
+      if (node !== undefined && s.node !== node) continue;
+      const pick = s.edges.indexOf(this.chosen.get(s.node) ?? s.edges[0]);
+      if (pick < 0) continue;
+      for (const b of s.blades) {
+        const shut = b.side < 0 ? pick >= b.option : pick <= b.option, from = b.from * 3, to = from + b.count * 3;
+        (pos.array as Float32Array).set((shut ? closed : open).subarray(from, to), from);
+        for (let i = b.from; i < b.from + b.count; i++) if (i % RAIL === 2 || i % RAIL === 3) col.setXYZ(i, ...(shut ? BRIGHT : DULL));
+      }
+    }
+    pos.needsUpdate = col.needsUpdate = true;
+  }
+
+  /** One empty mesh per kind of material, so that all shaders are compiled at the start and not while driving. */
+  private warmUp(): THREE.Group {
+    const g = new THREE.Group(), zero = (n: number) => new Float32Array(n);
+    const part: Part = { pos: zero(9), nor: new Int8Array(12), col: new Uint8Array(12), uv: zero(6), sphere: [0, 0, 0, 1] };
+    const pixel = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    pixel.needsUpdate = true;
+    const ground = new THREE.MeshStandardMaterial({ map: pixel, alphaTest: 0.5 }), m = this.materials;
+    for (const mat of [m.prop, m.rail, m.light, m.sea, m.sign, m.facade, ground]) {
+      const o = new THREE.Mesh(geometry(part), mat);
+      o.castShadow = mat === m.prop; o.receiveShadow = mat !== m.light;
+      g.add(o);
+    }
+    g.add(this.forest({ matrix: zero(16), color: zero(3), kind: 'leaf', sphere: [0, 0, 0, 1] }), new THREE.LineSegments(geometry(part), m.wire));
+    g.traverse((o) => { o.frustumCulled = false; });
+    return g;
+  }
+}
+
+/** A flat letter S, 0.25 m high, facing +z. */
+function letterS(): THREE.BufferGeometry {
+  const r = 0.052, w = 0.019, n = 24, pos: number[] = [], idx: number[] = [];
+  for (let i = 0; i <= n; i++) { // up round the top bowl's left, across the middle, and round the bottom bowl's right
+    const top = i <= n / 2, t = top ? i / (n / 2) : (i - n / 2) / (n / 2);
+    const a = top ? 0.35 + t * (1.5 * Math.PI - 0.35) : Math.PI / 2 - t * (1.5 * Math.PI - 0.35), side = top ? 1 : -1;
+    for (const q of [r + side * w, r - side * w]) pos.push(Math.cos(a) * q * 1.25, Math.sin(a) * q + (top ? r : -r), 0);
+    if (i) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+const UP = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(), back = new THREE.Vector3(), basis = new THREE.Matrix4();
+const BRIGHT: [number, number, number] = [0.88, 0.91, 0.93], DULL: [number, number, number] = [0.2, 0.22, 0.24];
+const sphere = (s: Part['sphere']) => new THREE.Sphere(new THREE.Vector3(s[0], s[1], s[2]), s[3]);
+const sizeOf = (p: Part) => [p.pos, p.nor, p.col, p.uv, p.idx].reduce((n, a) => n + (a?.byteLength ?? 0), 0);
+
+function geometry(p: Part): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p.pos, 3));
+  // Four bytes per normal and colour: graphics cards want attributes aligned to four bytes.
+  if (p.nor) g.setAttribute('normal', new THREE.BufferAttribute(p.nor, 4, true));
+  if (p.col) g.setAttribute('color', new THREE.BufferAttribute(p.col, 4, true));
+  if (p.uv) g.setAttribute('uv', new THREE.BufferAttribute(p.uv, 2));
+  if (p.idx) g.setIndex(new THREE.BufferAttribute(p.idx, 1));
+  g.boundingSphere = sphere(p.sphere);
+  return g;
+}

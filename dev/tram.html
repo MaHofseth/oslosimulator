@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>SL18 turntable</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #9fb2bf; font: 13px system-ui; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  form { position: fixed; left: 10px; top: 10px; display: flex; gap: 10px; flex-wrap: wrap; background: #fffd; padding: 8px 10px; border-radius: 6px; }
+  [hidden] { display: none !important; }
+  output { position: fixed; left: 10px; bottom: 10px; background: #fffd; padding: 6px 10px; border-radius: 6px; }
+</style>
+<canvas id="view"></canvas>
+<form>
+  <label>View <select name="view"><option>front</option><option>rear</option><option>side</option><option>top</option><option>nose</option><option>joint</option><option>inside</option><option>outside</option><option>cab</option></select></label>
+  <label>Distance <input name="s" type="range" min="0" max="130" value="38"></label>
+  <label>Notch <input name="notch" type="range" min="-5" max="5" value="0"></label>
+  <label><input name="doors" type="checkbox"> Doors</label>
+  <label><input name="left" type="checkbox"> Left side</label>
+  <label>Speed <input name="kmh" type="range" min="0" max="200" value="29"></label>
+  <label><input name="emergency" type="checkbox"> Emergency</label>
+  <label><input name="farebrems" type="checkbox"> Farebrems</label>
+  <label><input name="slip" type="checkbox"> Slip, sand, stop</label>
+  <label>Points <select name="points"><option>none</option><option>left</option><option>right</option><option>locked</option></select></label>
+  <label>Tram <select name="livery"><option>standard</option><option>christmas</option></select></label>
+  <label>Weather <select name="weather"><option>clear</option><option>rain</option><option>snow</option><option>dusk</option></select></label>
+</form>
+<output></output>
+<script type="module" src="./tram.ts"></script>
+</html>

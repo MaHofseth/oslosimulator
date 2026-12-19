@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8"><title>World test</title>
+<style>
+  body { margin: 0; overflow: hidden; font: 13px/1.4 system-ui; } canvas { display: block; width: 100vw; height: 100vh; }
+  #bar { position: fixed; left: 8px; top: 8px; background: #000a; color: #fff; padding: 8px 10px; border-radius: 6px; } #bar select, #bar input, #bar button { font: inherit; }
+</style>
+<canvas id="view"></canvas>
+<div id="bar">
+  <select id="line"></select> <input id="s" type="range" min="0" max="1000" value="0">
+  <select id="weather"><option>clear<option>rain<option>snow</select>
+  <label>km/h <input id="v" type="number" value="0" style="width:4em"></label>
+  <div id="stats"></div>
+</div>
+<script type="module" src="./world.ts"></script>

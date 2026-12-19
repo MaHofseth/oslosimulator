@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Stops</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 13px system-ui; } canvas { display: block; }
+  #panel { position: fixed; top: 8px; left: 8px; background: #fffd; padding: 8px; border-radius: 6px; display: grid; gap: 6px; width: 260px; }
+</style>
+<div id="panel">
+  <select id="site"></select>
+  <div><button id="back">Back</button> <button id="next">Next</button> <button id="pair">Other direction</button></div>
+  <select id="view"><option value="cab">Driver, 60 m before</option><option value="near">Driver, 20 m before</option><option value="above">From above</option><option value="side">On the platform</option><option value="shelter">Beside the shelter</option></select>
+  <select id="weather"><option>clear</option><option>rain</option><option>snow</option></select>
+  <div><button id="board">Board passengers</button> <button id="tram">Show a tram</button></div>
+  <div id="info"></div>
+</div>
+<script type="module" src="./stops.ts"></script>
+</html>

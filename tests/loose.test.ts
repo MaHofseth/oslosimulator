@@ -1,0 +1,114 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { AXLES, JOINTS, Loose, LOOSE } from '../src/car/loose';
+import { IDLE, type Controls, type Ground } from '../src/car/physics';
+import { Walls } from '../src/car/walls';
+import type { NetworkData } from '../src/map';
+import { Network } from '../src/sim/network';
+import { Service } from '../src/sim/service';
+import { TRAM } from '../src/sim/tram';
+import { toTrack } from '../src/sim/travel';
+import { K, PIVOTS, SECTIONS } from '../src/vehicle/sl18';
+
+const network = new Network(JSON.parse(readFileSync('public/map/network.json', 'utf8')) as NetworkData);
+const flat = (walls = new Walls()): Ground => ({ height: () => 1, touch: (...a) => walls.touch(...a) });
+const start = (ground = flat(), v = 0) => new Loose(ground, (back) => ({ x: 0, y: 1, z: back, dx: 0, dz: -1 }), v); // heading north
+const go = (l: Loose, c: Partial<Controls>, seconds: number, each?: () => void) => { for (let t = 0; t < seconds; t += 0.05) { l.step(0.05, { ...IDLE, ...c }); each?.(); } return l.pose(0); };
+/** In one piece: as long as ever, and bent no more than its hinges allow. */
+const whole = (l: Loose) => {
+  const at = JOINTS.map((d) => l.pose(d));
+  for (let i = 0; i < 5; i++) expect(Math.hypot(at[i].x - at[i + 1].x, at[i].z - at[i + 1].z)).toBeCloseTo(JOINTS[i + 1] - JOINTS[i], 3);
+  for (let i = 1; i < 5; i++) { const a = l.pose(JOINTS[i] - 1), b = l.pose(JOINTS[i] + 1); expect(Math.acos(Math.min(1, a.dx * b.dx + a.dz * b.dz))).toBeLessThan(LOOSE.hinge + 0.01); }
+};
+
+describe('the tram off its rails', () => {
+  it('pulls away, steers both ways like a car, and brakes to a stand', () => {
+    for (const turn of [-1, 1]) {
+      const l = start(), p = go(l, { gas: 1 }, 4);
+      expect(l.v).toBeGreaterThan(10); expect(Math.abs(p.x)).toBeLessThan(0.01); expect(p.z).toBeLessThan(-20);
+      go(l, { turn }, 1.5, () => whole(l));
+      expect(Math.sign(l.pose(0).x)).toBe(turn);
+      go(l, { gas: -1 }, 5); expect(l.v).toBeLessThanOrEqual(0);
+    }
+  });
+  it('turns round in about its own length when slow', () => {
+    const l = start(); let wide = 0;
+    go(l, { gas: 0.4, turn: 1 }, 14, () => { if (l.v > 4) l.v = 4; whole(l); wide = Math.max(wide, l.pose(0).x); });
+    expect(wide).toBeLessThan(LOOSE.radius * 2 + 4);
+  });
+  it('backs with the rear end in front, and stays in one piece going back and forth', () => {
+    const l = start(); go(l, { gas: -1 }, 5);
+    expect(l.v).toBeLessThan(-3); expect(l.pose(TRAM.length).z).toBeGreaterThan(TRAM.length + 8);
+    for (let i = 0; i < 6; i++) go(l, { gas: i % 2 ? -1 : 1, turn: i % 3 - 1 }, 4, () => whole(l));
+  });
+  it('has its hinges and wheels where the model has them', () => {
+    expect(JOINTS.slice(1, 5)).toEqual(PIVOTS.map((p) => p * K));
+    expect(AXLES).toEqual(SECTIONS.filter((q) => q.bogie).map((q) => q.centre * K));
+  });
+  it('slides its rear out with the handbrake, and gathers it up again', () => {
+    const wide = (handbrake: boolean) => { const l = start(flat(), 18); let most = 0; go(l, { turn: 1, handbrake, gas: handbrake ? 0 : 0.3 }, 1.5, () => { whole(l); most = Math.max(most, -l.pose(TRAM.length).x); }); return { l, most }; };
+    const { l, most } = wide(true);
+    expect(most).toBeGreaterThan(wide(false).most + 1);
+    go(l, { gas: 1 }, 5); const a = l.pose(1), b = l.pose(33); expect(a.dx * b.dx + a.dz * b.dz).toBeGreaterThan(0.98);
+  });
+  it('stays in one piece, outside the houses and without a jump, in narrow streets driven madly', () => {
+    const walls = new Walls(); let seed = 5; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = -6; i <= 6; i++) for (let k = -6; k <= 6; k++) { const x = i * 50 + 8, z = k * 50 + 8, s = 34; for (const [a, b, c, d] of [[0, 0, s, 0], [s, 0, s, s], [s, s, 0, s], [0, s, 0, 0]]) walls.add('house', x + a, z + b, x + c, z + d, 0, 9); }
+    const inside = (p: { x: number; z: number }) => { const u = ((p.x - 8) % 50 + 50) % 50, w = ((p.z - 8) % 50 + 50) % 50; return Math.min(u, 34 - u, w, 34 - w); };
+    const l = new Loose(flat(walls), (back) => ({ x: 0, y: 1, z: back, dx: 0, dz: -1 }), 0); let deep = 0, seen = 0, jump = 0, was = JOINTS.map((d) => l.pose(d));
+    for (let n = 0; n < 500; n++) {
+      const c = { gas: random() < 0.7 ? 1 : -1, turn: Math.round(random() * 2 - 1), handbrake: random() < 0.15, boost: random() < 0.1 };
+      go(l, c, 0.4 + random(), () => {
+        whole(l);
+        const now = JOINTS.map((d) => l.pose(d));
+        now.forEach((p, i) => { jump = Math.max(jump, Math.hypot(p.x - was[i].x, p.z - was[i].z) - Math.abs(l.v) * 0.05 * 1.6); if (Math.abs(p.x) < 280 && Math.abs(p.z) < 280) { seen++; deep = Math.max(deep, inside(p)); } });
+        was = now;
+      });
+    }
+    expect(seen).toBeGreaterThan(5000);
+    expect({ deep: +deep.toFixed(2), jump: +jump.toFixed(2) }).toEqual({ deep: expect.closeTo(0, 0), jump: expect.closeTo(0.5, 0) });
+  });
+  it('takes back no points for a stop that was served a little short of its marker', () => {
+    const s = new Service(network, { kind: 'line', line: '12', dir: 0 }), stop = s.route[0].s;
+    for (let i = 0; i < 3; i++) { s.toggleDoors(); for (let t = 0; t < 60 && (s.boarding > 0 || t < 5); t++) s.step(1); s.toggleDoors(); s.tram.s = s.route[s.next].s - 10; s.tram.v = 0; for (let t = 0; t < 5; t++) s.step(1); }
+    s.toggleDoors(); for (let t = 0; t < 40; t++) s.step(1); s.toggleDoors();
+    const { score, next } = s, n = s.results.length, p = s.path.pose(s.tram.s);
+    expect(s.tram.s).toBeGreaterThan(stop); expect(next).toBeGreaterThan(2);
+    s.derail(start()); toTrack(s, p);
+    expect([s.score, s.next, s.results.length]).toEqual([score, next, n]);
+  });
+  it('gets away from any hill, both ways and in snow', () => {
+    for (const gas of [1, -1]) {
+      const hill: Ground = { height: (_x, z) => 100 - z * 0.3 * gas, touch: () => undefined };
+      const l = new Loose(hill, (back) => ({ x: 0, y: 100 - back * 0.3 * gas, z: back, dx: 0, dz: -1 }), 0, 'snow');
+      go(l, { gas }, 5); expect(l.v * gas).toBeGreaterThan(3);
+      // Not longer uphill.
+      const a = l.pose(0), b = l.pose(TRAM.length); expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeCloseTo(TRAM.length, 0);
+    }
+  });
+  it('never gets through a wall, whatever the angle and the speed', () => {
+    for (let a = 0; a < 12; a++) {
+      const walls = new Walls(), k = (a - 6) * 8; walls.add('house', -60, -70 + k, 60, -70 - k, 0, 9);
+      const l = start(flat(walls)); let bumps = 0; l.onBump = () => { bumps++; };
+      const beyond = (p: { x: number; z: number }) => p.z < -70 - (k * p.x) / 60;
+      go(l, { gas: 1, boost: a % 2 === 0 }, 6, () => { const p = l.pose(0); if (Math.abs(p.x) < 55) expect(beyond(p)).toBe(false); });
+      expect(bumps).toBeGreaterThan(0);
+    }
+  });
+  it('is elsewhere for everybody who asks, gets no stops, and finds its way back on any line', () => {
+    for (const { id } of network.data.lines) {
+      const s = new Service(network, { kind: 'line', line: id, dir: 0 }), i = Math.floor(s.route.length / 2), p = s.path.pose(s.route[i].s + 40), score = s.score;
+      s.derail(start()); s.tram.passengers = 10;
+      expect(s.path.pose(s.tram.s).z).toBeCloseTo(0, 3); expect(s.current).toBeUndefined(); expect(s.atStop).toBe(false);
+      s.toggleDoors(); expect(s.tram.passengers).toBe(10); expect(s.score).toBe(score); s.toggleDoors();
+      toTrack(s, { ...p, x: p.x + 12 });
+      const q = s.path.pose(s.tram.s);
+      expect(s.loose).toBeUndefined(); expect(Math.hypot(q.x - p.x, q.z - p.z)).toBeLessThan(30);
+      expect(s.route[s.next].s).toBeGreaterThan(s.tram.s); expect(s.results.length).toBe(s.next);
+    }
+    const s = new Service(network, { kind: 'free', depot: 'grefsen' }); s.derail(start());
+    toTrack(s, { x: 930, z: 600, dx: 1, dz: 0 });
+    const q = s.path.pose(s.tram.s); expect(Math.hypot(q.x - 930, q.z - 600)).toBeLessThan(40); expect(q.dx).toBeGreaterThan(-0.1);
+    s.tram.setNotch(3); for (let t = 0; t < 3; t += 0.02) s.step(0.02); expect(s.tram.v).toBeGreaterThan(1);
+  });
+});

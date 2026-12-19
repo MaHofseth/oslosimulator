@@ -1,0 +1,6 @@
+node_modules
+dist
+.DS_Store
+# Raw map downloads, 75 MB: npm run map:fetch gets them again
+data/raw
+.claude

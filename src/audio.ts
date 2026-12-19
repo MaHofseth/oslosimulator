@@ -1,0 +1,235 @@
+import { CarSound, type CarHeard } from './car/sound';
+import { ShopMusic } from './shop/music';
+import type { Tram, Weather } from './sim/tram';
+import { voiceFile } from './voicefile';
+
+/** Everything is synthesised here except the stop announcements, which are recorded by tools/voice.mjs. */
+export class Sound {
+  private ctx?: AudioContext;
+  private out!: GainNode;
+  private hum!: { osc: OscillatorNode[]; gain: GainNode };
+  private roll!: { filter: BiquadFilterNode; gain: GainNode };
+  private squeal!: { osc: OscillatorNode; gain: GainNode };
+  private rain!: GainNode;
+  private noise?: AudioBuffer;
+  /** Everything that sounds all the time, of the tram and of the fagleder's car. Only one of them is let through. */
+  private train!: GainNode;
+  private van!: CarSound;
+  private music!: ShopMusic;
+  private hooter!: GainNode;
+  private sand!: GainNode;
+  /** Another tram going by. */
+  private passing!: { filter: BiquadFilterNode; gain: GainNode; osc: OscillatorNode };
+  private hooting = false;
+  /** When the next beep at the doors, and the next stroke of the bell during farebrems, may sound. */
+  private beepAt = 0;
+  private ringAt = 0;
+  /** Since when there has been nothing to hear; a while later the whole audio clock stops. */
+  private quietSince?: number;
+  private asleep = false;
+  muted = false;
+  private speech?: AudioBufferSourceNode;
+  private turn = 0;
+
+  /** Browsers only allow audio after a click or key press, so this runs from the start button. */
+  start(): void {
+    // What was being said when the last shift was left must not go on in this one.
+    this.turn++;
+    this.speech?.stop(); this.speech = undefined;
+    if (this.ctx) { this.van.engine.reset(); this.sleep(false); return; }
+    const ctx = (this.ctx = new AudioContext());
+    this.out = ctx.createGain();
+    this.out.gain.value = this.muted ? 0 : 0.6;
+    this.out.connect(ctx.destination);
+    const gain = (to: AudioNode) => { const g = ctx.createGain(); g.gain.value = 0; g.connect(to); return g; };
+
+    this.train = gain(this.out);
+
+    const humGain = gain(this.train);
+    const soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 900; soft.connect(humGain);
+    const osc = [1, 2.01, 3.98].map((_, i) => { const o = ctx.createOscillator(); o.type = i ? 'sine' : 'triangle'; o.connect(soft); o.start(); return o; });
+    this.hum = { osc, gain: humGain };
+
+    const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    this.noise = noise;
+    const loop = (type: BiquadFilterType, f: number, to: AudioNode) => {
+      const src = ctx.createBufferSource(); src.buffer = noise; src.loop = true;
+      const filter = ctx.createBiquadFilter(); filter.type = type; filter.frequency.value = f;
+      src.connect(filter).connect(to); src.start(); return filter;
+    };
+    const rollGain = gain(this.train);
+    this.roll = { filter: loop('lowpass', 200, rollGain), gain: rollGain };
+    this.rain = gain(this.out);
+    loop('highpass', 2500, this.rain);
+
+    const sg = gain(this.train), so = ctx.createOscillator();
+    so.type = 'sawtooth'; so.frequency.value = 1900; so.connect(sg); so.start();
+    this.squeal = { osc: so, gain: sg };
+
+    const horn = (to: AudioNode, tones: number[], cut: number) => {
+      const g = gain(to), soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = cut; soft.connect(g);
+      for (const f of tones) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(soft); o.start(); }
+      return g;
+    };
+    const by = gain(this.out), song = ctx.createOscillator(), low = ctx.createGain();
+    song.type = 'triangle'; low.gain.value = 0.22; song.connect(low).connect(by); song.start();
+    this.passing = { filter: loop('lowpass', 260, by), gain: by, osc: song };
+    this.hooter = horn(this.train, [294, 370], 1800);
+    this.sand = gain(this.train);
+    loop('highpass', 4200, this.sand);
+
+    this.van = new CarSound(ctx, this.out, noise, (level) => this.burst(260, 50, 0.55 * level, 0.22));
+    this.music = new ShopMusic(ctx, this.out, noise);
+    // Nothing is drawn in a hidden tab, so update() would never get to silence it.
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.sleep(true); });
+  }
+
+  /** Stops the audio clock and everything on it, or lets it go on where it was. */
+  private sleep(on: boolean): void {
+    if (!this.ctx) return;
+    this.quietSince = undefined;
+    if (on) { this.hooting = false; for (const { gain } of [this.hooter, this.van.horn]) { gain.cancelScheduledValues(0); gain.value = 0; } }
+    if (on === this.asleep) return;
+    this.asleep = on;
+    void (on ? this.ctx.suspend() : this.ctx.resume());
+  }
+
+  /** Opens the way for the tram or the car, and minds the clock. False when there is nothing more to do. */
+  private listen(to: 'train' | 'car' | 'foot', quiet: boolean): boolean {
+    if (!this.ctx) return false;
+    if (this.asleep) { if (quiet || document.hidden) return false; this.sleep(false); }
+    const t = this.ctx.currentTime;
+    this.train.gain.setTargetAtTime(to === 'train' ? 1 : 0, t, 0.03);
+    this.van.bus.gain.setTargetAtTime(to === 'car' && !quiet ? 1 : 0, t, 0.03);
+    if (to !== 'foot') this.music.update(0, 0);
+    if (to !== 'train' || quiet) this.hooting = false; // a key let go of elsewhere is never heard of here
+    if (!quiet) this.quietSince = undefined;
+    else if (t - (this.quietSince ??= t) > 1.5) { this.sleep(true); return false; } // bells have rung out by now
+    return true;
+  }
+
+  /** In the fagleder's car, every frame instead of update(). */
+  drive(car: CarHeard, weather: Weather, quiet: boolean): void {
+    if (!this.listen('car', quiet)) return;
+    const t = this.ctx!.currentTime;
+    this.rain.gain.setTargetAtTime(weather === 'rain' && !quiet ? 0.035 : 0, t, 0.06);
+    if (quiet) return;
+    this.van.update(car, weather);
+    if (car.v < -0.3 && t >= this.beepAt) { this.strike([1250], 0.05, 0.4); this.beepAt = t + 0.9; }
+  }
+
+  /** On foot, every frame instead of update(). `shop`: metres to the record shop's door, less than 0 inside. */
+  walk(shop: number, weather: Weather, quiet: boolean): void {
+    if (!this.listen('foot', quiet)) return;
+    const inside = shop < 0, t = this.ctx!.currentTime;
+    this.rain.gain.setTargetAtTime(weather === 'rain' && !quiet ? (inside ? 0.006 : 0.035) : 0, t, 0.1);
+    this.music.update(quiet || shop > 30 ? 0 : inside ? 0.5 : 0.4 / (1 + shop * 0.25), inside ? 1 : 0.25 / (1 + shop * 0.3));
+  }
+  footstep(soft: boolean): void { this.burst(soft ? 700 : 1500, 110, soft ? 0.09 : 0.13, 0.09); }
+  /** Cardboard against cardboard. */
+  pick(): void { this.burst(5200, 900, 0.12, 0.12); }
+  /** A door nobody has oiled. */
+  hinge(): void { this.burst(1800, 700, 0.07, 0.5); this.strike([620, 655], 0.03, 0.4, 0.05); this.burst(420, 120, 0.12, 0.12); }
+  scan(): void { this.strike([1980], 0.1, 0.09); }
+  paid(): void { this.strike([1320], 0.12, 0.14); this.strike([1760], 0.14, 0.3, 0.13); }
+  alarm(): void { for (const d of [0, 0.24, 0.48]) this.strike([2350, 2810], 0.14, 0.2, d); }
+
+  /** `loose`: off its rails, where the wheels grind along the street. */
+  update(tram: Tram, curvature: number, raining: boolean, quiet: boolean, loose = false): void {
+    if (!this.listen('train', quiet)) return;
+    const t = this.ctx!.currentTime, set = (p: AudioParam, v: number) => p.setTargetAtTime(quiet ? 0 : v, t, 0.08);
+    const speed = Math.min(1, tram.v / 14), work = Math.min(1, Math.abs(tram.effort) / 1.2);
+    this.hum.osc.forEach((o, i) => o.frequency.setTargetAtTime((70 + tram.v * 34) * [1, 2.01, 3.98][i], t, 0.05));
+    set(this.hum.gain.gain, tram.v > 0.1 ? 0.05 + work * 0.13 : 0.012);
+    this.roll.filter.frequency.setTargetAtTime(loose ? 320 + speed * 1500 : 140 + speed * 700, t, 0.1);
+    set(this.roll.gain.gain, speed * 0.5);
+    const tight = Math.max(0, Math.abs(curvature) - 1 / 70) * 40;
+    this.squeal.osc.frequency.setTargetAtTime(1700 + tram.v * 50 + Math.sin(t * 9) * 60, t, 0.05);
+    set(this.squeal.gain.gain, raining ? 0 : Math.min(0.02, tight * speed * 0.05)); // wet rails are quiet rails
+    set(this.rain.gain, raining ? 0.035 : 0);
+    set(this.sand.gain, tram.sanding ? 0.05 : 0);
+    this.hooter.gain.setTargetAtTime(this.hooting ? 0.22 : 0, t, 0.02);
+    if (quiet) return;
+    const opening = tram.doorsOpen && tram.doors < 1, closing = !tram.doorsOpen && tram.doors > 0;
+    if ((opening || closing) && t >= this.beepAt) { this.strike([closing ? 2100 : 1750], 0.07, 0.09); this.beepAt = t + (closing ? 1 / 6 : 1 / 2) - 0.01; }
+    if (tram.farebrems && tram.v > 0 && t >= this.ringAt) { this.bell(true); this.ringAt = t + 0.6; }
+  }
+
+  /** The nearest of the other trams: how far from the ear, and how fast. Every frame, or it stays as it was. */
+  passes(away: number, v: number, quiet: boolean): void {
+    if (!this.ctx || this.asleep) return;
+    const t = this.ctx.currentTime, speed = Math.min(1, v / 14);
+    this.passing.gain.gain.setTargetAtTime(quiet || v < 0.2 ? 0 : (0.1 + speed * 0.5) / (1 + (away / 14) ** 2), t, 0.1);
+    this.passing.filter.frequency.setTargetAtTime(150 + speed * 700, t, 0.1);
+    this.passing.osc.frequency.setTargetAtTime(70 + v * 34, t, 0.08);
+  }
+
+  private strike(freqs: number[], level: number, decay: number, delay = 0): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + delay;
+    freqs.forEach((f, i) => {
+      const o = this.ctx!.createOscillator(), g = this.ctx!.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(level / (i + 1), t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + decay / (1 + i * 0.4));
+      o.connect(g).connect(this.out); o.start(t); o.stop(t + decay);
+    });
+  }
+
+  /** A burst of noise that closes down from one pitch to another. */
+  private burst(from: number, to: number, level: number, decay: number): void {
+    if (!this.ctx || !this.noise) return;
+    const t = this.ctx.currentTime, src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'lowpass';
+    f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + decay);
+    g.gain.setValueAtTime(level, t); g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    src.connect(f).connect(g).connect(this.out); src.start(t, Math.random()); src.stop(t + decay);
+  }
+  /** Sheet metal, and then what comes of it. `level` falls with distance. */
+  crash(level: number): void { this.burst(5000, 400, 0.7 * level, 0.35); this.strike([310, 742, 1270], 0.25 * level, 0.4); }
+  shot(): void { this.burst(7000, 130, 0.75, 0.32); this.strike([96, 61], 0.4, 0.16); }
+  boom(level: number): void { this.burst(1400, 45, 1.3 * level, 1.5); this.strike([52, 41], 0.8 * level, 0.9); }
+
+  // Bell overtones are deliberately not whole multiples; that is what makes metal sound like metal.
+  /** Two strokes, or `fast` for a run of short ones. */
+  bell(fast = false): void { for (const d of fast ? [0, 0.12, 0.24, 0.36, 0.48] : [0, 0.17]) this.strike([1050, 2470, 3890, 5670], fast ? 0.3 : 0.4, fast ? 0.5 : 1.1, d); }
+  /** Sounds from true until false, or until the game is paused or left. */
+  horn(on: boolean): void { this.hooting = on; }
+  /** The door motors; update() adds the beeps. */
+  doors(): void { this.burst(1100, 260, 0.16, 0.5); }
+  /** Somebody on board wants to get off. */
+  request(): void { this.strike([1318, 2637], 0.1, 0.5); }
+  points(): void { this.strike([240, 610], 0.2, 0.12); this.strike([190, 520], 0.25, 0.15, 0.09); }
+  chime(): void { this.strike([523], 0.16, 0.7); this.strike([784], 0.16, 0.9, 0.22); }
+
+  /** Plays the chime, then the recorded announcement. Without a recording there is only the chime. */
+  async announce(stop: string, last: boolean): Promise<void> {
+    this.chime();
+    await this.say(voiceFile(stop, last), 0.9);
+  }
+
+  /** Plays a recording from public/voice. It cuts short the one before it. */
+  async say(file: string, delay = 0): Promise<void> {
+    const { ctx } = this, turn = ++this.turn;
+    if (!ctx) return;
+    const at = ctx.currentTime + delay;
+    try {
+      const reply = await fetch(`${import.meta.env.BASE_URL}voice/${file}`);
+      if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
+      const buffer = await ctx.decodeAudioData(await reply.arrayBuffer());
+      if (turn !== this.turn) return; // a newer announcement has taken over
+      this.speech?.stop();
+      const source = (this.speech = ctx.createBufferSource()), gain = ctx.createGain();
+      source.buffer = buffer; gain.gain.value = 1.5;
+      source.connect(gain).connect(this.out); source.start(Math.max(at, ctx.currentTime));
+    } catch (e) { console.warn(`No recording ${file}:`, e); }
+  }
+
+  toggleMute(): boolean {
+    this.muted = !this.muted;
+    if (this.ctx) this.out.gain.setTargetAtTime(this.muted ? 0 : 0.6, this.ctx.currentTime, 0.02);
+    return this.muted;
+  }
+}

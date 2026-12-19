@@ -1,0 +1,93 @@
+import type { ChunkData, NetworkData } from '../map';
+
+/** One cell of the world grid. Cells the map does not cover are filled in from their neighbours' edges. */
+export interface Cell { key: string; i: number; j: number; n: number; h: Float32Array; data?: ChunkData }
+
+const REACH = 1300; // how far known heights influence the filled-in land, metres
+
+/** Loads chunk files and answers height questions across chunk borders. */
+export class Terrain {
+  readonly size: number;
+  private readonly known: Set<string>;
+  private readonly files = new Map<string, Promise<Cell>>();
+  readonly cells = new Map<string, Cell>();
+
+  constructor(net: NetworkData, private readonly base: string) {
+    this.size = net.chunkSize;
+    this.known = new Set(net.chunks);
+  }
+
+  load(key: string): Promise<Cell> {
+    let p = this.files.get(key);
+    if (!p) {
+      p = this.known.has(key) ? this.fetch(key) : this.fill(key);
+      this.files.set(key, p);
+      p.then((c) => { if (this.files.get(key) === p) this.cells.set(key, c); }, () => this.files.delete(key));
+    }
+    return p;
+  }
+
+  /** Loads a cell and the mapped ones touching it, so heights and slopes are right up to its border. */
+  async around(key: string): Promise<Cell> {
+    const [i, j] = key.split('_').map(Number), need: Promise<Cell>[] = [];
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const k = `${i + a}_${j + b}`;
+      if ((a || b) && this.known.has(k)) need.push(this.load(k));
+    }
+    await Promise.allSettled(need);
+    return this.load(key);
+  }
+
+  forget(x: number, z: number, beyond: number): void {
+    for (const key of this.files.keys()) {
+      const [i, j] = key.split('_').map(Number);
+      if (Math.hypot((i + 0.5) * this.size - x, (j + 0.5) * this.size - z) > beyond) { this.files.delete(key); this.cells.delete(key); }
+    }
+  }
+
+  height(x: number, z: number): number | undefined {
+    const i = Math.floor(x / this.size), j = Math.floor(z / this.size);
+    const c = this.cells.get(`${i}_${j}`);
+    return c && bilinear(c.h, c.n, this.size, x - i * this.size, z - j * this.size);
+  }
+
+  private async fetch(key: string): Promise<Cell> {
+    const res = await fetch(`${this.base}map/chunks/${key}.json`);
+    if (!res.ok) throw new Error(`chunk ${key}: HTTP ${res.status}`);
+    const data: ChunkData = await res.json(), [i, j] = key.split('_').map(Number);
+    return { key, i, j, n: data.terrain.n, h: Float32Array.from(data.terrain.h, (v) => v / 100), data };
+  }
+
+  private async fill(key: string): Promise<Cell> {
+    const [i, j] = key.split('_').map(Number), { size } = this, near: Promise<Cell>[] = [];
+    const r = Math.ceil(REACH / size);
+    for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+      const k = `${i + a}_${j + b}`;
+      if (this.known.has(k) && gap(i, j, i + a, j + b) * size < REACH) near.push(this.load(k));
+    }
+    const cells = (await Promise.allSettled(near)).flatMap((c) => (c.status === 'fulfilled' ? [c.value] : []));
+    const n = cells[0]?.n ?? 50, h = new Float32Array((n + 1) ** 2);
+    for (let b = 0, k = 0; b <= n; b++) for (let a = 0; a <= n; a++, k++) {
+      const x = (i + a / n) * size, z = (j + b / n) * size;
+      let sum = 0, weight = 0;
+      for (const c of cells) {
+        const cx = Math.max(0, Math.min(size, x - c.i * size)), cz = Math.max(0, Math.min(size, z - c.j * size));
+        const d = Math.hypot(x - c.i * size - cx, z - c.j * size - cz);
+        if (d >= REACH) continue;
+        const w = (1 / (d + 0.01) - 1 / REACH) ** 2;
+        sum += w * bilinear(c.h, c.n, size, cx, cz); weight += w;
+      }
+      h[k] = weight ? sum / weight : 0;
+    }
+    return { key, i, j, n, h };
+  }
+}
+
+const gap = (i: number, j: number, a: number, b: number) => Math.hypot(Math.max(0, Math.abs(i - a) - 1), Math.max(0, Math.abs(j - b) - 1));
+
+/** Height at (x, z) metres from the corner of a square grid of (n + 1)^2 samples. */
+export function bilinear(h: Float32Array, n: number, size: number, x: number, z: number): number {
+  const fx = Math.max(0, Math.min(n - 1e-6, (x / size) * n)), fz = Math.max(0, Math.min(n - 1e-6, (z / size) * n));
+  const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * (n + 1) + i;
+  return (h[k] * (1 - u) + h[k + 1] * u) * (1 - v) + (h[k + n + 1] * (1 - u) + h[k + n + 2] * u) * v;
+}

@@ -1,0 +1,25 @@
+{
+  "name": "oslo-tram-sim",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "map:fetch": "node tools/fetch.mjs routes && node tools/fetch.mjs osm && node tools/fetch.mjs areas && node tools/fetch.mjs elevation",
+    "map:build": "node tools/build-map.mjs",
+    "timetable": "node tools/timetable.mjs",
+    "voice": "node tools/voice.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
