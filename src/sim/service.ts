@@ -81,6 +81,8 @@ export class Service {
   private called = new Map<number, { for: number; aspect: Aspect }>();
   /** Passengers a stop has when full, when it was last emptied, and how many were shut out then. */
   private crowds = new Map<number, { full: number; since: number; left: number }>();
+  /** Everybody who got on and off so far, for whoever draws them. */
+  readonly flow = { on: 0, off: 0 };
   /** How many got on at the stop being served. */
   private boarded = 0;
   /** The stop last served, for opening the doors there again: where the tram stood, and the seconds of boarding that were left. */
@@ -265,7 +267,8 @@ export class Service {
   // --- doors and stops ---
 
   private whoGetsOff() { return { share: 0.1 + this.random() * 0.25, ahead: 120 + this.random() * 280 }; }
-  private get gettingOff(): number {
+  /** How many get off at the next stop. */
+  get gettingOff(): number {
     const { passengers } = this.tram, last = this.mode.kind === 'line' && this.next === this.route.length - 1;
     return last ? passengers : Math.round(passengers * this.alighting.share);
   }
@@ -279,7 +282,7 @@ export class Service {
       if (!this.served || !stop) return this.onDoors(false);
       if (this.boarding > 0) {
         const left = Math.min(this.boarded, Math.ceil(this.boarding / 0.5));
-        tram.passengers -= left;
+        tram.passengers -= left; this.flow.on -= left;
         if (left) {
           this.crowds.get(stop.site.id)!.left = left;
           this.onNotice({ text: `Doors closed early, ${left} left behind`, tone: 'bad' });
@@ -315,7 +318,7 @@ export class Service {
   /** Lets on everyone waiting whom there is room for. */
   private board(site: number): number {
     const { tram } = this, waiting = this.waiting(site), on = Math.min(waiting, TRAM.capacity - tram.passengers);
-    tram.passengers += on;
+    tram.passengers += on; this.flow.on += on;
     Object.assign(this.crowds.get(site)!, { since: this.time, left: waiting - on });
     return on;
   }
@@ -328,7 +331,7 @@ export class Service {
     const off = this.gettingOff;
     this.stopRequested = false;
     this.alighting = this.whoGetsOff();
-    tram.passengers -= off;
+    tram.passengers -= off; this.flow.off += off;
     const on = this.boarded = last ? 0 : this.board(id);
     this.boarding = 5 + (on + off) * 0.25;
 

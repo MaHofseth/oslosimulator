@@ -4,6 +4,8 @@ import type { Weather } from '../sim/tram';
 import { BigDipper } from './areas/bigdipper';
 import { Bjorvika } from './areas/bjorvika';
 import { KarlJohan } from './areas/karljohan';
+import { KarlJohansGate } from './areas/karljohansgate';
+import type { Passing } from './areas/karljohansgate/crowd';
 import { Stortorvet } from './areas/stortorvet';
 import { Vestbanen } from './areas/vestbanen';
 
@@ -13,7 +15,8 @@ export interface Area {
   /** Coarse shapes for the camera to collide with. They are never drawn. */
   readonly solids: THREE.Object3D[];
   setWeather(w: Weather): void;
-  update(camera: THREE.Vector3): void;
+  /** `dt` is the time since the last frame, 0 while the game stands still, and `passing` what people in the street make way for. */
+  update(camera: THREE.Vector3, dt?: number, passing?: readonly Passing[]): void;
 }
 
 export class Areas implements Area {
@@ -25,11 +28,12 @@ export class Areas implements Area {
 
   constructor(net: NetworkData) {
     this.dipper = new BigDipper(net);
-    this.all = [this.dipper, new KarlJohan(net), new Vestbanen(net), new Bjorvika(net), new Stortorvet(net)];
+    const square = new KarlJohan(net);
+    this.all = [this.dipper, square, new KarlJohansGate(net, square), new Vestbanen(net), new Bjorvika(net), new Stortorvet(net)];
     this.solids = this.all.flatMap((a) => a.solids);
     this.group.add(...this.all.map((a) => a.group));
   }
 
   setWeather(w: Weather): void { for (const a of this.all) a.setWeather(w); }
-  update(camera: THREE.Vector3): void { for (const a of this.all) a.update(camera); }
+  update(camera: THREE.Vector3, dt = 0, passing?: readonly Passing[]): void { for (const a of this.all) a.update(camera, dt, passing); }
 }

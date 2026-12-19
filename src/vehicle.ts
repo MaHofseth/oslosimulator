@@ -2,17 +2,18 @@ import { suburban } from './sim/rules';
 import * as THREE from 'three';
 import type { RailView } from './sim/types';
 import type { Livery } from './menu';
+import type { Service } from './sim/service';
 import type { Tram } from './sim/tram';
 import { CabControls, type CabControl, type Shown, type Trip } from './vehicle/cab';
 import { Christmas } from './vehicle/christmas';
 import { Lights } from './vehicle/lights';
 import { Mirrors } from './vehicle/mirrors';
+import { Saloon } from './vehicle/saloon';
 import { Signs } from './vehicle/signs';
-import { DOORS, EYE, HALF_WHEELBASE, K, LEAF, PIVOTS, SECTIONS, sl18 } from './vehicle/sl18';
-
-/** Height of the rail head above the track position. */
-const RAIL = 0.07;
-const yaw = (dx: number, dz: number) => Math.atan2(-dx, -dz); // local -z along travel
+import { frames, lay } from './vehicle/plan';
+import { Riders } from './vehicle/riders';
+import { slid } from './vehicle/riders/plan';
+import { DOORS, EYE, K, LEAF, SECTIONS, sl18 } from './vehicle/sl18';
 
 /** An SL18 tram and its cab interior. Purely visual: position comes from the simulation. */
 export class Vehicle {
@@ -26,12 +27,15 @@ export class Vehicle {
   private readonly doors: { section: number; x: number; z: number; dir: number; width: number; leaf: number; at: number }[] = [];
   private readonly leaves: THREE.InstancedMesh[][];
   private doorGap = 0;
+  private readonly lies = frames();
   private readonly signs: Signs;
   private readonly skeleton: THREE.Skeleton;
   private readonly bellows: THREE.Object3D;
   /** Only the tram being driven needs working controls and mirrors. */
   private driver?: { controls: CabControls; mirrors: Mirrors; lights: Lights };
   private christmas?: Christmas;
+  private people?: Riders;
+  private saloon?: Saloon;
   private destination = { line: '', text: 'Ikke i trafikk' };
   private points: Shown['points'];
   private trip?: Trip;
@@ -98,6 +102,11 @@ export class Vehicle {
 
   /** The next stops and how late the tram is, for the timetable screen. Nothing when not on a line. */
   setTrip(trip?: Trip): void { this.trip = trip; }
+  /** Somebody walks about in or near it, and gets to see what its inside is really like. */
+  furnish(on: boolean): void {
+    if (on) (this.saloon ??= new Saloon(this.sections)).show(this.destination.line, this.destination.text, this.trip);
+    if (this.saloon) this.saloon.visible = on;
+  }
   /** Somebody on board wants to get off. */
   setStopRequest(on: boolean): void { this.stopRequest = on; }
 
@@ -112,14 +121,21 @@ export class Vehicle {
     if (this.christmas) this.christmas.group.visible = l === 'christmas';
   }
 
+  /** The passengers: who sits where, comes in and gets off. */
+  get riders(): Riders { if (!this.people) this.group.add((this.people = new Riders(this.sections)).mesh); return this.people; }
+  /** They go on as long as dt does. Call after `update` and once the camera is in place. */
+  ride(service: Service, dt: number, camera: THREE.Camera, cab: boolean): void { this.riders.ride(service, dt, this.doorGap, this.doorSide, camera, cab); }
+  /** Another tram's, seated: only when somebody is near enough to see them. */
+  seat(service: Service, near: boolean): void { if (near) this.riders.sit(service); else this.people?.hide(); }
+
   /** Draws the next of the mirror screen's two pictures. Call once a frame in the cab, before drawing the scene. */
   renderMirrors(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
     if (!this.driver) return;
     const front = this.sections[0], shown = front.visible, cab = this.cab.visible;
-    front.visible = true; this.cab.visible = false;
+    front.visible = true; this.cab.visible = false; this.people?.whole(true);
     this.group.updateWorldMatrix(true, true);
     this.driver.mirrors.render(renderer, scene);
-    front.visible = shown; this.cab.visible = cab;
+    front.visible = shown; this.cab.visible = cab; this.people?.whole(false);
   }
 
   /** Its sections as they lie, for blowing it up. */
@@ -127,6 +143,7 @@ export class Vehicle {
   /** Draws the sections wherever they fly, or as a whole tram again. */
   strew(pieces?: readonly { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; gone: boolean }[]): void {
     this.bellows.visible = !pieces; // it would stretch from one to the next
+    this.people?.hide(); // they are out already, by parachute
     this.cab.visible = !pieces;
     this.sections.forEach((s, i) => {
       const p = pieces?.[i];
@@ -142,9 +159,8 @@ export class Vehicle {
 
   update(tram: Tram, limit: number, insideCab: boolean, dt: number): void {
     const s = this.sections;
-    SECTIONS.forEach((q, i) => { if (q.bogie) this.rest(s[i], tram.s - (q.centre - HALF_WHEELBASE) * K, tram.s - (q.centre + HALF_WHEELBASE) * K); });
-    hang(s[1], s[0], PIVOTS[0] - SECTIONS[0].centre, s[2], PIVOTS[1] - SECTIONS[2].centre);
-    hang(s[3], s[2], PIVOTS[2] - SECTIONS[2].centre, s[4], PIVOTS[3] - SECTIONS[4].centre);
+    lay((back) => this.track.pose(tram.s - back), this.lies);
+    this.lies.forEach((f, i) => { s[i].position.set(f.x, f.y, f.z); s[i].rotation.set(f.pitch, f.yaw, 0, 'YXZ'); });
 
     // The view swings with the first section's body, not with the bare track.
     s[0].visible = !insideCab;
@@ -173,17 +189,11 @@ export class Vehicle {
     if (this.christmas?.group.visible) this.christmas.update(dt);
   }
 
-  /** Rests a rigid section on the track at two points, as its bogie does. */
-  private rest(o: THREE.Object3D, front: number, rear: number): void {
-    const a = this.track.pose(front), b = this.track.pose(rear);
-    span(o, a.x, a.y + RAIL, a.z, b.x, b.y + RAIL, b.z);
-  }
-
   /** Doors first push out clear of the body, then slide apart along it. */
   private placeDoors(): void {
     for (const s of this.sections) s.updateMatrix();
     for (const d of this.doors) {
-      const t = d.x === this.doorSide ? this.doorGap : 0, out = Math.min(1, t * 4), along = THREE.MathUtils.smoothstep(t, 0.15, 1);
+      const t = d.x === this.doorSide ? this.doorGap : 0, out = Math.min(1, t * 4), along = slid(t);
       if (d.x < 0) leafAt.makeRotationY(Math.PI); else leafAt.identity();
       leafAt.scale(stretch.set(1, 1, d.width / LEAF)).setPosition(d.x * out * 0.07, 0, d.z + d.dir * along * (d.width - 0.04));
       leafAt.premultiply(this.sections[d.section].matrix);
@@ -193,17 +203,4 @@ export class Vehicle {
   }
 }
 
-const leafAt = new THREE.Matrix4(), stretch = new THREE.Vector3(), p = new THREE.Vector3(), q = new THREE.Vector3();
-
-function span(o: THREE.Object3D, ax: number, ay: number, az: number, bx: number, by: number, bz: number): void {
-  const dx = ax - bx, dz = az - bz;
-  o.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
-  o.rotation.set(Math.atan2(ay - by, Math.hypot(dx, dz)), yaw(dx, dz), 0, 'YXZ');
-}
-
-/** Hangs a section without wheels between the joints on its two neighbours. */
-function hang(o: THREE.Object3D, ahead: THREE.Object3D, ahead_z: number, behind: THREE.Object3D, behind_z: number): void {
-  p.set(0, 0, ahead_z * K).applyEuler(ahead.rotation).add(ahead.position);
-  q.set(0, 0, behind_z * K).applyEuler(behind.rotation).add(behind.position);
-  span(o, p.x, p.y, p.z, q.x, q.y, q.z);
-}
+const leafAt = new THREE.Matrix4(), stretch = new THREE.Vector3();

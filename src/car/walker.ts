@@ -1,4 +1,5 @@
 /** Somebody on foot: the fagleder out of the van, or the driver out of the tram. No graphics here; the ground answers the same questions as for the van. */
+import type { Aboard } from './aboard';
 import type { Platform } from '../world/stops/layout';
 import { KERBS, type CityGround } from './ground';
 import type { Contact, Ground } from './physics';
@@ -42,6 +43,8 @@ export class Walker {
   /** Distance walked, for the bobbing of the eyes and the sound of the steps. */
   walked = 0;
   private vx = 0; private vz = 0; private fall = 0;
+  /** The tram they can walk into. While they are in it, it and not the city says where there is room. */
+  tram?: Aboard;
 
   constructor(private readonly ground: Ground) {}
 
@@ -59,6 +62,9 @@ export class Walker {
     return h !== undefined && h > SHORE && !this.ground.touch(x, z, WALK.r, h + KNEE, h + 1.8);
   }
 
+  private readonly room = (x: number, z: number, y: number) => this.free(x, z, y);
+  private readonly below = (x: number, z: number, y: number) => this.ground.height(x, z, y);
+
   step(dt: number, c: Readonly<Steps>): void {
     const { dx, dz } = this, l = Math.max(1, Math.hypot(c.ahead, c.side)), v = (c.run ? WALK.run : WALK.speed) / l;
     const wx = (dx * c.ahead - dz * c.side) * v, wz = (dz * c.ahead + dx * c.side) * v, k = Math.min(1, dt * 12);
@@ -66,6 +72,11 @@ export class Walker {
     if (!c.ahead && !c.side && this.speed < 0.05) this.vx = this.vz = 0;
     const n = Math.max(1, Math.ceil((this.speed * dt) / 0.1)); // short steps, or a thin wall could be jumped over
     for (let i = 0; i < n; i++) this.move((this.vx * dt) / n, (this.vz * dt) / n);
+    const { tram } = this;
+    if (tram?.inside && !(tram.squeeze(this, dt, this.room) && !tram.inside)) {
+      this.y += (tram.height(this.below) - this.y) * Math.min(1, dt * 14); this.fall = 0;
+      return;
+    }
     const h = this.ground.height(this.x, this.z, this.y);
     if (h === undefined) return;
     if (h < this.y - STEP || this.fall) { this.fall += 9.81 * dt; this.y = Math.max(h, this.y - this.fall * dt); if (this.y === h) this.fall = 0; }
@@ -84,6 +95,7 @@ export class Walker {
 
   private move(mx: number, mz: number): void {
     if (!mx && !mz) return;
+    if (this.tram?.inside) { this.walked += this.tram.walk(this, mx, mz, this.room); return; }
     const { x, z } = this;
     this.x += mx; this.z += mz;
     let hit: Contact | undefined;
@@ -92,5 +104,6 @@ export class Walker {
     // Wedged in a corner, thrown to the far side of a wall, at the shore, or where the city has not been loaded.
     if (hit || h === undefined || h < SHORE || Math.hypot(this.x - x, this.z - z) > Math.hypot(mx, mz) + WALK.r) { this.x = x; this.z = z; return; }
     this.walked += Math.hypot(this.x - x, this.z - z);
+    this.tram?.step(this, mx, mz);
   }
 }

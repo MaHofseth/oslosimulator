@@ -4,14 +4,20 @@ import type { Weather } from '../sim/tram';
 import { Atlas, MINUTE_STEP, MINUTES } from './stops/atlas';
 import { buildPlatform, Builder, Faces, type Area } from './stops/build';
 import { layout, surface, type Platform } from './stops/layout';
-import { Crowd, Folk, Wardrobe } from './stops/people';
+import { Crowd, Folk, wardrobe } from './stops/people';
+import { DOORS, K } from '../vehicle/plan';
+import type { Alighted, Riders } from '../vehicle/riders';
 
 /** Fog hides everything beyond these distances, so areas further away need not be drawn. */
 const SIGHT: Record<Weather, number> = { clear: 960, rain: 540, snow: 390 };
 const AREA = 450, WALK = 1.35;
+/** People start for the door this long before they count as being on board, in passengers; and the seconds between two at one door. */
+const LEAD = 3, APART = 0.5;
 
-/** Someone on the move: to the doors, or to their place on the platform. */
-interface Walker { slot: number; x: number; y: number; z: number; yaw: number; stride: number; gx: number; gz: number; goal: 'door' | 'board' | 'place'; door: number }
+/** Someone on the move: to the doors, or to their place on the platform. `way` is the side of the middle of the door. */
+interface Walker { slot: number; x: number; y: number; z: number; yaw: number; stride: number; gx: number; gz: number; goal: 'door' | 'board' | 'place'; door: number; way: number }
+/** Someone who has got off and walks away along a platform, `r` from the middle of the track. */
+interface Leaver extends Alighted { p: Platform; q: number; r: number; far: number; dir: number; stride: number; speed: number }
 interface Place {
   p: Platform;
   folk: Folk;
@@ -34,14 +40,19 @@ export class Stops {
   readonly group = new THREE.Group();
   readonly platforms: Platform[];
   /** Middle of each door, metres behind the front of the tram. */
-  doors = [3.1, 9.2, 13, 21, 24.8, 30.9];
+  readonly doors = DOORS.map((d) => d.d * K);
   /** How far past the marker the front of the tram stands, if known. */
   overshoot = 0;
 
   private places: Place[];
   private blocks: Block[] = [];
   private walking: Crowd;
-  private wardrobe = new Wardrobe();
+  private leavers: Leaver[] = [];
+  /** Where a tram was served last, and how long ago somebody went in at each of its doors. */
+  private served?: Place;
+  private readonly since = DOORS.map(() => Infinity);
+  private car?: Riders;
+  private wardrobe = wardrobe();
   private snow = { value: 0 };
   private wet = { value: 0 };
   private weather: Weather = 'clear';
@@ -88,7 +99,7 @@ export class Stops {
       group.add(m);
     }
     this.places = byId.filter(Boolean);
-    this.walking = new Crowd(this.wardrobe, 80, new THREE.Vector3());
+    this.walking = new Crowd(this.wardrobe, 150, new THREE.Vector3());
     this.group.add(this.walking.mesh);
     for (const b of this.blocks) for (const m of b.group.children) { m.updateMatrix(); m.matrixAutoUpdate = false; }
     this.setWeather('clear');
@@ -104,12 +115,15 @@ export class Stops {
 
   /**
    * `waiting` gives the number of passengers at a site; `boarding` the site being served and how many are left to board.
-   * People near the camera never vanish: they only leave by walking into the tram.
+   * People near the camera never vanish: they only leave by walking into the tram. `dt` is 0 while paused. `car` has
+   * those on board: it takes over whoever goes in, and hands over whoever gets off.
    */
-  update(camera: THREE.Vector3, waiting: (site: number) => number, boarding: { site: number; left: number } | undefined): void {
-    const now = performance.now() / 1000, dt = Math.min(0.1, Math.max(0, now - this.clock));
-    this.clock = now;
-    this.wardrobe.time.value = now % 10000;
+  update(camera: THREE.Vector3, waiting: (site: number) => number, boarding: { site: number; left: number } | undefined, dt?: number, car?: Riders): void {
+    const now = performance.now() / 1000;
+    dt ??= Math.min(0.1, Math.max(0, now - this.clock));
+    this.clock = now; this.car = car;
+    this.wardrobe.time.value = (this.wardrobe.time.value + dt) % 10000;
+    for (let i = 0; i < this.since.length; i++) this.since[i] += dt;
     const jumped = camera.distanceTo(this.last) > 300; // a new shift somewhere else. Changing cameras moves less than this
     if (jumped) this.overshoot = 0;
     this.last.copy(camera);
@@ -121,15 +135,28 @@ export class Stops {
       const count = Math.min(p.here.length, Math.max(0, Math.round(waiting(p.p.site.id)) || 0));
       const near = !jumped && Math.hypot(p.x - camera.x, p.z - camera.z) < 260;
       const serving = boarding?.site === p.p.site.id && boarding.left > 0;
+      if (boarding?.site === p.p.site.id) this.served = p;
       if (serving && !p.boarding && (near || jumped)) {
-        if (jumped) this.fill(p, Math.min(p.here.length, 14, boarding.left)); // a shift starts with the doors open and people boarding
+        if (jumped) this.fill(p, Math.min(p.here.length, 14, car?.due ?? boarding.left)); // a shift starts with the doors open and people boarding
         this.board(p);
       }
       if (p.boarding && (near || jumped)) {
         const queue = p.walkers.filter((w) => w.goal === 'door');
         if (boarding?.site !== p.p.site.id) { // doors closed: whoever is left goes back to wait
           p.boarding = false;
-          for (const w of queue) this.send(p, w, 'place');
+          // Some have counted as being on board, and may still make it.
+          let late = (car?.due ?? 0) - p.walkers.filter((w) => w.goal === 'board').length;
+          for (const w of queue.sort((a, b) => this.toDoor(p, a) - this.toDoor(p, b))) this.send(p, w, late-- > 0 && this.toDoor(p, w) < 1.5 ? 'board' : 'place');
+        } else if (car) {
+          if (car.passable && queue.length > boarding.left - LEAD) {
+            let go = queue.length - Math.max(0, boarding.left - LEAD);
+            for (const w of queue.sort((a, b) => this.toDoor(p, a) - this.toDoor(p, b))) {
+              if (!go) break;
+              if (this.since[w.door] < APART || (boarding.left > 2 && car.busy(w.door))) continue;
+              this.since[w.door] = 0; go--;
+              this.send(p, w, 'board');
+            }
+          }
         } else if (queue.length > boarding.left) {
           const away = (w: Walker) => Math.hypot(w.x - w.gx, w.z - w.gz);
           queue.sort((a, b) => away(a) - away(b)).slice(0, queue.length - boarding.left).forEach((w) => this.send(p, w, 'board'));
@@ -140,6 +167,9 @@ export class Stops {
       } else if (count > p.shown) this.arrive(p, count);
       if (p.walkers.length) this.walk(p, dt);
     }
+    if (car) { for (const who of car.off) if (this.served) this.alight(this.served.p, who); car.off.length = 0; }
+    if (jumped) this.leavers = [];
+    this.leavers = this.leavers.filter((l) => this.walkAway(l, dt));
     this.walking.end();
 
     for (const b of this.blocks) if (b.stale && b.group.visible) {
@@ -164,7 +194,7 @@ export class Stops {
       const run = p.p.runs[0], s = run?.[Math.min(1, run.length - 1)], slot = p.p.slots[i];
       if (!s) { p.here[i] = 1; p.area.stale = true; continue; }
       const r = (s.e + 0.6 + s.w) / 2 + ((i % 5) - 2) * 0.12, back = -1 - (i % 4) * 0.9;
-      const w: Walker = { slot: i, x: s.x + s.nx * r + s.tx * back, z: s.z + s.nz * r + s.tz * back, y: s.y, yaw: Math.atan2(-s.tx, -s.tz), stride: 0.01 + i, gx: slot.x, gz: slot.z, goal: 'place', door: 0 };
+      const w: Walker = { slot: i, x: s.x + s.nx * r + s.tx * back, z: s.z + s.nz * r + s.tz * back, y: s.y, yaw: Math.atan2(-s.tx, -s.tz), stride: 0.01 + i, gx: slot.x, gz: slot.z, goal: 'place', door: 0, way: 1 };
       p.walkers.push(w);
     }
   }
@@ -174,33 +204,68 @@ export class Stops {
     p.boarding = true; p.area.stale = true;
     p.here.forEach((on, i) => {
       const s = p.p.slots[i];
-      if (on) p.walkers.push({ slot: i, x: s.x, y: s.y, z: s.z, yaw: s.yaw, stride: i, gx: s.x, gz: s.z, goal: 'door', door: 0 });
+      if (on) p.walkers.push({ slot: i, x: s.x, y: s.y, z: s.z, yaw: s.yaw, stride: i, gx: s.x, gz: s.z, goal: 'door', door: 0, way: 1 });
     });
     p.here.fill(0);
-    const queue = new Map<number, number>();
-    const doors = this.doors.map((d) => p.p.marker + this.overshoot - d).filter((q) => surface(p.p, q).w > 0);
-    if (!doors.length) doors.push(Math.max(1, p.p.marker - 5));
+    const queue = this.doors.map(() => 0), at = (door: number) => p.p.marker + this.overshoot - this.doors[door];
+    let doors = this.doors.map((_, i) => i).filter((i) => surface(p.p, at(i)).w > 0);
+    if (!doors.length) doors = [at(0) < 0 ? 0 : this.doors.length - 1]; // it has stopped beside the platform
     const q = (w: Walker) => p.p.slots[w.slot].q;
     for (const w of [...p.walkers].sort((a, b) => p.p.slots[a.slot].r - p.p.slots[b.slot].r)) {
-      w.door = doors.reduce((a, b) => (Math.abs(b - q(w)) < Math.abs(a - q(w)) ? b : a));
-      const n = queue.get(w.door) ?? 0;
-      queue.set(w.door, n + 1);
+      w.door = doors.reduce((a, b) => (Math.abs(at(b) - q(w)) + queue[b] * 0.4 < Math.abs(at(a) - q(w)) + queue[a] * 0.4 ? b : a));
+      const n = queue[w.door]++;
       // Wait on both sides of the doorway, so that others can get off.
-      this.send(p, w, 'door', w.door + (n % 2 ? 1 : -1) * (0.85 + (n >> 2) * 0.35), 0.55 + ((n >> 1) % 2) * 0.6 + (n >> 2) * 0.25);
+      w.way = n % 2 ? 1 : -1;
+      this.send(p, w, 'door', at(w.door) - w.way * (0.95 + (n >> 2) * 0.35), 0.55 + ((n >> 1) % 2) * 0.6 + (n >> 2) * 0.25);
     }
   }
 
   /** `back` is the distance from the platform edge. */
-  private send(p: Place, w: Walker, goal: Walker['goal'], q = w.door, back = 0): void {
+  private send(p: Place, w: Walker, goal: Walker['goal'], q = 0, back = 0): void {
     w.goal = goal;
     if (goal === 'place') { w.gx = p.p.slots[w.slot].x; w.gz = p.p.slots[w.slot].z; return; }
-    const at = point(p.p, q), r = goal === 'door' ? Math.max(at.e + 0.3, Math.min(at.e + back, at.w - 0.3)) : at.e - 0.55; // just inside the car
+    if (goal === 'board' && this.car) { this.car.outside(w.door, w.way, OUT); w.gx = OUT.x; w.gz = OUT.z; return; }
+    const at = point(p.p, goal === 'door' ? q : p.p.marker + this.overshoot - this.doors[w.door]), r = goal === 'door' ? Math.max(at.e + 0.3, Math.min(at.e + back, at.w - 0.3)) : at.e - 0.55; // just inside the car
     w.gx = at.x + at.nx * r; w.gz = at.z + at.nz * r;
+  }
+  private toDoor(p: Place, w: Walker): number { const a = point(p.p, p.p.marker + this.overshoot - this.doors[w.door]); return Math.hypot(a.x + a.nx * a.e - w.x, a.z + a.nz * a.e - w.z) - 0.5; }
+
+  /** Off the tram, and away along the platform to one of its ends. */
+  private alight(p: Platform, who: Alighted): void {
+    const all = p.runs.flat(), s = all.reduce((a, b) => (Math.hypot(b.x - who.x, b.z - who.z) < Math.hypot(a.x - who.x, a.z - who.z) ? b : a)), k = Math.abs(who.x * 7.3 + who.z * 3.1) % 1;
+    const q = s.q + (who.x - s.x) * s.tx + (who.z - s.z) * s.tz;
+    this.leavers.push({ ...who, p, q, r: (who.x - s.x) * s.nx + (who.z - s.z) * s.nz, far: 0.1 + k * 0.3, dir: q < p.length * (0.3 + k * 0.4) ? -1 : 1, stride: 1 + k * 6, speed: 1.2 + k * 0.35 });
+  }
+  /** Says whether they are still to be seen. A few metres past the end of the platform they are gone. */
+  private walkAway(l: Leaver, dt: number): boolean {
+    const end = l.dir > 0 ? l.p.length + 7 : -7;
+    if ((end - l.q) * l.dir < 0) return false;
+    const a = point(l.p, l.q), near = Math.max(a.e, 1.45) + 0.35, step = l.speed * dt;
+    let want = near + l.far;
+    // Round whoever stands at the doors, waiting to get on.
+    for (const w of this.served?.p === l.p ? this.served.walkers : []) {
+      const dx = w.x - l.x, dz = w.z - l.z, ahead = (dx * a.tx + dz * a.tz) * l.dir, beside = dx * a.nx + dz * a.nz;
+      if (ahead < -0.3 || ahead > 1.1 || Math.abs(l.r + beside - want) > 0.5) continue;
+      want = beside > 0 && l.r + beside - 0.5 > near ? l.r + beside - 0.5 : Math.min(l.r + beside + 0.5, Math.max(near, a.w - 0.2));
+    }
+    const side = want - l.r;
+    // Clear of the tram first, then along it.
+    const out = Math.max(-step, Math.min(step, side)), on = Math.abs(side) > 0.3 ? 0.35 : 1;
+    l.r += out * (on < 1 ? 1 : 0.5); l.q += l.dir * step * on;
+    const b = point(l.p, l.q), past = l.q - Math.max(b.from, Math.min(b.to, l.q)), x = b.x + b.nx * l.r + b.tx * past, z = b.z + b.nz * l.r + b.tz * past;
+    const dx = x - l.x, dz = z - l.z;
+    if (dt) { if (dx * dx + dz * dz > 1e-8) l.yaw += turned(Math.atan2(-dx, -dz) - l.yaw) * Math.min(1, dt * 7); l.stride = (l.stride + dt * 8) % 628.3185 + 0.001; }
+    l.x = x; l.z = z; l.y += (b.y - l.y) * Math.min(1, dt * 6);
+    ONE.looks = l.looks; ONE.tall[0] = l.tall;
+    this.walking.add(ONE, 0, l.x, l.y, l.z, l.yaw, l.stride);
+    return true;
   }
 
   private walk(p: Place, dt: number): void {
+    const { car } = this;
     p.walkers = p.walkers.filter((w) => {
-      const dx = w.gx - w.x, dz = w.gz - w.z, left = Math.hypot(dx, dz), step = WALK * (w.goal === 'board' ? 1.25 : 1) * dt, slot = p.p.slots[w.slot];
+      if (w.goal === 'board' && car && !car.passable) this.send(p, w, 'place'); // the doors are closing
+      const dx = w.gx - w.x, dz = w.gz - w.z, left = Math.hypot(dx, dz), step = WALK * (w.goal === 'board' ? 1.3 : 1) * dt, slot = p.p.slots[w.slot];
       let face = w.yaw, moving = left > 0.03;
       if (moving) {
         const k = Math.min(1, step / left);
@@ -208,9 +273,13 @@ export class Stops {
         w.y += (slot.y - w.y) * Math.min(1, dt * 3);
         face = Math.atan2(-dx, -dz);
         w.stride += dt * 8;
-      } else if (w.goal === 'board') { p.shown--; return false; } // inside the tram
+      } else if (w.goal === 'board') { // up to the tram, where somebody else sees to them
+        if (car && !car.enter(w.door, w.way, p.folk, w.slot, w)) { this.send(p, w, 'place'); return true; }
+        p.folk.renew(w.slot);
+        p.shown--; return false;
+      }
       else if (w.goal === 'place') face = slot.yaw;
-      else { const a = point(p.p, w.door); face = Math.atan2(-(a.x - w.x), -(a.z - w.z)); }
+      else { const a = point(p.p, p.p.marker + this.overshoot - this.doors[w.door]); face = Math.atan2(-(a.x - w.x), -(a.z - w.z)); }
       const turn = ((face - w.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
       w.yaw += turn * Math.min(1, dt * 7);
       if (!moving && w.goal === 'place' && Math.abs(turn) < 0.05) { p.here[w.slot] = 1; p.area.stale = true; return false; }
@@ -329,5 +398,7 @@ function point(p: Platform, q: number) {
   let i = all.findIndex((s) => s.q >= q);
   if (i < 0) i = all.length - 1;
   const a = all[Math.max(0, i - 1)], b = all[i], f = b.q > a.q ? Math.max(0, Math.min(1, (q - a.q) / (b.q - a.q))) : 0;
-  return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, nx: b.nx, nz: b.nz, e: a.e + (b.e - a.e) * f, w: a.w + (b.w - a.w) * f };
+  return { x: a.x + (b.x - a.x) * f, y: a.y + a.h + (b.y + b.h - a.y - a.h) * f, z: a.z + (b.z - a.z) * f, nx: b.nx, nz: b.nz, tx: b.tx, tz: b.tz, e: a.e + (b.e - a.e) * f, w: a.w + (b.w - a.w) * f, from: all[0].q, to: all[all.length - 1].q };
 }
+const turned = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+const OUT = new THREE.Vector3(), ONE: { looks: Float32Array; tall: Float32Array } = { looks: new Float32Array(0), tall: new Float32Array(1) };

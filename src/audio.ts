@@ -119,12 +119,16 @@ export class Sound {
     if (car.v < -0.3 && t >= this.beepAt) { this.strike([1250], 0.05, 0.4); this.beepAt = t + 0.9; }
   }
 
-  /** On foot, every frame instead of update(). `shop`: metres to the record shop's door, less than 0 inside. */
-  walk(shop: number, weather: Weather, quiet: boolean): void {
+  /** On foot, every frame instead of update(). `shop`: metres to the record shop's door, less than 0 inside. `own`: the tram left standing. */
+  walk(shop: number, weather: Weather, quiet: boolean, own?: { tram: Tram; inside: boolean; near: boolean }): void {
     if (!this.listen('foot', quiet)) return;
-    const inside = shop < 0, t = this.ctx!.currentTime;
+    const inside = shop < 0 || !!own?.inside, t = this.ctx!.currentTime;
+    // In the saloon, the hum of a tram at rest.
+    this.train.gain.setTargetAtTime(own?.inside ? 1 : 0, t, 0.1);
+    if (own) for (const [p, v] of [[this.hum.gain.gain, 0.012], [this.roll.gain.gain, 0], [this.squeal.gain.gain, 0], [this.sand.gain, 0]] as const) p.setTargetAtTime(quiet ? 0 : v, t, 0.1);
+    if (own?.near && !quiet) this.beeps(own.tram);
     this.rain.gain.setTargetAtTime(weather === 'rain' && !quiet ? (inside ? 0.006 : 0.035) : 0, t, 0.1);
-    this.music.update(quiet || shop > 30 ? 0 : inside ? 0.5 : 0.4 / (1 + shop * 0.25), inside ? 1 : 0.25 / (1 + shop * 0.3));
+    this.music.update(quiet || shop > 30 || own?.inside ? 0 : inside ? 0.5 : 0.4 / (1 + shop * 0.25), inside ? 1 : 0.25 / (1 + shop * 0.3));
   }
   footstep(soft: boolean): void { this.burst(soft ? 700 : 1500, 110, soft ? 0.09 : 0.13, 0.09); }
   /** Cardboard against cardboard. */
@@ -151,17 +155,22 @@ export class Sound {
     set(this.sand.gain, tram.sanding ? 0.05 : 0);
     this.hooter.gain.setTargetAtTime(this.hooting ? 0.22 : 0, t, 0.02);
     if (quiet) return;
-    const opening = tram.doorsOpen && tram.doors < 1, closing = !tram.doorsOpen && tram.doors > 0;
-    if ((opening || closing) && t >= this.beepAt) { this.strike([closing ? 2100 : 1750], 0.07, 0.09); this.beepAt = t + (closing ? 1 / 6 : 1 / 2) - 0.01; }
+    this.beeps(tram);
     if (tram.farebrems && tram.v > 0 && t >= this.ringAt) { this.bell(true); this.ringAt = t + 0.6; }
   }
 
-  /** The nearest of the other trams: how far from the ear, and how fast. Every frame, or it stays as it was. */
-  passes(away: number, v: number, quiet: boolean): void {
+  /** The doors say that they move. */
+  private beeps(tram: Tram): void {
+    const t = this.ctx!.currentTime, opening = tram.doorsOpen && tram.doors < 1, closing = !tram.doorsOpen && tram.doors > 0;
+    if ((opening || closing) && t >= this.beepAt) { this.strike([closing ? 2100 : 1750], 0.07, 0.09); this.beepAt = t + (closing ? 1 / 6 : 1 / 2) - 0.01; }
+  }
+
+  /** The nearest of the other trams: how far from the ear, and how fast, and whether walls dull it. Every frame, or it stays as it was. */
+  passes(away: number, v: number, quiet: boolean, inside = false): void {
     if (!this.ctx || this.asleep) return;
     const t = this.ctx.currentTime, speed = Math.min(1, v / 14);
-    this.passing.gain.gain.setTargetAtTime(quiet || v < 0.2 ? 0 : (0.1 + speed * 0.5) / (1 + (away / 14) ** 2), t, 0.1);
-    this.passing.filter.frequency.setTargetAtTime(150 + speed * 700, t, 0.1);
+    this.passing.gain.gain.setTargetAtTime(quiet || v < 0.2 ? 0 : ((inside ? 0.4 : 1) * (0.1 + speed * 0.5)) / (1 + (away / 14) ** 2), t, 0.1);
+    this.passing.filter.frequency.setTargetAtTime(150 + speed * (inside ? 250 : 700), t, 0.1);
     this.passing.osc.frequency.setTargetAtTime(70 + v * 34, t, 0.08);
   }
 

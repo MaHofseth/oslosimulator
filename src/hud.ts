@@ -78,7 +78,7 @@ export class Hud {
     text(e.info, paused ? 'Paused' : car.near.away < 45 ? 'At the stop' : `${round(car.near.away)} to the stop`);
     e.next.classList.remove('here');
     text(line.children[0] as HTMLElement, car.tram.line ? `Line ${car.tram.line}` : 'Your tram'); text(line.children[1] as HTMLElement, car.tram.to && `to ${car.tram.to}`);
-    text(away.children[0] as HTMLElement, round(car.tram.away)); text(away.children[1] as HTMLElement, car.tram.note);
+    text(away.children[0] as HTMLElement, car.tram.away ? round(car.tram.away) : 'On board'); text(away.children[1] as HTMLElement, car.tram.note);
   }
 
   /** Switches between the panels for the vehicle and those for going on foot, which are the van's with a few changes. */

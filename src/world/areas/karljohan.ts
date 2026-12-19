@@ -33,8 +33,9 @@ const CLUSTERS: Record<string, { bearing: number; build: (leaves: Leaves, place:
 export class KarlJohan implements Area {
   readonly group = new THREE.Group();
   readonly solids: THREE.Object3D[] = [];
-  private readonly mat: Record<Material, THREE.MeshStandardMaterial>;
-  private readonly snow = new THREE.MeshStandardMaterial({ color: '#eef2f6', roughness: 0.95, shadowSide: THREE.DoubleSide });
+  /** Walls, stone and roofs, which the houses along the street share (see karljohansgate.ts). */
+  readonly mat: Record<Material, THREE.MeshStandardMaterial>;
+  readonly snow = new THREE.MeshStandardMaterial({ color: '#eef2f6', roughness: 0.95, shadowSide: THREE.DoubleSide });
   private readonly leaf = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true });
   private readonly parts: { group: THREE.Group; sphere: THREE.Sphere; sight: number }[] = [];
   private readonly tops: THREE.Mesh[] = [];

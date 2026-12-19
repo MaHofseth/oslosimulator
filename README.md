@@ -23,11 +23,15 @@ If you close the doors too early, open them again before you leave and boarding 
 
 In the van: W, A, S, D or the arrows drive, Space is the handbrake, L the beacon, H the horn, and R puts you back on the nearest street. Stop and press E to get out.
 
-The tram can be left too: stop and press V. Its doors open if they were shut, and it waits with the brakes on while the timetable and the other trams go on. V or E beside it gets you back in the cab.
+Stop and press V to leave the seat: you stand in the saloon and can walk through the whole tram. E at a door opens or closes the doors, and you walk out and in through any that are open. E at the cab door, or V anywhere in or beside the tram, puts you back in the seat. The tram waits with the brakes on while the timetable and the other trams go on.
+
+Passengers walk in, take a seat or stand when it is full, get up before their stop and walk away along the platform.
+
+Karl Johans gate is modelled from the university to Jernbanetorget: Grand Hotel, Tostrupgården, the Freia clock at Egertorget, the shops, the statues and Spikersuppa, which becomes a skating rink in snow.
 
 On foot: W, A, S, D walk, drag to look around, Shift runs. E uses whatever the hint on screen says, and gets you back in the van or the tram when you stand by it. The record shop Big Dipper, in Møllergata by Stortorvet (the green dot on the small map), can be entered. Click a record, or look at it and press E, to take it; R puts the last one back. Hand them over at the till, then pay. The money is not real and there is no limit to it.
 
-Off the tracks, W and S drive and brake or back, A and D steer, Space is the handbrake, O opens the doors and V gets you out. The front goes where it is steered and the sections follow in its tracks. Houses stop it; trees, kerbs and what stands on platforms do not. J puts it back on the nearest track, on a line at the nearest place along it, where stops driven past count as skipped. The fjord does the same.
+Off the tracks, W and S drive and brake or back, A and D steer, Space is the handbrake, O opens the doors and V leaves the seat. It handles like an arcade car: quick, glued to the street in any weather, and the handbrake in a turn throws the tail out without losing much speed. Along a house it slides on, straight into one it bounces off, and folded up between two it hops free after a moment on the gas. Houses stop it; trees, kerbs and what stands on platforms do not. J puts it back on the nearest track, on a line at the nearest place along it, where stops driven past count as skipped. The fjord does the same.
 
 Run into another tram, on the rails or off, and it blows up without slowing yours. Everybody on board comes down by parachute.
 
@@ -59,7 +63,7 @@ Real: track, stop positions, terrain heights, building outlines, street layout, 
 Invented: the cars, the scooters, the look of the fagleder's van, and what happens when you hit them.
 Invented: every record, artist and sleeve in the shop, its prices, its music, its assistant, its boss and his lasskjørerdram.
 
-Estimated: heights and details of the hand-made landmarks, where line signals stand, which shelter some stops have and their sizes, speed limits (street limit combined with curve radius), building heights where no floor count is mapped, façades, signal timing, the timetable you are measured against, the van's engine, the inside of Big Dipper and everything above its ground floor (the front follows a photograph), and the tram's performance figures.
+Estimated: heights and details of the hand-made landmarks, where line signals stand, which shelter some stops have and their sizes, speed limits (street limit combined with curve radius), building heights where no floor count is mapped, façades, signal timing, the timetable you are measured against, the van's engine, the inside of Big Dipper and everything above its ground floor (the front follows a photograph), the seats and fittings inside the tram, floor heights, colours and street furniture on Karl Johans gate, and the tram's performance figures.
 
 ## Data
 

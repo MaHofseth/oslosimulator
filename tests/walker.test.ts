@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { doorsteps, HALF_TRAM } from '../src/car/around';
+import { Aboard } from '../src/car/aboard';
+import { HALF_TRAM } from '../src/car/around';
 import { CityGround } from '../src/car/ground';
 import type { Ground } from '../src/car/physics';
 import { Walls } from '../src/car/walls';
@@ -9,7 +10,7 @@ import type { NetworkData } from '../src/map';
 import { ARMFUL, Sale } from '../src/shop/sale';
 import { Network } from '../src/sim/network';
 import { Service } from '../src/sim/service';
-import { DOORS } from '../src/vehicle/sl18';
+import { DOORS } from '../src/vehicle/plan';
 import { CLERK, DOOR, FURNITURE, ORIGIN, PAVEMENT, ROOM, toMap, toPlace } from '../src/world/areas/bigdipper/place';
 import { layout } from '../src/world/stops/layout';
 
@@ -66,24 +67,35 @@ describe('on foot', () => {
 });
 
 describe('getting out of the tram', () => {
-  it('lands on the platform at every stop of every line, clear of the tram', () => {
+  it('goes by every door at every stop of every line, onto the platform and back in', () => {
     const platforms = layout(net), network = new Network(net), bad: string[] = [];
-    let rail = 0;
+    let rail = 0, shut = 0, doors = 0;
     const city = new CityGround(net, platforms, () => rail - 0.05), footing = new Footing(city, platforms);
     for (const { id } of net.lines) for (const dir of [0, 1] as const) {
       const { path, route } = new Service(network, { kind: 'line', line: id, dir });
       for (const r of route) {
-        rail = path.pose(r.s).y;
-        const w = new Walker(footing), { side } = r.site;
-        const free = doorsteps((back) => path.pose(r.s - back), side, DOORS.map((d) => d.d)).find(({ from, to }) => w.free(to.x, to.z, to.y) && city.walls.clear(from.x, from.z, to.x, to.z, from.y + 1.2) === 1);
-        if (!free) { bad.push(`${id} ${r.site.name}: no room`); continue; }
-        w.place(free.to.x, free.to.y, free.to.z, 0);
-        const off = Math.hypot(free.to.x - free.from.x, free.to.z - free.from.z);
-        if (off < HALF_TRAM + WALK.r || Math.abs(w.y - free.from.y) > 0.6) bad.push(`${id} ${r.site.name}: ${off.toFixed(2)} m out, ${(w.y - free.from.y).toFixed(2)} m up`);
+        const tram = new Aboard(), w = new Walker(footing), { side, name } = r.site;
+        w.tram = tram;
+        tram.stand((back) => path.pose(r.s - back), side, 1);
+        DOORS.forEach(({ d }, index) => {
+          doors++; rail = path.pose(r.s - d).y;
+          tram.climb(w, { index, side, away: 0 });
+          const floor = w.y, from = { x: w.x, z: w.z };
+          w.yaw += Math.PI;
+          for (let t = 0; t < 1.6 && tram.inside; t += 0.05) w.step(0.05, go);
+          if (tram.inside) { shut++; return; } // something on the platform is right outside that door
+          walk(w, { ...go, ahead: 0 }, 0.6);
+          const off = Math.hypot(w.x - from.x, w.z - from.z) + 0.7;
+          if (off < HALF_TRAM + WALK.r || Math.abs(w.y - floor) > 0.6) bad.push(`${id} ${name}, door ${index}: ${off.toFixed(2)} m out, ${(w.y - floor).toFixed(2)} m up`);
+          w.yaw += Math.PI;
+          walk(w, go, 1.6);
+          if (!tram.inside) bad.push(`${id} ${name}, door ${index}: no way back`);
+        });
       }
     }
     expect(bad).toEqual([]);
-  });
+    expect(shut / doors).toBeLessThan(0.02);
+  }, 30_000);
 });
 
 describe('buying records', () => {

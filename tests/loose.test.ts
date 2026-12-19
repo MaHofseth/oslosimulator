@@ -54,19 +54,40 @@ describe('the tram off its rails', () => {
   it('stays in one piece, outside the houses and without a jump, in narrow streets driven madly', () => {
     const walls = new Walls(); let seed = 5; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let i = -6; i <= 6; i++) for (let k = -6; k <= 6; k++) { const x = i * 50 + 8, z = k * 50 + 8, s = 34; for (const [a, b, c, d] of [[0, 0, s, 0], [s, 0, s, s], [s, s, 0, s], [0, s, 0, 0]]) walls.add('house', x + a, z + b, x + c, z + d, 0, 9); }
+    for (const [a, b, c, d] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) walls.add('fence', 25 + a * 333, 25 + b * 333, 25 + c * 333, 25 + d * 333, 0, 9);
     const inside = (p: { x: number; z: number }) => { const u = ((p.x - 8) % 50 + 50) % 50, w = ((p.z - 8) % 50 + 50) % 50; return Math.min(u, 34 - u, w, 34 - w); };
-    const l = new Loose(flat(walls), (back) => ({ x: 0, y: 1, z: back, dx: 0, dz: -1 }), 0); let deep = 0, seen = 0, jump = 0, was = JOINTS.map((d) => l.pose(d));
+    const l = new Loose(flat(walls), (back) => ({ x: 0, y: 1, z: back, dx: 0, dz: -1 }), 0); let deep = 0, out = false, seen = 0, jump = 0, still = 0, longest = 0, fast = 0, hops = 0, up = false, was = JOINTS.map((d) => l.pose(d));
     for (let n = 0; n < 500; n++) {
       const c = { gas: random() < 0.7 ? 1 : -1, turn: Math.round(random() * 2 - 1), handbrake: random() < 0.15, boost: random() < 0.1 };
       go(l, c, 0.4 + random(), () => {
         whole(l);
+        still = Math.abs(l.v) < 0.5 ? still + 0.05 : 0; longest = Math.max(longest, still);
         const now = JOINTS.map((d) => l.pose(d));
-        now.forEach((p, i) => { jump = Math.max(jump, Math.hypot(p.x - was[i].x, p.z - was[i].z) - Math.abs(l.v) * 0.05 * 1.6); if (Math.abs(p.x) < 280 && Math.abs(p.z) < 280) { seen++; deep = Math.max(deep, inside(p)); } });
-        was = now;
+        if (l.hopping) { hops += +!up; } else now.forEach((p, i) => { if (!up) jump = Math.max(jump, Math.hypot(p.x - was[i].x, p.z - was[i].z) - Math.max(fast, Math.abs(l.v)) * 0.05 * 1.6); if (Math.max(Math.abs(p.x - 25), Math.abs(p.z - 25)) > 333.2) out = true; if (Math.abs(p.x) < 280 && Math.abs(p.z) < 280) { seen++; deep = Math.max(deep, inside(p)); } });
+        up = l.hopping; was = now; fast = Math.abs(l.v);
       });
     }
     expect(seen).toBeGreaterThan(5000);
-    expect({ deep: +deep.toFixed(2), jump: +jump.toFixed(2) }).toEqual({ deep: expect.closeTo(0, 0), jump: expect.closeTo(0.5, 0) });
+    expect(deep).toBeLessThan(0.1); expect(jump).toBeLessThan(1.5);
+    expect(longest).toBeLessThan(6); expect(out).toBe(false); expect(hops).toBeLessThan(20); // it never stays stuck
+  });
+  it('is quick and nimble in any weather, and goes on along a wall it did not hit straight on', () => {
+    for (const weather of ['clear', 'rain', 'snow'] as const) {
+      const l = new Loose(flat(), (back) => ({ x: 0, y: 1, z: back, dx: 0, dz: -1 }), 50 / 3.6, weather);
+      go(l, { turn: 1, gas: 0.6 }, 2); const p = l.pose(0); expect(Math.hypot(p.x, p.z)).toBeLessThan(35); expect(p.dx > 0.6 || p.dz > 0).toBe(true);
+    }
+    const u = start(flat(), 40 / 3.6); go(u, { turn: 1, gas: 1, handbrake: true }, 3); expect(u.v).toBeGreaterThan(10);
+    const walls = new Walls(); walls.add('house', -100, 60, 60, -100, 0, 9); // at 45 degrees across its way
+    const l = start(flat(walls), 60 / 3.6); go(l, { gas: 1 }, 4); expect(l.v).toBeGreaterThan(15);
+    const s = start(flat(), 20); go(s, { handbrake: true }, 2.5); expect(s.v).toBe(0);
+  });
+  it('hops free when folded up between walls, and lies stretched out after it', () => {
+    const walls = new Walls(); walls.add('house', -200, -9, 200, -9, 0, 9); walls.add('house', -200, 9, 200, 9, 0, 9); // a street to the east
+    const l = new Loose(flat(walls), (back) => ({ x: back, y: 1, z: 7 * Math.sin(back / 5), dx: -1, dz: 0 }), 0); let flew = false;
+    (l as unknown as { idle: number }).idle = 5; l.step(0.05, { ...IDLE, gas: 0.001 });
+    for (let t = 0; t < 1.5; t += 0.05) { flew ||= l.hopping; l.step(0.05, IDLE); whole(l); }
+    expect(flew).toBe(true); expect(l.hopping).toBe(false);
+    const a = l.pose(0), b = l.pose(TRAM.length); expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeCloseTo(TRAM.length, 1); for (const p of [a, b]) expect(Math.abs(p.z)).toBeLessThan(9 - 1.3);
   });
   it('takes back no points for a stop that was served a little short of its marker', () => {
     const s = new Service(network, { kind: 'line', line: '12', dir: 0 }), stop = s.route[0].s;

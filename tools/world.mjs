@@ -161,6 +161,8 @@ const WIDTH = { motorway: 11, trunk: 10, primary: 10, secondary: 9, tertiary: 8,
 
 /** Buildings by the tracks whose real height OSM only gives for their parts, by way id, in metres. */
 const HEIGHTS = { 621094377: 29, 621094376: 29, 1255962939: 5 };
+/** Height of a building over the ground: as mapped, else from its storeys, else guessed from its size. */
+export const heightOf = ({ id, tags: t }, size) => { const levels = parseFloat(t['building:levels']); return HEIGHTS[id] ?? (parseFloat(t.height) || (levels ? levels * 3.3 + 1.2 : size < 60 ? 3 : size < 180 ? 7 : 15)); };
 
 export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heights, skip, yards, cellars = [] }) {
   const { line, polygons, closed } = geo, notes = [];
@@ -308,7 +310,7 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
       const size = area(outer);
       if (size < 12 || closest(outer) > REACH) continue;
       if (trackIn(outer) && !holes.length) { through++; notes.push(`building ${e.type} ${e.id} left out: a track runs through it`); continue; }
-      const levels = parseFloat(t['building:levels']), h = HEIGHTS[e.id] ?? (parseFloat(t.height) || (levels ? levels * 3.3 + 1.2 : size < 60 ? 3 : size < 180 ? 7 : 15));
+      const h = heightOf(e, size);
       const office = /office|commercial|retail|civic|public|hotel|government|university|train_station/.test(t.building) || !!t.office;
       const pts = outer.slice(0, -1), first = pts.findIndex((p) => chunks.has(`${Math.floor(r1(p[0]) / SIZE)}_${Math.floor(r1(p[1]) / SIZE)}`));
       if (first < 0) continue;

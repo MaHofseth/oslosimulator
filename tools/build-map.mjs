@@ -1,9 +1,9 @@
 // Bakes data/raw into public/map/network.json and public/map/chunks/*.json (formats: src/map.ts).
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
-import { geometry, inside, loadOsm } from './osm.mjs';
+import { area, geometry, inside, loadOsm } from './osm.mjs';
 import { ahead, buildChains, buildGraph, smoothHeights, smoothPlan } from './track.mjs';
 import { DEPOT_WAYS, addLimits, buildDepots, buildSignals, buildStops, depotSites } from './railway.mjs';
-import { buildWorld, heightGrid } from './world.mjs';
+import { buildWorld, heightGrid, heightOf } from './world.mjs';
 
 const t0 = Date.now();
 const log = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(5)} s `, ...a);
@@ -77,6 +77,18 @@ const LANDMARKS = [{ id: 'radhuset', way: 24900009, h: 66 }, { id: 'stortinget',
   // src/world/areas/bigdipper.ts: two houses in one outline, the record shop Big Dipper in the one to the south
   { id: 'mollergata-3', way: 107166460, h: 25 },
 ];
+// The houses and kiosks along Karl Johans gate (src/world/areas/karljohansgate/houses.ts knows them by these numbers), as high as they
+// would have been in the world: how built-up a place is goes by that.
+const STREET = {
+  way: [111845745, 111845772, 111845764, 111845741, 111851434, 111853222, 669513105, 669513094, 112089126, 112089117, 112089120, 112089133, 112089115, 112087250, 112087254, 112087245, 112087247, 619758008, 112089427, 112089421,
+    112507914, 669476330, 112509661, 112509646, 112509649, 669476310, 112500582, 112500575, 112500566, 112495453, 112495391, 112495428, 112495411, 111830206, 111830208, 980237644, 1040907151],
+  relation: [13931030, 13943073, 9313000, 9312397, 7008092, 9312995, 9313003, 8593888, 9313004, 9312413, 9312402, 7008088],
+};
+const PART = 1041933866; // the higher part of Arkaden, drawn inside the outline of the whole
+for (const [type, list] of Object.entries(STREET)) for (const n of list) {
+  const e = osm.index.get(`${type}/${n}`);
+  LANDMARKS.push({ id: `kj-${n}`, [type]: n, h: Math.round(heightOf(e, area(geo.polygons(e)[0].outer)) * 10) / 10 });
+}
 
 // ---------- railway ----------
 const sites = depotSites(osm.index, geo);
@@ -102,7 +114,7 @@ log(`track solved, ${edges.length} edges, moved at most ${plan.moved.toFixed(2)}
 const landmarks = LANDMARKS.map((l) => ({ ...l, shape: geo.polygons(osm.index.get(l.relation ? `relation/${l.relation}` : `way/${l.way}`))[0] }));
 // Big Dipper's floor as a fine net of points, in the frame of src/world/areas/bigdipper/place.ts.
 const shopFloor = Array.from({ length: 11 * 20 }, (_, i) => { const u = i % 11, v = Math.floor(i / 11); return [969.2 + 0.6273 * u - 0.7788 * v, 538.6 - 0.7788 * u - 0.6273 * v]; });
-const world = buildWorld({ osm, geo, edges, heights, skip: new Set([...DEPOT_WAYS, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }] });
+const world = buildWorld({ osm, geo, edges, heights, skip: new Set([...DEPOT_WAYS, PART, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }] });
 const round = (v) => Math.round(v * 10) / 10, ring = (r) => r.slice(0, -1).flatMap(([x, z]) => [round(x), round(z)]);
 
 const link = ({ edge, dir }) => ({ edge, dir });

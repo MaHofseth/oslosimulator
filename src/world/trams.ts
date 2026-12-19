@@ -6,7 +6,7 @@ import { TramWreck, type Piece } from './tramwreck';
 import { Vehicle } from '../vehicle';
 import type { TramView } from './traffic/drivers';
 
-const MOST = 14, SEEN = 60; // trams drawn at once, and metres past the fog's end at which one is still drawn
+const MOST = 14, SEEN = 60, FACES = 120; // trams drawn at once, metres past the fog's end at which one is still drawn, and within which its passengers are
 
 /** A tram as cars and the van see it: places, never the tram itself, so there is nothing they could do to it. */
 export function viewOf({ tram, path }: Service): TramView {
@@ -49,10 +49,10 @@ export class Trams {
 
   update(camera: THREE.Vector3, fog: number, runners: readonly Runner[], dt: number): void {
     const near = runners.map((runner) => { const { path, tram } = runner.service, p = path.pose(tram.s - TRAM.length / 2); return { runner, away: Math.hypot(p.x - camera.x, p.z - camera.z) }; })
-      .filter((r) => r.away < fog + SEEN).sort((a, b) => a.away - b.away).slice(0, MOST).map((r) => r.runner);
-    for (const c of this.cars) if (c.runner && !near.includes(c.runner)) { c.runner = undefined; c.vehicle.group.visible = false; }
+      .filter((r) => r.away < fog + SEEN).sort((a, b) => a.away - b.away).slice(0, MOST);
+    for (const c of this.cars) if (c.runner && !near.some((r) => r.runner === c.runner)) { c.runner = undefined; c.vehicle.group.visible = false; }
     let made = false;
-    for (const runner of near) {
+    for (const { runner, away } of near) {
       let car = this.cars.find((c) => c.runner === runner);
       if (!car) {
         car = this.cars.find((c) => !c.runner && !c.wreck);
@@ -64,6 +64,7 @@ export class Trams {
       const { service } = runner, stop = service.current;
       if (service.tram.doorsOpen && stop) car.vehicle.doorSide = stop.site.side;
       car.vehicle.update(service.tram, service.limit, false, dt);
+      car.vehicle.seat(service, away < FACES);
     }
   }
 }

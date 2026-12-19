@@ -12,6 +12,7 @@ const COLORS: Record<string, string> = { 12: '#a066aa', 13: '#00b26b', 15: '#82c
 const ACCENT = '#5aa9e6', VAN = '#f0692b';
 const WEATHER: [Weather, string][] = [['clear', 'Dry'], ['rain', 'Rain'], ['snow', 'Snow']];
 const TRAMS: [Livery, string][] = [['standard', 'SL18'], ['christmas', 'Juletrikken']];
+const FREE_NOTE = 'Any track in town, you set the points', VAN_NOTE = 'Your own van, and a tram to look after';
 const STORE = 'oslo-tram-sim.choice';
 
 /** What is picked now. The parts not in use are kept, so switching back and forth loses nothing. */
@@ -32,7 +33,7 @@ export class Menu {
     ['← / →', 'Set the points'],
     ['R', 'Change ends (free roam)'],
     ['J', 'Leave the tracks and drive the tram like a car: W, S, A, D, and Space for the handbrake. J again puts it back'],
-    ['V', 'Get out and walk (stop first), and get back in. Try the record shop Big Dipper by Stortorvet'],
+    ['V', 'Leave the seat and walk through the tram (stop first), and take the seat again. Out by any open door; try the record shop Big Dipper by Stortorvet'],
     ['Q', 'On foot: gun out or away. Click or Space to fire'],
     ['C', 'Change camera, drag to look around'],
     ['F', 'Free camera: fly with W, A, S, D, Q, E and Shift'],
@@ -70,6 +71,8 @@ export class Menu {
   private readonly form: HTMLFormElement;
   private readonly svg: SVGSVGElement;
   private readonly go: HTMLButtonElement;
+  private readonly keys: HTMLButtonElement;
+  private readonly choices: HTMLElement;
   private choice: Choice;
   private map: NetworkMap;
   private busyText = '';
@@ -83,8 +86,10 @@ export class Menu {
     this.root.querySelector('form')?.remove();
     this.root.insertAdjacentHTML('afterbegin', this.markup());
     this.form = this.root.querySelector('form')!;
-    this.svg = this.root.querySelector('svg')!;
+    this.svg = this.root.querySelector('.map svg')!;
     this.go = this.root.querySelector('#go')!;
+    this.keys = this.root.querySelector('#keys')!;
+    this.choices = this.root.querySelector('.choices')!;
     this.map = new NetworkMap(net, this.svg);
 
     this.form.addEventListener('change', (e) => this.changed(e.target as HTMLInputElement));
@@ -101,12 +106,15 @@ export class Menu {
     this.svg.addEventListener('click', pick);
     this.svg.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') pick(e); });
     new ResizeObserver(() => this.draw(false)).observe(this.svg);
+    const more = () => this.more(), sized = new ResizeObserver(more);
+    for (const el of [this.root, this.choices]) { el.addEventListener('scroll', more, { passive: true }); sized.observe(el); }
+    this.keys.addEventListener('click', () => this.help(!this.form.classList.contains('help')));
     this.refresh(false);
   }
 
   show(): void {
     this.root.hidden = false;
-    this.root.scrollTop = 0;
+    this.help(false);
     this.refresh(false);
     this.go.focus({ preventScroll: true }); // Enter or one click repeats the last drive
     this.onWeather(this.choice.weather);
@@ -118,6 +126,20 @@ export class Menu {
 
   /** Locks the start button with a message, e.g. while the first streets load. Call without text to unlock. */
   busy(text = ''): void { this.busyText = text; this.label(); }
+
+  /** Swaps the choices for the list of keys, and back. They take turns, so neither has to be scrolled past. */
+  private help(on: boolean): void {
+    this.form.classList.toggle('help', on);
+    this.keys.setAttribute('aria-expanded', String(on));
+    this.keys.textContent = on ? 'Close controls' : 'Controls';
+    this.root.scrollTop = this.choices.scrollTop = 0;
+    this.more();
+  }
+
+  /** Fades the edge above the start button while there is something below it. The whole menu scrolls on phones, the left column elsewhere. */
+  private more(): void {
+    this.form.classList.toggle('more', [this.root, this.choices].some((el) => el.scrollHeight - el.scrollTop - el.clientHeight > 6 && getComputedStyle(el).overflowY === 'auto'));
+  }
 
   private start(): void {
     if (this.busyText) return;
@@ -162,22 +184,23 @@ export class Menu {
   }
 
   private markup(): string {
-    const rows = this.net.lines.map((l) => `<label class="row" style="--line:${color(l.id)};--on-line:${onColor(color(l.id))}">
-      <input type="radio" name="what" value="${esc(l.id)}"><b class="badge">${esc(l.id)}</b><span>${esc(l.dirs[0].from)} to ${esc(l.dirs[0].to)}</span></label>`);
-    if (this.net.depots.length) rows.push(`<label class="row" style="--line:${ACCENT};--on-line:#071018">
-      <input type="radio" name="what" value="free"><b class="badge free" aria-hidden="true"><svg viewBox="0 0 24 16"><path d="M2 14h20M6 14C12 14 12 3 21 3"/></svg></b><span>Free roam</span></label>`);
-    rows.push(`<label class="row" style="--line:${VAN};--on-line:#071018">
-      <input type="radio" name="what" value="car"><b class="badge van" aria-hidden="true"><svg viewBox="0 0 24 16"><path d="M2 12V4.5H13.5L18 8.5 22 9.5V12ZM8.5 1.8H11.5"/><circle cx="7" cy="12.5" r="1.8"/><circle cx="17.5" cy="12.5" r="1.8"/></svg></b><span>Fagleder</span></label>`);
+    const row = (value: string, line: string, badge: string, title: string, note = '') => `<label class="row" style="--line:${line};--on-line:${onColor(line)}">
+      <input type="radio" name="what" value="${esc(value)}">${badge}<span>${esc(title)}${note && `<small>${esc(note)}</small>`}</span></label>`;
+    const icon = (shapes: string) => `<b class="badge icon" aria-hidden="true"><svg viewBox="0 0 24 16">${shapes}</svg></b>`;
+    const rows = this.net.lines.map((l) => row(l.id, color(l.id), `<b class="badge">${esc(l.id)}</b>`, `${l.dirs[0].from} – ${l.dirs[0].to}`));
+    if (this.net.depots.length) rows.push(row('free', ACCENT, icon('<path d="M2 14h20M6 14C12 14 12 3 21 3"/>'), 'Free roam', FREE_NOTE));
+    rows.push(row('car', VAN, icon('<path d="M2 12V4.5H13.5L18 8.5 22 9.5V12ZM8.5 1.8H11.5"/><circle cx="7" cy="12.5" r="1.8"/><circle cx="17.5" cy="12.5" r="1.8"/>'), 'Fagleder', VAN_NOTE));
+    const setting = (title: string, name: string, options: [string, string][]) => `<div class="setting" role="radiogroup" aria-label="${title}"><span aria-hidden="true">${title}</span>
+      <div class="seg">${options.map(([value, text]) => `<label><input type="radio" name="${name}" value="${value}"><span>${text}</span></label>`).join('')}</div></div>`;
     return `<form>
-      <h1>Oslo tram simulator</h1>
-      <div class="map"><svg role="group" aria-label="Map of the tram network"></svg></div>
+      <header><h1>Oslo tram simulator</h1><button type="button" id="keys" aria-expanded="false" aria-controls="key-list">Controls</button></header>
       <div class="choices">
-        <fieldset class="what"><legend>What to drive</legend>${rows.join('')}</fieldset>
-        <fieldset class="seg where"></fieldset>
-        <fieldset class="seg rails"><legend>Rails</legend>${WEATHER.map(([w, name]) => `<label><input type="radio" name="weather" value="${w}"><span>${name}</span></label>`).join('')}</fieldset>
-        <fieldset class="seg"><legend>Tram</legend>${TRAMS.map(([t, name]) => `<label><input type="radio" name="tram" value="${t}"><span>${name}</span></label>`).join('')}</fieldset>
-        <details><summary>Controls</summary><dl></dl></details>
+        <div class="what" role="radiogroup" aria-label="What to drive">${rows.join('')}</div>
+        <div class="seg where" role="radiogroup"></div>
+        <div class="settings">${setting('Weather', 'weather', WEATHER)}${setting('Tram', 'tram', TRAMS)}</div>
+        <dl id="key-list"></dl>
       </div>
+      <div class="map"><svg role="group" aria-label="Map of the tram network"></svg></div>
       <div class="start"><button id="go"></button></div>
     </form>`;
   }
@@ -185,15 +208,17 @@ export class Menu {
   /** Brings the form, the button and the map in line with the choice. */
   private refresh(moved: boolean): void {
     const c = this.choice, car = c.what === 'car', line = this.net.lines.find((l) => l.id === c.what);
-    const option = (name: string, value: string | number, title: string, note: string) =>
-      `<label><input type="radio" name="${name}" value="${value}"><span>${esc(title)}${note && `<small>${esc(note)}</small>`}</span></label>`;
+    /** Two lines each, the same for every kind of drive, so that nothing below moves when another is picked. */
+    const option = (name: string, value: string | number, above: string, title: string, below: string) =>
+      `<label><input type="radio" name="${name}" value="${value}"><span>${above && `<small>${esc(above)} </small>`}${esc(title)}${below && `<small>${esc(below)}</small>`}</span></label>`;
     const where = this.form.querySelector('.where')!, key = line ? line.id : c.what;
     if (where.getAttribute('data-for') !== key) { // rebuilding on every change would drop keyboard focus
       where.setAttribute('data-for', key);
+      where.setAttribute('aria-label', line ? 'Direction' : 'Start from');
       where.innerHTML = line
-        ? `<legend>Direction</legend>${line.dirs.map((d, i) => option('dir', i, `To ${d.to}`, `${(d.length / 1000).toFixed(1)} km, ${d.stops.length} stops`)).join('')}`
-        : car ? `<legend>Start from</legend>${this.bases.map((b) => option('base', b.id, b.name.replace(/ trikkebase$/, '').replace('banetorget', 'bane\u00adtorget'), '')).join('')}<p>Your own van, every street and track in town, and a tram on the line to look after.</p>`
-        : `<legend>Start from</legend>${this.net.depots.map((d) => option('depot', d.id, d.name, '')).join('')}<p>You set the points, so every track in the city is open to you.</p>`;
+        ? line.dirs.map((d, i) => option('dir', i, '', `To ${d.to}`, `${(d.length / 1000).toFixed(1)} km, ${d.stops.length} stops`)).join('')
+        : car ? this.bases.map((b) => option('base', b.id, 'From', b.name.replace(/ trikkebase$/, ''), '')).join('')
+        : this.net.depots.map((d) => option('depot', d.id, 'From', d.name, '')).join('');
       const list = car ? Menu.carControls : Menu.controls;
       this.form.querySelector('dl')!.innerHTML = list.map(([k, d]) => `<dt>${esc(k)}</dt><dd>${esc(d)}</dd>`).join('');
     }
@@ -239,8 +264,8 @@ class NetworkMap {
   draw(mode: Mode | CarShift, bases: Base[], animate: boolean): void {
     const { width: w, height: h } = this.svg.getBoundingClientRect();
     if (w < 50 || h < 50) return;
-    const { x0, x1, z0, z1 } = this.box, small = w < 480;
-    const padX = small ? 56 : 84, padY = small ? 26 : 40;
+    const { x0, x1, z0, z1 } = this.box, small = w < 400 || h < 400;
+    const padX = small ? 30 : 44, padY = small ? 22 : 40;
     const k = Math.min((w - 2 * padX) / (x1 - x0 || 1), (h - 2 * padY) / (z1 - z0 || 1));
     const ox = (w - (x1 - x0) * k) / 2, oy = (h - (z1 - z0) * k) / 2;
     const px = ([x, z]: Point): Point => [ox + (x - x0) * k, oy + (z - z0) * k];
@@ -249,28 +274,38 @@ class NetworkMap {
     const out = [`<path class="base${free ? ' lit' : ''}" d="${this.base.map(d).join('')}"/>`];
 
     const taken: [number, number, number, number][] = [], track: Point[] = [];
-    const size = small ? 12 : 13;
-    this.text.font = `500 ${size}px "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif`;
-    /** Puts a name beside a point where it covers no other name, preferring spots clear of the route. */
-    const name = (text: string, [x, y]: Point, cls: string, gap: number, must: boolean) => {
-      const tw = this.text.measureText(text).width * (cls === 'stop' ? 1 : 1.08), hh = size * 0.62;
+    /** Sizes of the names. They must agree with style.css, where `small` is the class on the map. */
+    const sizes = { terminus: small ? 14 : 16, stop: small ? 12 : 14, depot: small ? 12 : 14 };
+    /** Puts a name beside a point where it covers no other name, preferring spots clear of the route. Left out if it would cover more than `most`: a bit of the route is 1, the edge 50, another name 100. */
+    const name = (text: string, [x, y]: Point, cls: keyof typeof sizes, gap: number, most = Infinity) => {
+      this.text.font = `${cls === 'terminus' ? 700 : 500} ${sizes[cls]}px "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif`;
+      const tw = this.text.measureText(text).width, hh = sizes[cls] * 0.62, up = gap * 0.7 + hh * 0.6;
       let best: { cost: number; x: number; y: number; anchor: string; box: [number, number, number, number] } | undefined;
-      for (const [anchor, lx, ly] of [['start', x + gap, y], ['end', x - gap, y], ['middle', x, y - gap - hh], ['middle', x, y + gap + hh]] as const) {
+      const mid = Math.max(tw / 2 + 6, Math.min(w - tw / 2 - 6, x)); // above and below there is room to slide in from the edge
+      for (const [anchor, lx, ly] of [['start', x + gap, y], ['end', x - gap, y], ['middle', mid, y - gap - hh], ['middle', mid, y + gap + hh],
+        ['start', x + gap * 0.7, y - up], ['start', x + gap * 0.7, y + up], ['end', x - gap * 0.7, y - up], ['end', x - gap * 0.7, y + up]] as const) {
         const l = anchor === 'start' ? lx : anchor === 'end' ? lx - tw : lx - tw / 2;
-        const box: [number, number, number, number] = [l - 3, ly - hh - 1, l + tw + 3, ly + hh + 1];
+        const box: [number, number, number, number] = [l - 4, ly - hh - 2, l + tw + 4, ly + hh + 2];
         let cost = box[0] < 2 || box[2] > w - 2 || box[1] < 2 || box[3] > h - 2 ? 50 : 0;
         for (const t of taken) if (box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1]) cost += 100;
         for (const [a, b] of track) if (a > box[0] && a < box[2] && b > box[1] && b < box[3]) cost += 1;
         if (!best || cost < best.cost) best = { cost, x: lx, y: ly, anchor, box };
       }
-      if (!best || (!must && best.cost > 0)) return;
+      if (!best || best.cost > most) return false;
       taken.push(best.box);
       out.push(`<text class="${cls}" x="${best.x.toFixed(1)}" y="${best.y.toFixed(1)}" text-anchor="${best.anchor}" dy=".35em">${esc(text)}</text>`);
+      return true;
     };
 
     // Places to start from: the van has one more than trams do.
     const depots = mode.kind === 'car' ? bases.map((b) => ({ dep: b, p: px([b.x, b.z]) })) : this.net.depots.map((d) => ({ dep: d as Pick<Base, 'id' | 'name'>, p: px(this.at(d.start, d.start.s)) }));
     for (const { p: [x, y] } of depots) taken.push([x - 13, y - 13, x + 13, y + 13]);
+    // Under the route, or the one at Grefsen would hide where lines 17 and 18 end.
+    for (const { dep, p: [x, y] } of depots) {
+      const on = mode.kind === 'free' ? mode.depot === dep.id : mode.kind === 'car' && mode.from === dep.id;
+      out.push(`<g class="pin${on ? ' on' : ''}" data-depot="${dep.id}" role="button" tabindex="0" aria-pressed="${on}" aria-label="${mode.kind === 'car' ? 'Start' : 'Free roam'} from ${esc(dep.name)}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">
+        <title>${esc(dep.name)}</title><circle class="hit" r="22"/><rect x="-11" y="-11" width="22" height="22" rx="5"/><path d="M-6 6V-2L0-6 6-2V6M-2.5 6V0.5H2.5V6"/></g>`);
+    }
     const line = mode.kind === 'line' ? this.net.lines.find((l) => l.id === mode.line) : undefined;
     if (line && mode.kind === 'line') {
       const dir = line.dirs[mode.dir], raw: Point[] = [];
@@ -289,31 +324,35 @@ class NetworkMap {
       });
       track.push(...dots);
       const stops = dir.stops.map((i) => this.net.stops[i]).filter(Boolean).map((s) => ({ name: s.name, p: px(this.at({ edge: s.edge, dir: s.dir }, s.s)) }));
-      const arrows = Math.max(2, Math.min(6, Math.round(dots.length / 16)));
-      for (let i = 1; i <= arrows; i++) {
-        const at = Math.round((dots.length * (i - 0.5)) / arrows), a = dots[Math.max(0, at - 2)], b = dots[Math.min(dots.length - 1, at + 2)];
+      // A few arrows, where the stops leave most room for them.
+      const big = [stops[0]?.p, stops[stops.length - 1]?.p, ...depots.map((d) => d.p)].filter(Boolean);
+      const gap = (p: Point, from: Point[]) => Math.min(...from.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])));
+      const room = dots.map((p, i) => ({ i, r: Math.min(gap(p, stops.map((s) => s.p)), gap(p, big) - 12) })).filter(({ r }) => r > 6).sort((a, b) => b.r - a.r);
+      const arrows: number[] = [];
+      for (const { i } of room) if (arrows.length < (small ? 3 : 4) && arrows.every((j) => Math.abs(i - j) > dots.length / 6)) arrows.push(i);
+      for (const at of arrows) {
+        const a = dots[Math.max(0, at - 2)], b = dots[Math.min(dots.length - 1, at + 2)];
         const turn = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
-        out.push(`<path class="arrow" d="M-5-6L6 0-5 6Z" transform="translate(${dots[at][0].toFixed(1)} ${dots[at][1].toFixed(1)}) rotate(${turn.toFixed(0)}) scale(${dots.length < 45 ? 0.65 : 1})"/>`);
+        out.push(`<path class="arrow" d="M-4-5L5 0-4 5Z" transform="translate(${dots[at][0].toFixed(1)} ${dots[at][1].toFixed(1)}) rotate(${turn.toFixed(0)})"/>`);
       }
       stops.forEach(({ name: n, p: [x, y] }, i) => {
         const end = i === 0 || i === stops.length - 1;
         out.push(`<circle class="${i === 0 ? 'end' : end ? 'end last' : 'halt'}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${end ? 6 : 2.6}"><title>${esc(n)}</title></circle>`);
       });
       const first = stops[0], last = stops[stops.length - 1];
-      if (first) name(first.name, first.p, 'terminus', 12, true);
-      if (last && last !== first) name(last.name, last.p, 'terminus', 12, true);
-      for (const { dep, p } of depots) name(dep.name, p, 'depot', 18, true);
-      for (const s of stops.slice(1, -1)) name(s.name, s.p, 'stop', 10, false);
-    } else for (const { dep, p } of depots) name(dep.name, p, 'depot', 18, true);
-
-    for (const { dep, p: [x, y] } of depots) {
-      const on = mode.kind === 'free' ? mode.depot === dep.id : mode.kind === 'car' && mode.from === dep.id;
-      out.push(`<g class="pin${on ? ' on' : ''}" data-depot="${dep.id}" role="button" tabindex="0" aria-pressed="${on}" aria-label="${mode.kind === 'car' ? 'Start' : 'Free roam'} from ${esc(dep.name)}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">
-        <circle class="hit" r="22"/><rect x="-11" y="-11" width="22" height="22" rx="5"/><path d="M-6 6V-2L0-6 6-2V6M-2.5 6V0.5H2.5V6"/></g>`);
-    }
+      for (const end of new Set([first, last])) if (end) name(end.name, end.p, 'terminus', gap(end.p, depots.map((d) => d.p)) < 16 ? 22 : 12); // clear of a depot in the same place
+      for (const { dep, p } of depots) name(dep.name, p, 'depot', 18, 3);
+      // Only the stops people steer by, those with most lines first, and well apart. The others show their name under the mouse.
+      const lines = (n: string) => new Set(this.net.stops.filter((s) => s.name === n).flatMap((s) => s.lines)).size, named: Point[] = [first?.p, last?.p].filter(Boolean);
+      for (const s of stops.slice(1, -1).map((s) => ({ ...s, n: lines(s.name) })).sort((a, b) => b.n - a.n)) {
+        if (named.some((q) => Math.hypot(s.p[0] - q[0], s.p[1] - q[1]) < (small ? 34 : 46)) || !name(s.name, s.p, 'stop', 10, 0)) continue;
+        named.push(s.p);
+      }
+    } else for (const { dep, p } of depots) name(dep.name, p, 'depot', 18);
 
     const km = [5, 2, 1, 0.5].find((v) => v * 1000 * k < w * 0.22) ?? 0.5, bar = km * 1000 * k;
     out.push(`<g class="scale" transform="translate(16 ${h - 14})"><path d="M0-4V0H${bar.toFixed(1)}V-4"/><text x="${(bar + 8).toFixed(1)}">${km} km</text></g>`);
+    this.svg.setAttribute('class', `${small ? 'small ' : ''}${mode.kind}`);
     this.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     this.svg.innerHTML = out.join('');
   }

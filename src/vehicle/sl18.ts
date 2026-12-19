@@ -4,41 +4,16 @@
  * `D` below is the distance in metres back from the nose. The positions along the tram are measured off
  * the general arrangement drawing in the accident investigation report NSIA 2025/02 (figure 6), scaled to
  * the published length of 34.166 m. Published: width 2.65, height 3.65, floor 0.356 m, axles Bo'+0'+2'+0'+Bo'.
- * Heights other than those, the wheelbase, the wheels and all colours are judged from photographs.
+ * Those measurements are in plan.ts. Heights other than those, the wheelbase, the wheels and all colours are judged from photographs.
  */
 import * as THREE from 'three';
-import { TRAM } from '../sim/tram';
 import { Mesher, at, cell, loft } from './mesh';
 import { cabShell } from './cab/model';
+import { CAB_END, CEILING, DOORS, EYE, FLOOR, HALF, HALF_WHEELBASE, K, PIVOTS, POLES, SEATS, SECTIONS, SEAT_DEPTH, TOTAL, WHEEL_BOX } from './plan';
 import { SIGN } from './signs';
 
-const REAL_LENGTH = 34.166;
-export const TOTAL = REAL_LENGTH;
-/** Stretches the drawing to the simulated length. */
-export const K = TRAM.length / REAL_LENGTH;
-export const HALF = 2.65 / 2;
-const FLOOR = 0.356, CEILING = 2.55, SILL = 0.3, HEAD = 2.56;
-
-/** Sections front to back. The second and fourth have no wheels: they hang between their neighbours. */
-export const SECTIONS = [
-  { from: 0, to: 7.23, centre: 5.27, bogie: true },
-  { from: 7.96, to: 14.356, centre: 11.158, bogie: false },
-  { from: 15.085, to: 19.081, centre: 17.083, bogie: true },
-  { from: 19.81, to: 26.206, centre: 23.008, bogie: false },
-  { from: 26.936, to: REAL_LENGTH, centre: 28.896, bogie: true },
-];
-/** Articulation points, in the middle of each pair of bellows. */
-export const PIVOTS = [7.595, 14.72, 19.446, 26.571];
-export const HALF_WHEELBASE = 0.92;
-/** The driver's eye. */
-export const EYE = 1.6;
-export const CAB_END = 2.34;
-
-/** Doors by centre, with the width of one leaf. The same on both sides, as the tram has no fixed front. */
-export const DOORS = [
-  { section: 0, d: 3.11, leaf: 0.65 }, { section: 1, d: 9.245, leaf: 0.8 }, { section: 1, d: 13.071, leaf: 0.8 },
-  { section: 3, d: 21.095, leaf: 0.8 }, { section: 3, d: 24.921, leaf: 0.8 }, { section: 4, d: 31.056, leaf: 0.65 },
-];
+export { CAB_END, DOORS, EYE, HALF, HALF_WHEELBASE, K, PIVOTS, SECTIONS, TOTAL };
+const SILL = 0.3, HEAD = 2.56;
 
 const C = {
   blue: '#1c98ee', black: '#0e1113', skirt: '#565e63', seam: '#15191c', yellow: '#f5b51d', roof: '#3c4246', plate: '#7d868b',
@@ -156,20 +131,16 @@ function hull(p: Parts, z: (d: number) => number, from: number, to: number, o: {
 
 /** `facing` is -1 towards the front, 1 towards the back. */
 function seat(lit: Mesher, x: number, z: number, facing: number, y = FLOOR): void {
-  lit.box(0.45, 0.07, 0.42, C.seat, x, y + 0.45, z);
+  lit.box(0.45, 0.07, SEAT_DEPTH, C.seat, x, y + 0.45, z);
   lit.box(0.45, 0.6, 0.06, C.seat, x, y + 0.78, z - facing * 0.22, -facing * 0.12);
   lit.box(0.4, 0.42, 0.3, C.frame, x, y + 0.21, z - facing * 0.04);
 }
-const pole = (lit: Mesher, x: number, z: number) => lit.rod([x, FLOOR, z], [x, CEILING, z], 0.02, C.yellow, 6);
-/** Four seats each way round both wheels, as the drawing shows: aisle seats back to back, window seats at the ends. */
-function bogieSeats(lit: Mesher, z: (d: number) => number, c: number): void {
+const poles = (lit: Mesher, section: number) => { for (const p of POLES) if (p.section === section) { const z = (p.d - SECTIONS[section].centre) * K; lit.rod([p.x, FLOOR, z], [p.x, CEILING, z], 0.02, C.yellow, 6); } };
+const seats = (lit: Mesher, section: number) => { for (const s of SEATS) if (s.section === section) seat(lit, s.x, s.z, s.facing); };
+/** The boxes over the wheels, and the rails by the seats there. */
+function overWheels(lit: Mesher, z: (d: number) => number, c: number): void {
   for (const s of [1, -1]) {
-    for (const [a, f] of [[-1.31, -1], [-0.5, 1], [0.5, -1], [1.31, 1]]) {
-      seat(lit, s * 0.52, z(c + a), f);
-      if (Math.abs(a) > 1) seat(lit, s * 1.0, z(c + a), f);
-    }
-    lit.box(0.48, 0.5, 1.95, C.panel, s * 1.02, FLOOR + 0.25, z(c));
-    for (const a of [-0.92, 0.92]) pole(lit, s * 0.3, z(c + a));
+    lit.box(WHEEL_BOX.wide, WHEEL_BOX.high, WHEEL_BOX.long, C.panel, s * WHEEL_BOX.x, FLOOR + WHEEL_BOX.high / 2, z(c));
     lit.rod([s * 0.5, 2.15, z(c - 1.7)], [s * 0.5, 2.15, z(c + 1.7)], 0.016, C.yellow, 6);
   }
 }
@@ -215,8 +186,9 @@ function endSection(lead: boolean): Parts {
   // Saloon.
   p.lit.box(2.5, 2.2, 0.04, C.panel, 0, 1.45, z(CAB_END + 0.03));
   p.lit.box(0.75, 1.95, 0.05, '#39424a', 0.1, 1.34, z(CAB_END + 0.035));
-  bogieSeats(p.lit, z, o);
-  for (const s of [1, -1]) { pole(p.lit, s * 0.95, z(2.5)); pole(p.lit, s * 0.95, z(3.72)); infoScreen(p.lit, s * 1.1, z(6.98), 0); }
+  seats(p.lit, 0); overWheels(p.lit, z, o);
+  poles(p.lit, 0);
+  for (const s of [1, -1]) { infoScreen(p.lit, s * 1.1, z(6.98), 0); }
   // Displays.
   decal(p.signs, z, 0.62, 2.65, 2.9, SIGN.front);
   decal(p.signs, z, 0.24, 0.82, 0.98, SIGN.fleet);
@@ -241,12 +213,10 @@ function hungSection(): Parts {
     p.paint.box(1.2, 0.03, (b - a) * K - 0.16, C.plate, 0, h + 0.01, z((a + b) / 2));
   }
   for (const s of [1, -1]) {
-    for (const [a, f] of [[10.45, 1], [11.86, -1]]) seat(p.lit, s * 1.0, z(a), f);
-    for (const d of [8.4, 10.12, 12.2, 13.92]) pole(p.lit, s * 0.98, z(d));
     p.lit.rod([s * 0.6, 2.15, z(8.4)], [s * 0.6, 2.15, z(13.9)], 0.016, C.yellow, 6);
     infoScreen(p.lit, s * 1.1, z(8.16));
   }
-  for (const d of [9.245, 13.071]) pole(p.lit, 0, z(d));
+  seats(p.lit, 1); poles(p.lit, 1);
   return p;
 }
 
@@ -254,7 +224,7 @@ function hungSection(): Parts {
 function middleSection(): Parts {
   const p = parts(), { from, to, centre: o } = SECTIONS[2], z = (d: number) => (d - o) * K;
   hull(p, z, from, to, { doors: [], windows: [[15.53, 17.02], [17.146, 18.636]], cover: o, caps: [from, to] });
-  bogieSeats(p.lit, z, o);
+  seats(p.lit, 2); poles(p.lit, 2); overWheels(p.lit, z, o);
   for (const s of [1, -1]) p.signs.face(1.02, 0.17, at(s * 1.322, 2.4, z(16.275), 0, (s * Math.PI) / 2), SIGN.side);
   p.paint.box(1.3, 0.2, 1.1, C.roof, 0, 3.34, z(15.85));
   // Pantograph: one arm, elbow to the rear, with the head under the contact wire at 5.6 m.
@@ -316,9 +286,9 @@ function bellows(): THREE.BufferGeometry {
       }
     }
     // Gangway floor and ceiling.
-    for (const [y, n, c] of [[FLOOR, 1, C.floor], [2.4, -1, C.panel]] as const) {
+    for (const [y, n, c] of [[FLOOR, 1, C.floor], [2.4, -1, '#fff']] as const) {
       const v = (x: number, t: number) => { m.vertex(new THREE.Vector3(x, y, (a + (b - a) * t) * K), new THREE.Vector3(0, n, 0), c); skinned(1, t); };
-      for (const [x, t] of n > 0 ? [[-1, 0], [-1, 1], [1, 1], [-1, 0], [1, 1], [1, 0]] : [[-1, 0], [1, 1], [-1, 1], [-1, 0], [1, 0], [1, 1]]) v(x, t);
+      for (const [x, t] of n > 0 ? [[-1, 0], [-1, 1], [1, 1], [-1, 0], [1, 1], [1, 0]] : [[-1, 0], [1, 1], [-1, 1], [-1, 0], [1, 0], [1, 1]]) v(x * 1.15, t);
     }
   }
   const g = m.build();

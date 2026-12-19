@@ -80,10 +80,11 @@ export class Around {
     return false;
   }
 
-  /** One step on foot. The van is in the way, and so are trams, which are worse: returns true when one has hit. */
+  /** One step on foot. The van is in the way, and so are trams, which are worse: returns true when one has hit. An open door of one's own tram lets one in. */
   stroll(w: Walker, dt: number, c: Readonly<Steps>, trams: readonly TramView[], van?: Readonly<Car>): boolean {
     this.gather(w, dt);
     w.step(dt, c);
+    if (w.tram?.inside) return false; // whatever comes, it meets the tram first
     if (van && Math.abs(w.y - van.y) < 2) w.avoid(van, HULL.at[2], HULL.r + WALK.r);
     let struck = false;
     for (const { body, dx, dz, v } of trams) for (let i = 1; i < body.length; i++) {
@@ -96,12 +97,4 @@ export class Around {
     }
     return struck;
   }
-}
-
-/** The ways out of a tram: from each door on the open side (1 right, -1 left) to a place just outside it, front door first. */
-export function doorsteps(pose: (back: number) => Place & { dx: number; dz: number }, side: number, doors: readonly number[]): { from: Place; to: Place }[] {
-  return [0.6, 1.1].flatMap((gap) => doors.map((back) => {
-    const { x, y, z, dx, dz } = pose(back), out = (HALF_TRAM + gap) * side;
-    return { from: { x, y, z }, to: { x: x - dz * out, y: y + 0.3, z: z + dx * out } };
-  }));
 }
