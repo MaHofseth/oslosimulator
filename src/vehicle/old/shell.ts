@@ -9,6 +9,11 @@ import { CAPS, LIVE, PAGE, lever, rectOf, spot, type DeskPlan, type Item, type P
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), METAL = '#c3c7c6', BLACK = '#121415', RUBBER = '#17191a';
 export const within = (p: DeskPlan, s: number, y: number, inset = 0): THREE.Vector3 => { const v = p.nose.skin(s, y, -inset); v.x -= p.eye[0]; v.z -= p.eye[1]; return v; };
+/** How far past the side of the body a place in the cab is. Not for the very front, which is no side. */
+export function past(p: DeskPlan, v: THREE.Vector3): number {
+  const x = v.x + p.eye[0], d = v.z + p.eye[1];
+  return d < 0.25 ? 0 : Math.abs(x) - Math.abs(p.nose.skin(p.nose.round(Math.min(d, p.back)), v.y).x);
+}
 /** Less light near the floor, and more on what faces up. */
 const light = (floor: number) => (p: THREE.Vector3, n: THREE.Vector3): number => (0.45 + 0.55 * THREE.MathUtils.smoothstep(p.y, floor - 0.1, 1.55)) * (0.82 + 0.18 * n.y);
 const solid = (f: Plate) => ({ back: f.m.clone().multiply(at(0, 0, -0.06)).invert(), half: V(f.w / 2, f.h / 2, 0.055) });
@@ -57,7 +62,8 @@ export function shell(p: DeskPlan): Mesher {
   pad(0.5, 0.12, 0.48, 0.02, 1.44, 0.17, c.cushion); pad(0.48, 0.6, 0.12, 0.02, 1.78, 0.47, c.cushion, 0.12); pad(0.52, 0.5, 0.06, 0.02, 1.76, 0.53, c.seat, 0.12); pad(0.27, 0.18, 0.1, 0.02, 2.19, 0.54, c.seat, 0.1);
   if (c.stripe) { pad(0.27, 0.12, 0.49, 0.02, 1.447, 0.165, c.stripe); pad(0.25, 0.61, 0.12, 0.02, 1.78, 0.462, c.stripe, 0.12); }
   to.add(new RoundedBoxGeometry(0.42, 0.07, 0.4, 2, 0.02), RUBBER, at(0.02, 1.35, 0.18)).add(new THREE.CylinderGeometry(0.1, 0.18, 1.34 - p.floor, 12), RUBBER, at(0.02, (1.34 + p.floor) / 2, 0.2));
-  return to.shade(light(p.floor));
+  // The body narrows towards the front, and what is square in here must not stick out through it.
+  return to.bend((v) => { const over = past(p, v); if (over > 0.004) v.x -= Math.sign(v.x + eye[0]) * (over + 0.03); }).shade(light(p.floor));
 }
 
 /** The order in which the lights are printed on the page. */
@@ -122,7 +128,7 @@ export function detail(p: DeskPlan) {
   p.mirrors.forEach(({ x, y, d, w, h }, i) => {
     const at0 = V(x - p.eye[0], y, d - p.eye[1]), look = new THREE.Matrix4().lookAt(V(0, 2.2, 0), at0, V(0, 1, 0)).setPosition(at0), s = Math.sign(x);
     mirror.face(w, h, look, [(i + 1) / 2, 0, i / 2, 1]);
-    knobs.add(new RoundedBoxGeometry(w + 0.035, h + 0.035, 0.06, 2, 0.015), BLACK, on(look, 0, 0, -0.033)).rod([at0.x, y + h / 2, at0.z - 0.03], [at0.x - s * 0.02, y + h / 2 + 0.14, at0.z - 0.02], 0.016, c.frame, 6).rod([at0.x - s * 0.02, y + h / 2 + 0.14, at0.z - 0.02], [s * 0.9 - p.eye[0], 2.98, 0.35 - p.eye[1]], 0.016, c.frame, 6);
+    knobs.add(new RoundedBoxGeometry(w + 0.035, h + 0.035, 0.06, 2, 0.015), BLACK, on(look, 0, 0, -0.033)).rod([at0.x, y + h / 2, at0.z - 0.03], [at0.x - s * 0.02, y + h / 2 + 0.14, at0.z - 0.02], 0.016, p.arms ?? c.frame, 6).rod([at0.x - s * 0.02, y + h / 2 + 0.14, at0.z - 0.02], [s * 0.9 - p.eye[0], 2.98, 0.35 - p.eye[1]], 0.016, p.arms ?? c.frame, 6);
   });
   p.furnish(knobs, p);
   // Sun blind, lamp, and the part of the saloon beside the driver, which is out of sight with the rest of the first section.

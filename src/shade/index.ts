@@ -78,6 +78,24 @@ export class Sky {
     };
   }
 
+  /**
+   * Lights another scene like a studio, whatever the weather and the time out in town. The shaders read the same numbers for
+   * both, so they are lent out for as long as that scene is being drawn. `from` is where the light comes from.
+   */
+  static studio(scene: THREE.Scene, backdrop: string): { from(x: number, y: number, z: number): void } {
+    const sun = new THREE.DirectionalLight('#fff3e2', 3), fill = new THREE.HemisphereLight('#cfe2f2', '#59656c', 1.5), way = new THREE.Vector3(), own = new Float32Array(air.length), kept = new Float32Array(air.length);
+    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+    Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 5, far: 90 });
+    scene.fog = new THREE.Fog(backdrop, 1e5, 2e5); // none to be seen, but with it the shaders are those of the town
+    scene.add(sun, sun.target, fill);
+    const ink = (at: number, color: string) => { dye.set(color).getRGB(dye, THREE.SRGBColorSpace); own[at] = dye.r; own[at + 1] = dye.g; own[at + 2] = dye.b; };
+    ink(0, '#8fb0c6'); ink(4, '#2b4657'); ink(8, '#2a2419'); ink(16, backdrop);
+    own[19] = 1; own[27] = 1.2; own[28] = 1; own[29] = 1; // sheen and rim, and not a cloud
+    scene.onBeforeRender = (renderer) => { kept.set(air); own[15] = air[15]; air.set(own); renderer.toneMappingExposure = 1; };
+    scene.onAfterRender = () => air.set(kept);
+    return { from: (x, y, z) => { way.set(x, y, z).normalize().toArray(own, 12); sun.position.copy(way).multiplyScalar(45); } };
+  }
+
   /** Without cloud shadows, puddles and the reflections in rough things. */
   get simple(): boolean { return !air[15]; }
   set simple(on: boolean) { air[15] = on ? 0 : 1; }

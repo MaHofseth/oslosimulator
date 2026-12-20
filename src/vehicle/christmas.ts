@@ -1,6 +1,7 @@
 /**
- * The Christmas tram: an ordinary blue SL18 with icicle lights over the whole blue roof edge and snowflakes on
- * the lower panels of the cabs. After photographs of trams 444 and 461. The lights stop behind each cab and at the joints.
+ * The Christmas trams: an ordinary blue tram with icicle lights over the whole roof edge and snowflakes on the lower panels.
+ * The SL18 is after photographs of trams 444 and 461: the lights stop behind each cab and at the joints. The SL79 is
+ * dressed the same way, which is a guess. Where everything hangs on it is in sl79/christmas.ts.
  */
 import * as THREE from 'three';
 import { Mesher } from './mesh';
@@ -12,15 +13,21 @@ function noise(seed: number): () => number {
   return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 }
 
+/** One string of lights in a section: how far along, between which heights, and where that is in the section's own frame, so far out. */
+export interface Strand { section: number; from: number; to: number; low: number; high: number; place(d: number, y: number, out: number): THREE.Vector3 }
+/** A flake or a star: `at` is a place so far across and up from its middle, in metres back from the nose, on a section. Kinds 0 and 1 are flakes, 2 is a star. */
+export interface Sticker { section: number; size: number; kind: number; turn: number; at(u: number, v: number): THREE.Vector3 }
+export interface Dress { strands: Strand[]; stickers: Sticker[] }
+
 const LOW = 2.99, HIGH = 3.385;
-/** Strings per section as points in its own frame: up and down over the roof edge, as icicle lights hang. */
-function strings(): { bulbs: number[][]; wires: number[][] } {
+/** Strings as points in the frames of their sections: up and down over the roof edge, as icicle lights hang. */
+function strings(strands: readonly Strand[]): { bulbs: number[][]; wires: number[][] } {
   const rnd = noise(7), bulbs: number[][] = [], wires: number[][] = [];
-  const lay = (section: number, place: (d: number, y: number, out: number) => THREE.Vector3, from: number, to: number) => {
+  for (const { section, from, to, low, high, place } of strands) {
     let last: THREE.Vector3 | undefined, up = true;
     for (let d = from; d < to; d += 0.075) {
       // One strand of the zigzag, bowed and uneven.
-      const y0 = up ? LOW + rnd() * 0.06 : HIGH - rnd() * 0.05, y1 = up ? HIGH - rnd() * 0.05 : LOW + rnd() * 0.06, d1 = d + 0.075 + (rnd() - 0.5) * 0.04;
+      const y0 = up ? low + rnd() * 0.06 : high - rnd() * 0.05, y1 = up ? high - rnd() * 0.05 : low + rnd() * 0.06, d1 = d + 0.075 + (rnd() - 0.5) * 0.04;
       up = !up;
       for (let k = 0; k < 7; k++) {
         const t = k / 7, p = place(d + (d1 - d) * t, y0 + (y1 - y0) * t, 0.012);
@@ -29,21 +36,13 @@ function strings(): { bulbs: number[][]; wires: number[][] } {
         if (rnd() < 0.9) bulbs.push([section, ...place(d + (d1 - d) * t + (rnd() - 0.5) * 0.05, y0 + (y1 - y0) * t + (rnd() - 0.5) * 0.03, 0.015 + rnd() * 0.035).toArray(), rnd()]);
       }
     }
-  };
-  const side = (section: number, s: number) => (d: number, y: number, out: number) => {
-    const w = across(ROWS, y)[0], e = 0.02, dx = (across(ROWS, y + e)[0] - across(ROWS, y - e)[0]) * HALF, l = Math.hypot(dx, 2 * e);
-    return new THREE.Vector3(s * (w * HALF + (2 * e * out) / l), y - (dx * out) / l, (d - SECTIONS[section].centre) * K);
-  };
-  const flip = (f: ReturnType<typeof side>) => (d: number, y: number, out: number) => { const p = f(d, y, out); p.z = -p.z; return p; }; // the rear end is the front end turned round
-  for (const s of [1, -1]) {
-    lay(0, side(0, s), 3.1, 7.15);
-    lay(4, flip(side(0, s)), 3.1, 7.15);
-    lay(1, side(1, s), 8.55, 14.25); lay(2, side(2, s), 15.2, 18.95); lay(3, side(3, s), 19.95, 25.6);
   }
-  const nose = (s: number, y: number, out: number) => { const p = skin(s || 1e-6, Math.min(y, 3.36), out); p.z = (p.z - SECTIONS[0].centre) * K; return p; };
-  lay(0, nose, -2.6, 2.6);
-  lay(4, (s, y, out) => { const p = nose(s, y, out); p.x = -p.x; p.z = -p.z; return p; }, -2.6, 2.6);
   return { bulbs, wires };
+}
+/** A place on a side that leans in towards the roof: `wide` is half its width at a height. */
+export function beside(wide: (y: number) => number, s: number, y: number, out: number, z: number): THREE.Vector3 {
+  const e = 0.02, dx = wide(y + e) - wide(y - e), l = Math.hypot(dx, 2 * e);
+  return new THREE.Vector3(s * (wide(y) + (2 * e * out) / l), y - (dx * out) / l, z);
 }
 
 /** Six-armed flakes and a star, white on clear. */
@@ -77,25 +76,39 @@ const ON_CAB: [number, number, number, number, number][] = [
 /** The same along the sides of the first section: [distance from the nose, height, size, kind]. */
 const ON_SIDE: [number, number, number, number][] = [[4.0, 0.93, 0.22, 1], [4.4, 0.78, 0.14, 2], [4.72, 0.97, 0.15, 0], [6.25, 0.95, 0.15, 2], [6.62, 0.83, 0.22, 0]];
 
-function stickers(): THREE.BufferGeometry {
-  const m = new Mesher(), joints: number[] = [], weights: number[] = [];
-  const put = (at: (u: number, v: number) => THREE.Vector3, size: number, kind: number, turn: number) => {
-    for (const rear of [false, true]) {
-      const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => {
-        const p = at((u * Math.cos(turn) - v * Math.sin(turn)) * size * 0.5, (u * Math.sin(turn) + v * Math.cos(turn)) * size * 0.5);
-        p.z *= K; // in distances back from the nose, which is the rest pose of the skeleton
-        if (rear) { p.x = -p.x; p.z = (SECTIONS[0].centre + SECTIONS[4].centre) * K - p.z; }
-        return p;
-      });
-      const n = q[1].clone().sub(q[0]).cross(q[3].clone().sub(q[0])).normalize();
-      for (const i of [0, 1, 2, 0, 2, 3]) {
-        m.vertex(q[i], n, '#fff', (kind + (i === 1 || i === 2 ? 0.99 : 0.01)) / 3, i > 1 ? 1 : 0);
-        joints.push(rear ? 4 : 0, 0, 0, 0); weights.push(1, 0, 0, 0);
-      }
-    }
+/** What hangs on the SL18. The rear end is the front end turned round. */
+export function sl18Dress(): Dress {
+  const strands: Strand[] = [], lay = (section: number, place: Strand['place'], from: number, to: number) => void strands.push({ section, from, to, low: LOW, high: HIGH, place });
+  const wide = (y: number) => across(ROWS, y)[0] * HALF, side = (section: number, s: number): Strand['place'] => (d, y, out) => beside(wide, s, y, out, (d - SECTIONS[section].centre) * K);
+  const flip = (f: Strand['place']): Strand['place'] => (d, y, out) => { const p = f(d, y, out); p.z = -p.z; return p; };
+  for (const s of [1, -1]) {
+    lay(0, side(0, s), 3.1, 7.15);
+    lay(4, flip(side(0, s)), 3.1, 7.15);
+    lay(1, side(1, s), 8.55, 14.25); lay(2, side(2, s), 15.2, 18.95); lay(3, side(3, s), 19.95, 25.6);
+  }
+  const nose: Strand['place'] = (s, y, out) => { const p = skin(s || 1e-6, Math.min(y, 3.36), out); p.z = (p.z - SECTIONS[0].centre) * K; return p; };
+  lay(0, nose, -2.6, 2.6);
+  lay(4, (s, y, out) => { const p = nose(s, y, out); p.x = -p.x; p.z = -p.z; return p; }, -2.6, 2.6);
+
+  const stickers: Sticker[] = [], put = (at: Sticker['at'], size: number, kind: number, turn: number) => {
+    const scaled: Sticker['at'] = (u, v) => { const p = at(u, v); p.z *= K; return p; }; // in distances back from the nose, which is the rest pose of the skeleton
+    stickers.push({ section: 0, size, kind, turn, at: scaled }, { section: 4, size, kind, turn, at: (u, v) => { const p = scaled(u, v); p.x = -p.x; p.z = (SECTIONS[0].centre + SECTIONS[4].centre) * K - p.z; return p; } });
   };
   for (const [s, y, size, kind, turn] of ON_CAB) put((u, v) => skin(s - u, y + v, 0.012), size * 1.2, kind, turn);
   for (const side of [1, -1]) for (const [d, y, size, kind] of ON_SIDE) put((u, v) => new THREE.Vector3(side * (HALF * across(ROWS, y + v)[0] + 0.006), y + v, d - side * u), size * 1.2, kind, 0.2);
+  return { strands, stickers };
+}
+
+function flakes(stickers: readonly Sticker[]): THREE.BufferGeometry {
+  const m = new Mesher(), joints: number[] = [], weights: number[] = [];
+  for (const { section, size, kind, turn, at } of stickers) {
+    const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => at((u * Math.cos(turn) - v * Math.sin(turn)) * size * 0.5, (u * Math.sin(turn) + v * Math.cos(turn)) * size * 0.5));
+    const n = q[1].clone().sub(q[0]).cross(q[3].clone().sub(q[0])).normalize();
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      m.vertex(q[i], n, '#fff', (kind + (i === 1 || i === 2 ? 0.99 : 0.01)) / 3, i > 1 ? 1 : 0);
+      joints.push(section, 0, 0, 0); weights.push(1, 0, 0, 0);
+    }
+  }
   const g = m.build();
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(joints, 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
@@ -110,19 +123,22 @@ function geometry(rows: number[][]): THREE.BufferGeometry {
   return g;
 }
 
-let model: { bulbs: THREE.BufferGeometry; wires: THREE.BufferGeometry; stickers: THREE.BufferGeometry; flakes: THREE.Texture } | undefined;
-const VERTEX = (body: string) => `attribute float section, seed; uniform mat4 sections[5]; uniform float time;\n#include <common>\n#include <fog_pars_vertex>\nvarying float glow;\nvoid main() { vec4 mvPosition = viewMatrix * sections[int(section + .5)] * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition; ${body}\n#include <fog_vertex>\n}`;
+/** Made once for each type of tram. */
+const models = new Map<() => Dress, { bulbs: THREE.BufferGeometry; wires: THREE.BufferGeometry; stickers: THREE.BufferGeometry }>();
+let texture: THREE.Texture | undefined;
+const VERTEX = (body: string) => `attribute float section, seed; uniform mat4 sections[SECTIONS]; uniform float time;\n#include <common>\n#include <fog_pars_vertex>\nvarying float glow;\nvoid main() { vec4 mvPosition = viewMatrix * sections[int(section + .5)] * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition; ${body}\n#include <fog_vertex>\n}`;
 
 /** Lights and snowflakes for one tram: three draw calls whatever the number of bulbs. */
 export class Christmas {
   readonly group = new THREE.Group();
   private readonly uniforms = { sections: { value: [] as THREE.Matrix4[] }, time: { value: 0 }, pixels: { value: 800 } };
 
-  constructor(sections: THREE.Bone[], skeleton: THREE.Skeleton) {
-    if (!model) { const s = strings(); model = { bulbs: geometry(s.bulbs), wires: geometry(s.wires), stickers: stickers(), flakes: flakeTexture() }; }
+  constructor(sections: THREE.Bone[], skeleton: THREE.Skeleton, dress: () => Dress) {
+    let model = models.get(dress);
+    if (!model) { const { strands, stickers } = dress(), s = strings(strands); models.set(dress, model = { bulbs: geometry(s.bulbs), wires: geometry(s.wires), stickers: flakes(stickers) }); }
     this.uniforms.sections.value = sections.map((s) => s.matrixWorld);
     const shared = (o: THREE.ShaderMaterialParameters) => {
-      const m = new THREE.ShaderMaterial({ ...o, uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog), transparent: true, depthWrite: false, fog: true });
+      const m = new THREE.ShaderMaterial({ ...o, defines: { SECTIONS: sections.length }, uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog), transparent: true, depthWrite: false, fog: true });
       Object.assign(m.uniforms, this.uniforms);
       return m;
     };
@@ -152,12 +168,12 @@ export class Christmas {
       vertexShader: VERTEX('glow = clamp(6. / -mvPosition.z, 0., 1.);'),
       fragmentShader: '#include <common>\n#include <fog_pars_fragment>\nvarying float glow;\nvoid main() { gl_FragColor = vec4(.75, .85, .95, .45 * glow);\n#include <colorspace_fragment>\n}',
     }));
-    const flakes = new THREE.SkinnedMesh(model.stickers, new THREE.MeshStandardMaterial({ map: model.flakes, emissive: '#dfeaf5', emissiveIntensity: 0.3, transparent: true, depthWrite: false, roughness: 0.6 }));
-    flakes.bind(skeleton, new THREE.Matrix4());
-    flakes.renderOrder = 2; wires.renderOrder = 3; bulbs.renderOrder = 4;
-    for (const o of [flakes, wires, bulbs]) { o.frustumCulled = false; this.group.add(o); }
-    const size = new THREE.Vector2();
-    bulbs.onBeforeRender = (renderer) => { const t = renderer.getRenderTarget(); this.uniforms.pixels.value = t ? t.viewport.w : renderer.getDrawingBufferSize(size).y; };
+    const stuck = new THREE.SkinnedMesh(model.stickers, new THREE.MeshStandardMaterial({ map: texture ??= flakeTexture(), emissive: '#dfeaf5', emissiveIntensity: 0.3, transparent: true, depthWrite: false, roughness: 0.6 }));
+    stuck.bind(skeleton, new THREE.Matrix4());
+    stuck.renderOrder = 2; wires.renderOrder = 3; bulbs.renderOrder = 4;
+    for (const o of [stuck, wires, bulbs]) { o.frustumCulled = false; this.group.add(o); }
+    const part = new THREE.Vector4();
+    bulbs.onBeforeRender = (renderer) => { const t = renderer.getRenderTarget(); this.uniforms.pixels.value = t ? t.viewport.w : renderer.getCurrentViewport(part).w; };
   }
 
   update(dt: number): void { this.uniforms.time.value = (this.uniforms.time.value + dt) % 3600; }

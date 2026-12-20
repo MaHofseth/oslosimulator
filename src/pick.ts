@@ -64,6 +64,17 @@ export function drive(net: NetworkData, c: Start, what: string): Start {
   return (site && set(net, c, line, site.name, [exact, 0, 1])) ?? { ...c, what, dir: 0 };
 }
 
+/** Into the van or out of it: the stop stays where it can, and a tram goes back to the line, or the roaming, it was on `last`. */
+export function board(net: NetworkData, c: Start, car: boolean, last: string): Start {
+  return car ? { ...c, what: 'car' } : c.what === 'car' ? drive(net, c, last) : c;
+}
+
+/** The stops a drive can start from, by name: those along the line in order, or everywhere. */
+export function startsOf(net: NetworkData, c: Start): string[] {
+  const line = lineOf(net, c.what);
+  return line ? line.dirs[c.dir].stops.slice(0, -1).map((i) => net.stops[i].name) : [...new Set(net.stops.map((s) => s.name))].sort((a, b) => a.localeCompare(b, 'nb'));
+}
+
 /** The other direction, from the same stop if trams that way go on from it. */
 export function turn(net: NetworkData, c: Start, dir: 0 | 1): Start {
   const line = lineOf(net, c.what), site = siteOf(net, c.site);

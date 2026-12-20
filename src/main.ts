@@ -13,7 +13,8 @@ import { thing } from './hands/kit';
 import { Hud } from './hud';
 import { Look, steady, turn } from './look';
 import type { NetworkData } from './map';
-import { color, Menu, type CarShift, type Livery } from './menu';
+import { color, Menu, type CarShift } from './menu';
+import type { Livery } from './livery';
 import { lineFile } from './shop/lines';
 import { Visit, type Offer } from './shop/visit';
 import { autopilot } from './sim/autopilot';
@@ -31,7 +32,7 @@ import { spotOf, toTrack } from './sim/travel';
 import type { Mode } from './sim/types';
 import { Travel, type Spot } from './travel';
 import { Vehicle } from './vehicle';
-import { KINDS, oldTimes, type Kind } from './vehicle/kinds';
+import { drawnAs, KINDS, oldTimes, type TramKind } from './vehicle/kinds';
 import { Areas } from './world/areas';
 import { covers, ZONES } from './world/areas/akershus/ground';
 import { ORIGIN as DIPPER, toPlace } from './world/areas/bigdipper/place';
@@ -46,6 +47,7 @@ import { idle, sparing } from './lean';
 import { Trams, viewOf, type Player } from './world/trams';
 import type { TramView } from './world/traffic/drivers';
 import { PointSignals } from './world/pointsignals';
+import { Showroom } from './showroom';
 import { Shelter } from './world/shelter';
 import { Stops } from './world/stops';
 import { about as peopleNear } from './world/stops/manners';
@@ -92,12 +94,13 @@ async function main(): Promise<void> {
   for (const { approach } of pointSignals.signals) world.setPoints(net.edges[approach.edge][approach.dir === 1 ? 'b' : 'a'], network.exits(approach)[network.prefer(approach)].edge);
   const fleet = new Fleet(network, timetable), trams = new Trams();
   trams.onBell = (away) => sound.bell(false, 0.8 / (1 + away / 12)); // a driver says hello
-  const drawn = (kind: Kind) => new Vehicle({ pose: (s) => service.path.pose(s) }, KINDS[kind]);
-  let vehicle = drawn('sl18');
+  const drawn = (kind: TramKind) => new Vehicle({ pose: (s) => service.path.pose(s) }, kind);
+  let vehicle = drawn(KINDS.sl18);
   const fallout = precipitation(), shelter = new Shelter();
   for (const o of [stops, depots, landmarks, trams]) idle(o.group);
   scene.add(world.group, stops.group, depots.group, landmarks.group, square.group, areas.group, pointSignals.group, lineSignals.group, traffic.group, trams.group, vehicle.group, fallout.points);
-  const sound = new Sound(), hud = new Hud(net), menu = new Menu(net);
+  const sound = new Sound(), hud = new Hud(net), menu = new Menu(net), showroom = new Showroom(renderer, menu.stage, () => matchMedia('(prefers-reduced-motion: reduce)').matches);
+  for (const { id, to } of menu.pictures) showroom.picture(id, to);
   const fixed = [...depots.solids, ...landmarks.solids, ...square.solids, ...areas.solids], solids = () => [...world.solids, ...fixed];
   const places = bases(net);
   /** The fagleder's van, made when first driven, and the tram it looks after. `driving` while the van is what moves. */
@@ -181,13 +184,13 @@ async function main(): Promise<void> {
   /** Camera behind the van: how far, which way it trails, and when it was last turned by hand. */
   const trail = { dist: 8.5, yaw: 0, turned: -Infinity };
   /** The trams that have been out, each with its inside. Another type is made the first time somebody chooses it. */
-  const garage = new Map<Kind, { vehicle: Vehicle; saloon: Aboard }>([['sl18', { vehicle, saloon }]]);
+  const garage = new Map<TramKind, { vehicle: Vehicle; saloon: Aboard }>([[KINDS.sl18, { vehicle, saloon }]]);
   /** Takes out the tram that was chosen. */
   function takeOut(tram: Livery): void {
-    const kind: Kind = tram === 'sl95' || tram === 'sl79' ? tram : 'sl18';
-    if (kind !== vehicle.kind.kind) {
+    const kind = drawnAs(tram);
+    if (kind !== vehicle.kind) {
       let out = garage.get(kind);
-      if (!out) { const made = drawn(kind); garage.set(kind, out = { vehicle: made, saloon: new Aboard(made.kind.plan) }); scene.add(made.group); }
+      if (!out) { const made = drawn(kind); garage.set(kind, out = { vehicle: made, saloon: new Aboard(kind.plan) }); scene.add(made.group); }
       vehicle.group.visible = false;
       ({ vehicle, saloon } = out);
       vehicle.group.visible = true;
@@ -195,7 +198,7 @@ async function main(): Promise<void> {
     }
     vehicle.setLivery(tram);
     // With an older tram it is as it was while the SL18 was coming: every other tram is one of the old ones, each type on its own lines.
-    fleet.drive = kind === 'sl18' ? () => KINDS.sl18.drive : oldTimes;
+    fleet.drive = kind.kind === 'sl18' ? () => KINDS.sl18.drive : oldTimes;
   }
   const post = new THREE.Vector3(); let postAt = -Infinity;
   /** Free camera: where it looks, and the keys held down. */
@@ -229,13 +232,13 @@ async function main(): Promise<void> {
   let home = true, loading = false;
   /** What the menu stands at, and the line or the roam being driven, to do it again. */
   let choice: Mode | CarShift | undefined, trip: Mode | undefined;
-  function goHome(): void {
+  function goHome(again = false): void {
     running = driving = paused = leaving = false;
     letGo(); board(); hands.drop(); point();
     home = true;
     canvas.style.visibility = 'hidden'; // or the last picture could show through
     hud.show(false);
-    menu.show();
+    menu.show(again ? 'drive' : 'vehicle');
   }
   /** Where a drive starts: at a platform, or in a depot or at a base. */
   function where(mode: Mode | CarShift): Spot {
@@ -847,10 +850,12 @@ async function main(): Promise<void> {
   menu.onTime = (to) => { sky.setTime(to); lamps(); };
   menu.onChoice = (mode) => { choice = mode; prepare(); };
   traffic.onSound = (what, level) => sound[what](level);
-  menu.onTram = (tram) => { if (vehicle.kind.kind === 'sl18') vehicle.setLivery(tram); };
+  menu.onVehicle = (id) => showroom.show(id);
+  // The picture behind the menu is only of use to the first page; by the second the city takes shape out of sight.
+  menu.onPage = (page, dark) => { if (page === 'drive') { canvas.style.visibility = 'hidden'; sky.setTime(dark); lamps(); } };
   menu.onStart = (mode, w, tram) => { if (w !== weather) setWeather(w); takeOut(tram); void start(mode); };
   hud.onPoints = (option) => service.setPoints(option);
-  $('#again').addEventListener('click', () => { report.close(); goHome(); void start(trip!); });
+  $('#again').addEventListener('click', () => { report.close(); goHome(true); void start(trip!); });
   $('#home').addEventListener('click', () => { report.close(); goHome(); });
 
   /** Around whom the other trams are real, and what can be seen: they come and go where nobody looks. */
@@ -1203,10 +1208,10 @@ async function main(): Promise<void> {
   warm();
   let last = performance.now();
   renderer.setAnimationLoop((now) => {
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); // the first can be from before now, in a tab that was hidden
     last = now;
     gaze.update();
-    if (home) { sound.passes(Infinity, 0, true); return sound.update(service.tram, 0, false, true); } // until it has died away
+    if (home) { if (menu.choosing) { showroom.frame(dt); canvas.style.visibility = ''; } sound.passes(Infinity, 0, true); return sound.update(service.tram, 0, false, true); } // until it has died away
     if (running && !paused && !travel.open) advance(dt);
     draw(dt);
   });
@@ -1215,7 +1220,7 @@ async function main(): Promise<void> {
   if (import.meta.env.DEV) {
     // For checking things from the console: __sim.advance(60) skips a minute, __sim.camera(1) changes camera.
     Object.assign(window, { __sim: {
-      get service() { return service; }, get van() { return van; }, get company() { return company; }, get driving() { return driving; }, get walker() { return walker; }, get saloon() { return saloon; }, get vehicle() { return vehicle; }, takeOut, stops, areas, visit, hands, rideView, get rides() { return rides; }, useHand, waveHand, act, gaze, faced, fleet, trams, held, travel, camera3d: camera, net, network, world, traffic, renderer, scene, sky, begin, patrol, setWeather: (w: Weather) => { setWeather(w); van?.setWeather(w); },
+      get service() { return service; }, get van() { return van; }, get company() { return company; }, get driving() { return driving; }, get walker() { return walker; }, get saloon() { return saloon; }, get vehicle() { return vehicle; }, takeOut, showroom, menu, stops, areas, visit, hands, rideView, get rides() { return rides; }, useHand, waveHand, act, gaze, faced, fleet, trams, held, travel, camera3d: camera, net, network, world, traffic, renderer, scene, sky, begin, patrol, setWeather: (w: Weather) => { setWeather(w); van?.setWeather(w); },
       advance: (t: number) => { for (let i = 0; i < t * 10; i++) advance(0.1); }, draw: (dt = 0.016) => draw(dt),
       auto: (on = true) => { auto = on; autoUsed ||= on; }, camera: (i: number) => { cam = i; postAt = -Infinity; }, orbit: (o: Partial<typeof orbit>) => { orbit = { ...orbit, ...o }; },
     } });

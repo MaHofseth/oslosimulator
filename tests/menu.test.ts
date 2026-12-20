@@ -1,10 +1,14 @@
 import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { settled, within } from '../src/menumap';
 import { bases } from '../src/car/bases';
 import type { NetworkData } from '../src/map';
-import { along, drive, modeOf, nearest, pickStop, restore, siteOf, startIndex, step, turn, type Start } from '../src/pick';
+import { along, board, drive, modeOf, nearest, pickStop, restore, siteOf, startIndex, startsOf, step, turn, type Start } from '../src/pick';
+import { festive, nameOf, typeOf, vehicleOf, VEHICLES } from '../src/livery';
+import { frame } from '../src/showroom';
 import { Network } from '../src/sim/network';
+import { drawnAs, KINDS } from '../src/vehicle/kinds';
 import { places } from '../src/sim/travel';
 
 const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8')), from = bases(net);
@@ -139,5 +143,75 @@ describe('The start map', () => {
     expect(settled(4000, -5000, 5000, 1000, 50, 0.09)).toBe(0); // 10 km in 900 px: all of it fits
     expect(settled(4900, -5000, 5000, 1000, 50, 0.9)).toBeCloseTo(4500, 6); // zoomed in: no further than the edge
     expect(settled(1200, -5000, 5000, 1000, 50, 0.9)).toBe(1200);
+  });
+});
+
+describe('the vehicle chosen first', () => {
+  it('takes the stop along into the van, and the tram back to its line', () => {
+    const tram = on('13', 1, 'Skøyen'), van = board(net, tram, true, '13');
+    expect(begins(van)).toBe('Skøyen');
+    expect(board(net, van, false, '13')).toEqual(tram);
+    expect(board(net, tram, false, '13')).toBe(tram); // another tram changes nothing
+    expect(board(net, { ...van, site: undefined }, false, 'free').what).toBe('free');
+  });
+  it('comes in paints of its own, each drawn as the right type of tram', () => {
+    expect(VEHICLES.map((v) => [v.name, v.skins.length])).toEqual([['SL18', 2], ['SL95', 1], ['SL79', 3], ['Fagleder', 1]]);
+    const all = VEHICLES.flatMap((v) => v.skins.map((s) => s.id));
+    expect(new Set(all).size).toBe(all.length);
+    for (const v of VEHICLES) for (const { id } of v.skins) {
+      expect(vehicleOf(id)).toBe(v); expect(nameOf(id).startsWith(v.name)).toBe(true);
+      if (id === 'car') continue;
+      expect(typeOf(id)).toBe(v.id); expect(drawnAs(id).kind).toBe(v.id); expect(!!drawnAs(id).christmas || !festive(id)).toBe(true);
+    }
+    expect(nameOf('sl79')).toBe('SL79'); expect(nameOf('original79')).toBe('SL79 Original 1982');
+  });
+  it('offers every place to start in a list', () => {
+    for (const c of all) {
+      const list = startsOf(net, c);
+      expect(new Set(list).size).toBe(list.length);
+      for (const name of list) expect(begins(pickStop(net, c, name))).toBe(name);
+      if (c.what === 'free' || c.what === 'car') expect(list.length).toBe(names.length); else expect(list[0]).toBe(begins({ ...c, site: undefined }));
+    }
+  });
+});
+
+describe('the showroom', () => {
+  it('fills the stage with every vehicle from all sides, and cuts nothing off', () => {
+    const focus = 900 / 2 / Math.tan((26 * Math.PI) / 360);
+    for (const size of [{ long: 34.2, wide: 2.65, high: 4 }, { long: 22.2, wide: 2.65, high: 4 }, { long: 4.95, wide: 2.1, high: 2.05 }]) for (const [w, h] of [[1200, 450], [340, 300], [800, 170]]) for (let yaw = -3; yaw < 3; yaw += 0.37) {
+      const { off, x, y } = frame(size, yaw, 0.17, focus, w, h), camera = new THREE.PerspectiveCamera(26, 1, 0.1, 1000), at = new THREE.Vector3();
+      camera.position.set(Math.sin(yaw) * Math.cos(0.17) * off, size.high / 2 + Math.sin(0.17) * off, -Math.cos(yaw) * Math.cos(0.17) * off);
+      camera.lookAt(0, size.high / 2, 0); camera.updateMatrixWorld();
+      let wide = 0, high = 0;
+      for (const a of [-0.5, 0.5]) for (const b of [0, 1]) for (const c of [-0.5, 0.5]) {
+        at.set(a * size.wide, b * size.high, c * size.long).project(camera);
+        wide = Math.max(wide, Math.abs(at.x * 450 - x) * 2); high = Math.max(high, Math.abs(-at.y * 450 - y) * 2);
+      }
+      expect(Math.max(wide / w, high / h), `${size.long} m at ${yaw.toFixed(1)} in ${w} by ${h}`).toBeLessThan(1.02);
+      expect(Math.max(wide / w, high / h)).toBeGreaterThan(0.95);
+    }
+  });
+});
+
+describe('the Christmas lights', () => {
+  it.each(Object.values(KINDS).filter((k) => k.christmas).map((k) => [k.kind, k] as const))('hang on the %s, not off it, and never in front of a sign', (_, k) => {
+    const { strands, stickers } = k.christmas!(), { sections, half } = k.plan, p = new THREE.Vector3(), signs: { section: number; box: THREE.Box3 }[] = [];
+    k.model().parts.forEach((part, section) => {
+      const a = part.signs?.attributes.position, turn = part.turned ? -1 : 1;
+      for (let j = 0; a && j < a.count; j += 3) signs.push({ section, box: new THREE.Box3().setFromPoints([0, 1, 2].map((i) => new THREE.Vector3(a.getX(j + i) * turn, a.getY(j + i), a.getZ(j + i) * turn))).expandByScalar(0.025) });
+    });
+    expect(signs.length).toBeGreaterThan(5);
+    expect(strands.length).toBeGreaterThan(8); expect(stickers.length).toBeGreaterThan(20);
+    for (const { section, from, to, low, high, place } of strands) {
+      expect(to).toBeGreaterThan(from); expect(sections[section]).toBeDefined();
+      const { from: a, to: b, centre } = sections[section];
+      for (let d = from; d <= to; d += 0.1) for (const y of [low, high]) {
+        p.copy(place(d, y, 0.02));
+        for (const q of signs) if (q.section === section) expect(q.box.containsPoint(p), `a sign of section ${section} at ${d.toFixed(1)}, ${y}`).toBe(false);
+        expect(Math.abs(p.x)).toBeLessThan(half + 0.06); expect(p.y).toBeGreaterThan(2.9); expect(p.y).toBeLessThan(3.5);
+        expect(p.z + centre, `section ${section} at ${d.toFixed(1)}`).toBeGreaterThan(a - 0.4); expect(p.z + centre).toBeLessThan(b + 0.4);
+      }
+    }
+    for (const s of stickers) { p.copy(s.at(0, 0)); expect(Math.abs(p.x)).toBeLessThan(half + 0.06); expect(p.y).toBeGreaterThan(0.35); expect(p.y).toBeLessThan(1.65); expect(Number.isFinite(p.z)).toBe(true); }
   });
 });

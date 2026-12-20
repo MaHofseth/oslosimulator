@@ -75,15 +75,6 @@ export class NetworkMap {
 
   show(mode: Mode | CarShift, animate: boolean): void { this.mode = mode; this.draw(animate); this.reveal(this.chosen); }
 
-  /** To the stop chosen, for going on with the keyboard. */
-  focus(): void {
-    this.root.scrollIntoView({ block: 'nearest' });
-    this.roam = this.chosen;
-    this.draw();
-    this.reveal(this.roam);
-    this.world.querySelector<SVGElement>('[role="option"][tabindex="0"]')?.focus({ preventScroll: true });
-  }
-
   private at(link: Link, s: number): Point {
     const { p, length } = this.net.edges[link.edge], n = p.length / 2 - 1;
     const t = Math.max(0, Math.min(n, (s / length) * n)), i = Math.min(n - 1, Math.floor(t)), f = t - i;
@@ -168,6 +159,7 @@ export class NetworkMap {
   /** Brings a stop into view. */
   private reveal(i: number): void {
     const { width: w, height: h } = this.svg.getBoundingClientRect(), { x, y } = this.spots[i] ?? {}, edge = 16;
+    if (w < 50 || h < 50) return; // on the page that is not up
     if (x === undefined || !this.middle || (x > edge && x < w - edge && y > edge && y < h - edge)) return;
     this.middle = [this.middle[0] + (x - w / 2) / this.scale, this.middle[1] + (y - h / 2) / this.scale];
     this.draw();

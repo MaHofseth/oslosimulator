@@ -1,6 +1,6 @@
 # Oslo simulator
 
-Drive an SL18, an SL95 or an SL79 (or Juletrikken) through Oslo in the browser, on real track geometry, terrain and buildings. Pick a line (11, 12, 13, 15, 17, 18 or 19, either way) or roam the whole network, and pick any stop on the map to start there. Points can be moved everywhere; taking another way than your line turns the trip into free roam. Or drive the fagleder's van around the city.
+Drive an SL18, an SL95 or an SL79 through Oslo in the browser, on real track geometry, terrain and buildings. First choose a vehicle: one of the trams or the fagleder's van. The SL18 also comes as Juletrikken, and the SL79 as Juletrikken or in the blue, cream and grey that the first of them wore when new in 1982. Then pick a line (11, 12, 13, 15, 17, 18 or 19, either way) or roam the whole network, and start at any stop, from the list or the map. Points can be moved everywhere; taking another way than your line turns the trip into free roam. The van goes on any street in the city, from a base or any stop.
 
 | Key | Does |
 |---|---|

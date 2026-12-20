@@ -58,6 +58,12 @@ export class Mesher {
     return this;
   }
 
+  /** Moves corners: `to` changes the place it is given. */
+  bend(to: (p: THREE.Vector3) => void): this {
+    const p = new THREE.Vector3();
+    for (let i = 0; i < this.pos.length; i += 3) { to(p.fromArray(this.pos, i)); p.toArray(this.pos, i); }
+    return this;
+  }
   /** Darkens or lightens everything added since vertex `from`, by where it is and which way it faces. */
   shade(light: (p: THREE.Vector3, n: THREE.Vector3) => number, from = 0): this {
     const p = new THREE.Vector3(), n = new THREE.Vector3();

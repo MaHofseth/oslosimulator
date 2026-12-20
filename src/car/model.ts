@@ -10,6 +10,8 @@ const RUBBER = '#111315', DASH = '#25282c', PLASTIC = '#191b1e', CLOTH = '#2d313
 /** Where the driver's eyes are. The wheel is on the left. */
 const SEAT = -0.41, EYE = new THREE.Vector3(SEAT, 1.5, -0.4);
 
+/** As much of the car as its looks depend on. */
+export type Posed = Pick<Car, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll' | 'ax' | 'ay' | 'rolled' | 'steer' | 'braking' | 'reversing'>;
 /** What the instruments show. */
 export interface Panel { kmh: number; gear: 'D' | 'R' | 'P'; near: string; tram: string }
 
@@ -159,7 +161,7 @@ export class CarModel {
     camera.quaternion.multiply(turned.setFromEuler(bend.set(pitch - 0.09, yaw, 0, 'YXZ')));
   }
 
-  update(car: Car, o: { inside: boolean; beacon: boolean; wet: boolean; panel: Panel }, dt: number): void {
+  update(car: Posed, o: { inside: boolean; beacon: boolean; wet: boolean; panel: Panel }, dt: number): void {
     this.group.position.set(car.x, car.y, car.z);
     this.group.rotation.set(car.pitch, car.yaw, -car.roll);
     const k = Math.min(1, dt * 7);

@@ -15,8 +15,9 @@ export function canvasTexture(w: number, h: number): { c: CanvasRenderingContext
 }
 
 /** The light of a display: its lamps alight, out, and the glass around them. */
-export interface Ink { on: string; off: string; back: string }
+export interface Ink { on: string; off: string; back: string; /** Printed on a blind with a lamp behind it, not made of dots. */ blind?: boolean }
 export const GREEN: Ink = { on: '#8dffa6', off: '#11181a', back: '#07090a' }, AMBER: Ink = { on: '#ffb52e', off: '#191509', back: '#080806' }, WHITE: Ink = { on: '#f4f6ee', off: '#131517', back: '#07080a' };
+export const BLIND: Ink = { on: '#f6f1dc', off: '', back: '#0b0c0d', blind: true };
 
 /** Destination displays (LED matrix) and the fleet number, all on one texture. */
 export class Signs {
@@ -42,6 +43,14 @@ export class Signs {
   private matrix(x: number, y: number, w: number, h: number, cols: number, line: string, text: string): void {
     const { c } = this.made, { ink } = this, dot = w / cols, rows = Math.floor(h / dot), size = Math.min(rows - 2, 18);
     c.fillStyle = ink.back; c.fillRect(x, y, w, h);
+    if (ink.blind) {
+      c.fillStyle = ink.on; c.textBaseline = 'middle'; c.textAlign = 'left';
+      c.font = `700 ${h * 0.78}px ${FONT}`;
+      const left = line ? c.measureText(line).width + h * 0.5 : 0;
+      if (line) c.fillText(line, x + h * 0.25, y + h * 0.54);
+      c.textAlign = 'center'; c.font = `600 ${h * 0.5}px ${FONT}`;
+      return c.fillText(text.toUpperCase(), x + (w + left) / 2, y + h * 0.54, w - left - h * 0.4);
+    }
     const tiny = document.createElement('canvas');
     tiny.width = cols; tiny.height = rows;
     const t = tiny.getContext('2d', { willReadFrequently: true })!;

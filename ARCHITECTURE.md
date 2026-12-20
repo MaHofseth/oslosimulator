@@ -14,7 +14,8 @@ The contract is in code: `src/map.ts` (map file formats) and `src/sim/types.ts` 
 | `src/sim/`, `tests/sim.test.ts` | Track graph, points, tram, stops, scoring, autopilot. No DOM, no three.js | `Network`, `RailPath`, `Service`, `autopilot` |
 | `src/world/world.ts`, `ground.ts`, `buildings.ts`, `tracks.ts` | Streamed city, plus rails, wires, poles, signs, signals | `World` |
 | `src/world/stops.ts` | Every platform, both directions | `Stops` |
-| `src/world/depots.ts`, `src/menu.ts`, `src/menumap.ts`, `src/pick.ts`, `index.html`, `src/style.css` | Depot models, start menu | `Depots`, `Menu` |
+| `src/world/depots.ts`, `src/menu.ts`, `src/menumap.ts`, `src/pick.ts`, `src/livery.ts`, `index.html`, `src/style.css` | Depot models, start menu | `Depots`, `Menu` |
+| `src/showroom.ts` | The vehicles on the first page of the start menu, live and as pictures on their cards | `Showroom` |
 | `src/backdrop.ts`, `tools/backdrop.mjs`, `public/map/backdrop.json` | Oslo behind the network on the start page: SVG paths in whole metres of the local frame, made once and then only moved and scaled. Fetched after the menu is up, and everything works without it. It fades out over `FADE` metres inside its box: if the network grows, make it anew and let `tests/backdrop.test.ts` say whether `BOX` is still large enough. |
 | `src/world/landmarks.ts` | Hand-made landmark models (Rådhuset, Stortinget, Nationaltheatret) | `Landmarks` |
 | `src/world/jernbanetorget.ts` | The square at Jernbanetorget, same interface as `Landmarks` | `Jernbanetorget` |
@@ -118,14 +119,14 @@ class Depots { constructor(net: NetworkData); setWeather(w); update(camera: Vect
 class Landmarks { constructor(net: NetworkData); setWeather(w); update(camera: Vector3): void; readonly solids: Object3D[] }
 
 // menu
-class Menu   { constructor(net: NetworkData); onStart: (mode: Mode, weather: Weather, tram: Livery) => void; onWeather: (w: Weather) => void; show(): void; hide(): void }
+class Menu   { constructor(net: NetworkData); onStart: (mode: Mode | CarShift, weather: Weather, tram: Livery) => void; onWeather: (w: Weather) => void; onVehicle: (id: Choosable) => void; onPage: (page: 'vehicle' | 'drive', dark: number) => void; show(page?): void; hide(): void }
 ```
 
 ## Conventions
 
 - `Tram`: `emergency` is the red mushroom, held until standstill; `farebrems` can be let go while moving; `holding` is the brake at a standstill; `doors` runs from 0 to 1 in 3 s. A notch asks for an acceleration, the same uphill and downhill.
 - The cab's `pick(ray)` gives a `CabControl`; `src/main.ts` runs its `action`, usually a key code. Actions starting with `cab:` stay inside the cab.
-- While the menu is open (`home` in `src/main.ts`) nothing is drawn or simulated. `menu.onChoice` only has `World.ready()` fetch the streets at the place chosen, and a newer call to it ends an older one. `reveal()` draws the first picture before the menu goes.
+- While the menu is open (`home` in `src/main.ts`) nothing is simulated, and only `Showroom` draws, with the game's renderer on the canvas behind the first page. `menu.onChoice` only has `World.ready()` fetch the streets at the place chosen, and a newer call to it ends an older one. `reveal()` draws the first picture before the menu goes.
 - `Service.route` is this trip only: with `Mode.from` it starts at that stop, so an index into it is not one into `LineData.dirs[].stops`. `startOf()` decides what `from` means, everywhere.
 - A line without trips in the timetable (11) has no departure: `Fleet.begin()` finds it a gap, and `Fleet.planned` holds times that allow for the slower trams ahead. `Fleet.runs(line)` tells whether a line has trams.
 - `toTrack()` puts a derailed tram down on the rails under it, judged by its nose first; it calls `Service.leaveLine()` if they are not the line's.
@@ -142,5 +143,6 @@ class Menu   { constructor(net: NetworkData); onStart: (mode: Mode, weather: Wea
 - No environment map, so keep metalness under 0.3. Fog ends at 900 m (clear), 480 (rain), 330 (snow).
 - `Service.flow` holds the totals of who got on and off. `Vehicle.ride` follows them each frame and must be called once the camera is in place. `Stops.update` hands people over to `vehicle.riders` and takes them back.
 - `Area.update` also takes `dt` and what is passing, the van or a tram off its rails, so that strollers can step aside.
-- The start menu covers the whole window: choices on the left, the map in the rest. `src/pick.ts` decides, without a browser, what a pick leads to (line, direction, `Mode.from`, `site`) and what is kept when something else changes. `src/menumap.ts` draws the map and finds the stop nearest to the pointer; the marks take no pointer events. Name sizes are in both `NetworkMap.draw` and `style.css` and must agree.
+- The start menu has two pages: the vehicles, each with its paints (`VEHICLES` and their `skins` in `src/livery.ts`), then lines and stops on the left with the map in the rest. `Choice.tram` is the tram even while `what` is the car, and `last` what it was to do. The showroom is lit by `Sky.studio()`, which lends the shaders other numbers while its scene is drawn, so materials need nothing of their own. How a tram is dressed for Christmas is `TramKind.christmas`: strands and stickers in the frames of its sections. `src/pick.ts` decides, without a browser, what a pick leads to (line, direction, `Mode.from`, `site`) and what is kept when something else changes. `src/menumap.ts` draws the map and finds the stop nearest to the pointer; the marks take no pointer events. Name sizes are in both `NetworkMap.draw` and `style.css` and must agree.
+- `drawnAs(livery)` gives what a paint is drawn by. Christmas dress hangs on the everyday tram, while the SL79's first paint (`Coat` in `src/vehicle/sl79/model.ts`) is a model of its own, with other lamps and signs on the same plan. `kind` is the same for both, so ask `vehicle.kind` itself, not its name, when the looks matter.
 - Map credits for OpenStreetMap, Kartverket and Entur stay visible in the menu.

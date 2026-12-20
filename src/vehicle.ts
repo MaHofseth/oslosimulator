@@ -2,7 +2,7 @@ import { moving } from './shade/lamps';
 import { suburban } from './sim/rules';
 import * as THREE from 'three';
 import type { RailView } from './sim/types';
-import type { Livery } from './menu';
+import { festive, type Livery } from './livery';
 import type { Service } from './sim/service';
 import type { Tram } from './sim/tram';
 import { CabControls, type CabControl, type Shown, type Trip } from './vehicle/cab';
@@ -139,9 +139,11 @@ export class Vehicle {
   get beam(): number { return this.driver?.controls.beam ?? 0; }
 
   setLivery(l: Livery): void {
-    if (l === 'christmas' && !this.christmas && this.kind.kind === 'sl18') this.group.add((this.christmas = new Christmas(this.sections, this.skeleton)).group);
-    if (this.christmas) this.christmas.group.visible = l === 'christmas';
+    if (festive(l) && !this.christmas && this.kind.christmas) this.group.add((this.christmas = new Christmas(this.sections, this.skeleton, this.kind.christmas)).group);
+    if (this.christmas) this.christmas.group.visible = festive(l);
   }
+  /** The Christmas lights go on glittering while nothing else moves. */
+  twinkle(dt: number): void { if (this.christmas?.group.visible) this.christmas.update(dt); }
 
   /** The passengers: who sits where, comes in and gets off. */
   get riders(): Riders { if (!this.people) this.group.add((this.people = new Riders(this.sections, Math.random, this.kind.plan)).mesh); return this.people; }
@@ -214,7 +216,7 @@ export class Vehicle {
       else controls.update(tram, { limit, road: !suburban(this.cab.position.x, this.cab.position.z), doorSide: this.doorSide, points: this.points, trip: this.trip, fleet: String(this.fleet), ...this.destination }, this.stopRequest, dt);
       lights.set(controls.beam, tram.notch < 0 || tram.emergency || tram.farebrems || tram.v === 0, controls.turning, insideCab);
     }
-    if (this.christmas?.group.visible) this.christmas.update(dt);
+    this.twinkle(dt);
     if (moving.dark) this.shine();
   }
 

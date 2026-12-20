@@ -11,21 +11,47 @@ h1 { font-size: 25px; font-weight: 600; line-height: 1.25; text-wrap: balance; }
 a { color: inherit; }
 .badge { background: var(--line, var(--blue)); color: var(--on-line, #071018); padding: 1px 10px; border-radius: 6px; font-weight: 700; }
 
-/* The start menu. On phones one scrolling column: what to drive, the settings, the map. The start button and the credits stay in reach at the bottom. */
+/* The start menu has two pages: the vehicles, and then where to drive. On phones the second is one scrolling column: the lines, the settings, the map. The start button and the credits stay in reach at the bottom. */
 #menu { --pad: 16px; --row: 44px; --gap: 16px; position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--solid); display: flex; flex-direction: column; }
 #menu[hidden] { display: none; }
 #menu-loading { margin: auto; color: var(--dim); }
-#menu form { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; }
+#menu > form { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; }
+#menu > form[hidden] { display: none; }
 #menu header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px var(--pad) 8px; }
-#menu h1 { font-size: 22px; }
-#keys { flex: none; background: none; color: var(--dim); font-size: 15px; padding: 8px 10px; margin-right: -10px; }
-#keys:hover, #keys[aria-expanded='true'] { color: var(--ink); background: var(--field); }
+#menu h1 { font-size: 22px; } #menu h2 { font-size: 20px; font-weight: 600; line-height: 1.25; }
+#menu .quiet { flex: none; background: none; color: var(--dim); font-size: 15px; padding: 8px 10px; }
+#menu .quiet:hover { color: var(--ink); background: var(--field); }
+#menu .keys { margin-right: -10px; }
+#menu .back { display: flex; align-items: center; gap: 4px; margin-left: -8px; color: var(--ink); }
+#menu .back svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The first page: the vehicle itself is drawn on the canvas behind it, as large as .stage lets it be (src/showroom.ts). */
+#menu[data-page='vehicle'] { background: none; overflow: hidden; }
+#menu .garage { min-height: 0; flex: 1 1 0; }
+#menu .stage { flex: 1 1 0; min-height: 90px; touch-action: pan-y; cursor: grab; } #menu .stage:active { cursor: grabbing; }
+#menu .about { text-align: center; padding: 0 var(--pad) 12px; text-wrap: balance; pointer-events: none; } #menu .about p { color: var(--dim); font-size: 15px; min-height: 2.5em; line-height: 1.25; }
+#menu .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 760px; margin-inline: auto; padding: 0 var(--pad); }
+#menu .card { display: grid; align-content: start; overflow: hidden; border-radius: 10px; background: var(--field); text-align: center; font-size: 14px; line-height: 1.2; color: var(--dim); }
+#menu .card canvas { width: 100%; aspect-ratio: 2; opacity: 0; transition: opacity .3s; } #menu .card canvas.in { opacity: 1; }
+#menu .card span { display: grid; place-items: center; min-height: 2.4em; padding: 0 4px 6px; }
+#menu .card:hover { color: var(--ink); box-shadow: inset 0 0 0 1px #4a606d; }
+#menu .card:has(:checked) { color: var(--ink); font-weight: 600; } #menu .card:has(:checked)::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--blue); }
+#menu .card[hidden] { display: none; }
+/* The paints of the one chosen. The row keeps its place when there is only one, or the rest would jump. */
+#menu .skins { display: flex; justify-content: center; gap: 8px; min-height: 44px; margin-top: 10px; padding: 0 var(--pad); } #menu .skins.only { visibility: hidden; }
+#menu .skins .card:not([hidden]) { display: flex; align-items: center; min-width: 0; border-radius: 8px; } #menu .skins canvas { display: none; } #menu .skins .card span { min-height: 0; padding: 4px 14px; }
+#menu .garage .start { position: static; margin: 0; background: none; box-shadow: none; }
+
 #menu .choices { display: grid; grid-auto-rows: max-content; gap: var(--gap); min-width: 0; padding: 4px var(--pad) var(--gap); }
 
 #menu input { position: absolute; opacity: 0; pointer-events: none; }
 #menu label { position: relative; cursor: pointer; display: block; min-width: 0; }
 #menu label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 1; }
 #menu small { display: block; font-size: 13px; line-height: 1.25; font-weight: 400; color: var(--dim); }
+
+/* What was chosen there, on the second page. */
+#menu .chosen { display: flex; align-items: center; gap: 12px; } #menu .chosen canvas { width: 104px; aspect-ratio: 2; border-radius: 8px; background: var(--field); }
+#menu .trip[data-for='car'] .what { display: none; }
 
 /* The main choice: one row each, the lines first. */
 #menu .what { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); margin-inline: -8px; }
@@ -41,30 +67,30 @@ a { color: inherit; }
 #menu .seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--field); }
 #menu .seg label { flex: 1 1 0; display: grid; place-items: center; min-height: 40px; padding: 3px 6px; border-radius: 6px; text-align: center; line-height: 1.25; color: var(--dim); }
 #menu .where label { min-height: 46px; }
-#menu .from { display: flex; align-items: baseline; gap: 10px; min-height: 30px; color: var(--dim); font-size: 15px; }
-#menu .from b { flex: 1; min-width: 0; color: var(--ink); font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#menu .from button { flex: none; background: none; color: var(--blue); font-size: 14px; padding: 4px 8px; margin-right: -8px; }
-#menu .from button:hover { background: var(--field); }
-/* The platforms of a stop: at most four, two and two. */
+#menu .from { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+#menu .from label { flex: none; color: var(--dim); font-size: 15px; }
+#menu .from select { flex: 1; min-width: 0; height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--field); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; text-overflow: ellipsis; }
+#menu .from select:hover { background: #2a3d48; }
+#menu .tip-map { margin-top: 8px; color: var(--dim); font-size: 14px; }
 #menu .where[data-for='stop'] { display: grid; grid-template-columns: 1fr 1fr; } #menu .where[data-for='stop'] label { font-size: 15px; line-height: 1.2; }
 #menu .where[data-for='car'] label { flex: 1 1 auto; }
 #menu .seg label:hover { color: var(--ink); }
 #menu .seg label:has(:checked) { background: #34495a; box-shadow: inset 0 0 0 1.5px var(--blue); color: var(--ink); font-weight: 600; }
 #menu .seg label:has(:checked) small { color: #d3dde3; }
 #menu .settings { display: grid; gap: 8px; }
-#menu .setting[aria-label='Tram'] { grid-column: 1 / -1; } #menu .setting[aria-label='Tram'] label { flex: 1 1 auto; padding-inline: 4px; } /* four of them, one with a long name */
 #menu .setting { display: grid; grid-template-columns: 68px minmax(0, 1fr); align-items: center; color: var(--dim); font-size: 15px; }
 
-#menu dl { display: none; grid-template-columns: auto 1fr; gap: 7px 18px; font-size: 14px; line-height: 1.35; }
-#menu dt { font-weight: 600; } #menu dd { color: var(--dim); }
-#menu .help .choices > :not(dl), #menu .help .map { display: none; }
-#menu .help dl { display: grid; }
+#menu .key-list { width: min(680px, 100vw - 24px); max-height: calc(100dvh - 24px); margin: auto; padding: 0 24px 24px; border: 0; border-radius: 12px; background: #17242b; color: var(--ink); overflow-y: auto; }
+#menu .key-list::backdrop { background: rgb(6 11 14 / .6); }
+#menu .key-list form { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 14px 0 10px; background: inherit; } #menu .key-list button { background: #2a3d48; }
+#menu dl { display: grid; grid-template-columns: auto 1fr; gap: 7px 18px; font-size: 15px; line-height: 1.35; }
+#menu dt { font-weight: 600; } #menu dd { color: #c3ced4; }
 
 #menu .start { position: sticky; bottom: 42px; margin-top: auto; padding: 10px var(--pad) 8px; background: var(--solid); box-shadow: 0 -1px 0 rgb(255 255 255 / .08); }
 #menu .more .start::before { content: ''; position: absolute; inset: auto 0 100%; height: 36px; background: linear-gradient(transparent, var(--solid)); pointer-events: none; } /* there is more below */
-#go { width: 100%; min-height: 56px; line-height: 1.25; text-wrap: balance; background: var(--blue); color: #071018; font-weight: 600; padding: 8px 13px; }
-#go:hover { background: #7cbcec; } #go:focus-visible { outline-color: var(--ink); }
-#go:disabled { background: #2a3b45; color: #b9c5cc; cursor: wait; }
+#menu .go { width: 100%; min-height: 56px; line-height: 1.25; text-wrap: balance; background: var(--blue); color: #071018; font-weight: 600; padding: 8px 13px; }
+#menu .go:hover { background: #7cbcec; } #menu .go:focus-visible { outline-color: var(--ink); }
+#menu .go:disabled { background: #2a3b45; color: #b9c5cc; cursor: wait; }
 #credits { position: sticky; bottom: 0; z-index: 1; min-height: 42px; padding: 0 var(--pad) 10px; background: var(--solid); color: var(--dim); font-size: 12px; line-height: 1.35; text-align: center; }
 
 /* Tall enough on a phone for the whole network across its width. */
@@ -120,28 +146,34 @@ a { color: inherit; }
 @media (min-width: 820px) {
   :root { --pick: 372px; }
   #menu { --pad: 22px; --row: clamp(36px, 4.5vh, 48px); --gap: clamp(12px, 2vh, 22px); overflow: hidden; }
-  #menu form { display: grid; flex: 1; min-height: 0; grid-template: auto minmax(0, max-content) auto minmax(0, 1fr) / var(--pick) minmax(0, 1fr); }
+  #menu .trip:not([hidden]) { display: grid; flex: 1; min-height: 0; grid-template: auto minmax(0, max-content) auto minmax(0, 1fr) / var(--pick) minmax(0, 1fr); }
   #menu header { grid-area: 1 / 1; padding: clamp(8px, 2vh, 20px) var(--pad) clamp(4px, 1vh, 10px); }
   #menu .choices { grid-area: 2 / 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a4c57 transparent; }
   #menu .seg label { min-height: 32px; } #menu .where label { min-height: 44px; }
-  #menu .start { grid-area: 3 / 1; position: relative; bottom: auto; margin: 0; padding: 2px var(--pad) 16px; background: none; box-shadow: none; }
-  #menu .map, #menu .help .map { display: block; grid-area: 1 / 2 / -1 / 2; margin-bottom: 34px; box-shadow: -1px 0 0 rgb(255 255 255 / .08); }
+  #menu .trip .start { grid-area: 3 / 1; position: relative; bottom: auto; margin: 0; padding: 2px var(--pad) 16px; background: none; box-shadow: none; }
+  #menu .map { display: block; grid-area: 1 / 2 / -1 / 2; margin-bottom: 34px; box-shadow: -1px 0 0 rgb(255 255 255 / .08); }
   #menu .map .backdrop { height: calc(100% + 34px); } /* on under the credits, so that it has no edge there */
   #credits { position: absolute; left: var(--pick); right: 0; bottom: 0; padding: 0 16px 14px; background: none; text-align: left; }
+  #menu[data-page='vehicle'] #credits { left: 0; text-align: center; }
+  #menu .garage { padding-bottom: 42px; } #menu .garage .start { width: 360px; margin: 0 auto; padding: 14px 0 10px; }
+  #menu .cards { gap: 10px; } #menu .card { font-size: 15px; } #menu .skins canvas { display: block; width: 84px; } #menu .skins .card span { padding: 4px 16px 4px 6px; } #menu .card span { min-height: 2.2em; }
+  #menu .about h2 { font-size: 30px; } #menu .about p { min-height: 0; font-size: 16px; }
+  #menu .trip[data-for='car'] .where { display: grid; } #menu .trip[data-for='car'] .where label { justify-items: start; padding-inline: 14px; }
 }
 @media (min-width: 1400px) and (min-height: 820px) { :root { --pick: 410px; } #menu { --pad: 26px; } #menu h1 { font-size: 25px; } }
 /* A phone on its side: the rows two and two, and only the notes that tell something new. */
 @media (min-width: 820px) and (max-height: 560px) {
   :root { --pick: minmax(0, 1fr); --map: 310px; }
   #menu { --pad: 16px; --row: 32px; --gap: 8px; }
-  #menu form { grid-template-columns: minmax(0, 1fr) var(--map); }
-  #menu header { padding-block: 5px 0; } #menu h1 { font-size: 19px; } #keys { padding-block: 4px; }
+  #menu .trip:not([hidden]) { grid-template-columns: minmax(0, 1fr) var(--map); }
+  #menu header { padding-block: 5px 0; } #menu h1 { font-size: 19px; } #menu .quiet { padding-block: 4px; } #menu .chosen { display: none; } #menu h2, #menu .about h2 { font-size: 17px; }
+  #menu .about { padding-bottom: 6px; } #menu .about p { font-size: 14px; } #menu .card canvas { aspect-ratio: 2.6; object-fit: cover; } #menu .card { font-size: 13px; } #menu .cards { max-width: 560px; } #menu .about p { display: none; } #menu .skins { min-height: 30px; margin-top: 6px; } #menu .skins canvas { display: none; } #menu .skins .card span { padding: 2px 12px; } #menu .garage { padding-bottom: 40px; } #menu .garage .start { padding: 8px 0 4px; }
   #menu .choices { padding-top: 0; }
   #menu .what { grid-template-columns: 1fr 1fr; }
   #menu .row { font-size: 13px; line-height: 1.15; gap: 10px; grid-template-columns: 40px minmax(0, 1fr); padding-block: 2px; } #menu .row .badge { line-height: 26px; height: 26px; }
-  #menu .row:has(:checked) { font-weight: 500; } #menu small { font-size: 12px; } #menu .row:is(:has([value='free']), :has([value='car'])) small { display: none; }
+  #menu .row:has(:checked) { font-weight: 500; } #menu small { font-size: 12px; } #menu .row:has([value='free']) small { display: none; }
   #menu .settings { grid-template-columns: 1fr 1fr; gap: 16px; } #menu .setting { grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
-  #menu .from { min-height: 26px; } #menu .from button { padding-block: 3px; }
-  #menu .start { padding-bottom: 8px; } #go { min-height: 40px; }
-  #credits { left: auto; right: 0; width: var(--map); font-size: 11px; padding: 0 12px 8px; } #menu .map { margin-bottom: 46px; }
+  #menu .from select { height: 32px; } #menu .tip-map { display: none; }
+  #menu .trip .start { padding-bottom: 8px; } #menu .go { min-height: 40px; }
+  #menu[data-page='drive'] #credits { left: auto; right: 0; width: var(--map); font-size: 11px; padding: 0 12px 8px; } #menu .map { margin-bottom: 46px; }
 }

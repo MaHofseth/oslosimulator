@@ -34,6 +34,8 @@ export interface DeskPlan {
   wipers: readonly Arm[]; swing: readonly [number, number];
   /** Where the mirrors' glass is, left and right, in metres back from the nose. */
   mirrors: readonly { x: number; y: number; d: number; w: number; h: number }[];
+  /** The colour of their arms, where not that of the window frames. */
+  arms?: string;
   floor: number; ledge: number; ceiling: number; /** The wall behind the driver, and how far the cab reaches to the right of the middle; beyond it people get on. */ back: number; right: number;
   faces: Record<string, Plate>; items: readonly Item[]; gauges: readonly Gauge[]; sticks: readonly Stick[];
   /** The controller's hinge, on the shelf to the left; where one presses to let go of it; and the red button for an emergency stop. */

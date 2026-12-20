@@ -5,10 +5,10 @@ import { Walker } from '../src/car/walker';
 import { CabControls } from '../src/vehicle/cab';
 import { CONTROLS, FACES, RADIUS, SCREENS, spot } from '../src/vehicle/cab/layout';
 import { ZONES } from '../src/vehicle/cab/model';
-import { KINDS, kindOf, oldTimes, type TramKind } from '../src/vehicle/kinds';
+import { drawnAs, KINDS, kindOf, oldTimes, type TramKind } from '../src/vehicle/kinds';
 import { Pantograph, TOP } from '../src/vehicle/pantograph';
 import { CAPS, PAGE, type DeskPlan } from '../src/vehicle/old/desk';
-import { printed } from '../src/vehicle/old/shell';
+import { past, printed } from '../src/vehicle/old/shell';
 import { DESK as SL79_DESK } from '../src/vehicle/sl79/desk';
 import { DESK as SL95_DESK } from '../src/vehicle/sl95/desk';
 import { frames, lay, opens, SEAT_HALF, SL18 } from '../src/vehicle/plan';
@@ -33,6 +33,21 @@ describe('the types of tram', () => {
     for (const k of ALL) { expect(k.plan.length).toBeCloseTo(k.drive.length, 6); expect(kindOf(k.drive)).toBe(k); }
     expect(OLD.map((k) => k.plan.length)).toEqual([33.12, 22.18]);
     expect(kindOf({ ...TRAM })).toBe(KINDS.sl18); // anything unknown is drawn as the one everybody knows
+  });
+
+  it.each([['sl79', KINDS.sl79, SL79_DESK], ['sl95', KINDS.sl95, SL95_DESK]] as const)('%s has nothing of its cab sticking out through the sides', (_, k, desk) => {
+    const a = k.model().trim.attributes.position, v = new THREE.Vector3(), out: number[][] = [];
+    for (let i = 0; i < a.count; i++) if (past(desk, v.fromBufferAttribute(a, i)) > 0.005) out.push(v.toArray());
+    expect(out).toEqual([]);
+  });
+
+  it('paints the first SL79s another way on the same body', () => {
+    const now = KINDS.sl79, then = drawnAs('original79'), [a, b] = [now.model(), then.model()];
+    expect(then.plan).toBe(now.plan); expect(then.drive).toBe(now.drive); expect(b).not.toBe(a); expect(then.model()).toBe(b);
+    expect([then.numbers[0], then.numbers[0] + then.numbers[1] - 1]).toEqual([101, 125]); // the first delivery
+    a.parts.forEach((p, i) => { const [x, y] = [box(p.paint), box(b.parts[i].paint)]; for (const e of ['min', 'max'] as const) expect(x[e].distanceTo(y[e])).toBeLessThan(0.12); });
+    // Its lamps shine where they are painted, in front of the nose and not inside it.
+    for (const m of then.flash!()) { const p = new THREE.Vector3().setFromMatrixPosition(m); expect(p.y).toBeCloseTo(then.glow!.front[1], 1); expect(p.z).toBeLessThan(0.35); }
   });
 
   it.each(each(OLD))('%s is as long, wide and high as the real one, and costs no more to draw than an SL18', (_, k) => {
