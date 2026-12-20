@@ -9,7 +9,7 @@ import type { Controls } from '../kinds';
 import { at } from '../mesh';
 import { canvasTexture } from '../signs';
 import { sl18 } from '../sl18';
-import { ADDED, LEVER, LIVE, MUSHROOM, PAGE, SLOW, spot, type DeskPlan } from './desk';
+import { LIVE, PAGE, SLOW, lever, spot, type DeskPlan } from './desk';
 import { paintGauges, paintPage, paintRadio, radioKey } from './print';
 import { blindGeometry, blocked, capRect, detail, glassOf, printed } from './shell';
 
@@ -30,6 +30,7 @@ export class Desk implements Controls {
   private readonly materials: { knobs: THREE.MeshStandardMaterial; faces: THREE.MeshStandardMaterial; live: THREE.MeshBasicMaterial; slow: THREE.MeshBasicMaterial };
   private readonly frames: THREE.Matrix4[];
   private readonly zones: Zone[];
+  private readonly lever: THREE.Matrix4;
   /** What is held down, by its action; and the one under the pointer. Every action has one control here. */
   private readonly down = new Set<string>();
   private over?: string;
@@ -45,12 +46,14 @@ export class Desk implements Controls {
     this.parts = detail(plan); this.printed = printed(plan); this.glass = new Glass(glassOf(plan));
     paintPage(this.page.c, plan);
     this.frames = plan.items.map((k) => spot(plan.faces[k.face], k.u, k.v).invert());
-    const red = spot(plan.faces[MUSHROOM.face], MUSHROOM.u, MUSHROOM.v);
+    const { stop, neutral, added } = plan, red = spot(plan.faces[stop.face], stop.u, stop.v);
+    this.lever = lever(plan);
     this.zones = [
-      { action: 'notch', label: 'Kjørehendel: drag forward for power, back to brake (W, S)', hold: true, m: LEVER.clone().multiply(at(0, 0.09, 0)), half: new THREE.Vector3(0.03, 0.085, 0.034) },
-      { action: 'Space', label: 'Nødbrems (sopp): emergency brake (Space)', m: red.multiply(at(0, 0, 0.026)), half: new THREE.Vector3(MUSHROOM.r + 0.004, MUSHROOM.r + 0.004, 0.022) },
-      { action: 'KeyX', label: 'Nøytral: let it roll (X)', m: spot(plan.faces.left, 0.72, 0.48), half: new THREE.Vector3(0.02, 0.016, 0.006) },
-      { action: 'cab:times', label: 'Radio: the line, the next stops and how late you are', m: ADDED.m, half: new THREE.Vector3(ADDED.w / 2, ADDED.h / 2, 0.003) },
+      { action: 'notch', label: 'Kjørehendel: drag forward for power, back to brake (W, S)', hold: true, m: this.lever.clone().multiply(at(0, 0.09, 0)), half: new THREE.Vector3(0.03, 0.085, 0.034) },
+      { action: 'Space', label: 'Nødbrems (sopp): emergency brake (Space)', m: red.multiply(at(0, 0, 0.026)), half: new THREE.Vector3(stop.r + 0.004, stop.r + 0.004, 0.022) },
+      ...plan.sticks.flatMap(({ face, u, v, tall, ways }) => ways.map((way, i) => ({ ...way, m: spot(plan.faces[face], u, v, tall * 0.7).multiply(at(i ? 0.013 : -0.013, 0, 0)), half: new THREE.Vector3(0.012, 0.014, tall * 0.34) }))),
+      { action: 'KeyX', label: 'Nøytral: let it roll (X)', m: spot(plan.faces[neutral.face], neutral.u, neutral.v), half: new THREE.Vector3(0.016, 0.016, 0.006) },
+      { action: 'cab:times', label: 'Radio: the line, the next stops and how late you are', m: added.m, half: new THREE.Vector3(added.w / 2, added.h / 2, 0.003) },
     ];
     const { envMap } = sl18().material.paint, { knobs, caps, faces, live, slow, mirror: pictures } = this.parts;
     this.materials = {
@@ -75,17 +78,17 @@ export class Desk implements Controls {
     const ray = world.clone().applyMatrix4(new THREE.Matrix4().copy(this.group.matrixWorld).invert()), wall = blocked(this.plan, ray) + 0.02, r = new THREE.Ray(), p = new THREE.Vector3(), box = new THREE.Box3();
     for (const { action, label, hold, m, half } of this.zones) { // in front of everything else
       r.copy(ray);
-      if (action === 'notch') r.applyMatrix4(move.copy(LEVER).multiply(tilt.makeRotationX(-(this.at.get('lever') ?? 0))).multiply(frame.copy(LEVER).invert())); // it moves
+      if (action === 'notch') r.applyMatrix4(move.copy(this.lever).multiply(tilt.makeRotationX(-(this.at.get('lever') ?? 0))).multiply(frame.copy(this.lever).invert())); // it moves
       r.applyMatrix4(frame.copy(m).invert());
       if (r.intersectBox(box.set(p.copy(half).negate(), half), p) && p.distanceTo(r.origin) < wall) return { action, label, ...(hold && { hold }) };
     }
     let best = 1, found: CabControl | undefined;
     const [bw, bh] = this.plan.button;
-    this.plan.items.forEach(({ action, label, hold, kind }, i) => {
+    this.plan.items.forEach(({ action, label, hold, kind, w = bw, h = bh }, i) => {
       r.copy(ray).applyMatrix4(this.frames[i]);
       if (r.origin.z <= 0 || r.direction.z >= 0) return;
       const t = (0.008 - r.origin.z) / r.direction.z; r.at(t, p);
-      const miss = kind === 'switch' ? Math.hypot(p.x, p.y) / 0.032 : Math.max(Math.abs(p.x) / (bw / 2 + 0.005), Math.abs(p.y) / (bh / 2 + 0.005));
+      const miss = kind === 'switch' ? Math.hypot(p.x, p.y) / Math.max(0.024, w * 0.75) : Math.max(Math.abs(p.x) / (w / 2 + 0.005), Math.abs(p.y) / (h / 2 + 0.005));
       if (miss < best && t < wall) { best = miss; found = { action, label, ...(hold && { hold }) }; }
     });
     return found;
@@ -121,12 +124,12 @@ export class Desk implements Controls {
       power: this.raising > 0 ? fast : true, fan: s.fan, defrost: s.defrost, light: s.light, traction: closed && !stopped, brake: (tram.holding ?? tram.v === 0) || tram.notch < 0 || stopped, stop: stopRequest && closed, tcu: tram.slipping && fast,
       doorsLit: !closed, pointsLit: !!points && !points.locked, hazard: s.hazard && !!this.blink, turnLeft: side(-1), turnRight: side(1), horn: this.down.has('horn'), radio: this.down.has('cab:radio'), boost: tram.boost, flash: this.down.has('cab:flash'), sand: !!tram.sanding,
       pa: this.down.has('announce'), washer: this.down.has('cab:washer'), pointsLeft: !!points && !points.locked && (points.right || fast), pointsRight: !!points && !points.locked && (!points.right || fast),
-      doorsLeft: shown.doorSide < 0 && releasing, doorsRight: shown.doorSide > 0 && releasing, doorsOpen: tram.doorsOpen, doorsClose: closed,
+      doorsLeft: shown.doorSide < 0 && releasing, doorsRight: shown.doorSide > 0 && releasing, doorsOpen: tram.doorsOpen, doorsClose: closed, wiper: this.glass.mode > 0, lights: s.lights > 0, saloon: s.saloon > 0, blind: s.blind,
     };
     // There is no light behind the buttons but their lamps, so they get as dark as the cab.
     const day = { clear: 0.8, rain: 0.66, snow: 0.74 }[tram.weather] * (1 - 0.5 * dark.value);
     this.printed.forEach((k, i) => {
-      const glow = test || !!on[k.id], inward = this.down.has(k.action) || (k.id === 'light' && s.light) || (k.id === 'hazard' && s.hazard);
+      const black = k.colour === 'black', glow = test || (!!on[k.id] && !black), inward = this.down.has(k.action) || (k.id === 'light' && s.light) || (k.id === 'hazard' && s.hazard) || (black && k.id !== 'power' && !!on[k.id]); // the black ones have no lamp
       if (this.lit.get(k.id) !== glow) {
         const [a, , , b] = uv(capRect(i, false), PAGE), [c, , , d] = uv(capRect(i, true), PAGE);
         this.lit.set(k.id, glow); caps.print(k.id, glow ? c - a : 0, glow ? d - b : 0);
@@ -139,6 +142,7 @@ export class Desk implements Controls {
       if (this.ease(k.id, turns[k.id], dt * 14)) knobs.place(k.id, move.makeRotationZ(-this.at.get(k.id)!));
       this.shine(knobs, k.id, this.over === k.action ? 2.2 : 1);
     }
+    for (const { id, ways, keeps } of this.plan.sticks) if (this.ease(id, this.down.has(ways[0].action) ? -1 : this.down.has(ways[1].action) ? 1 : keeps ? s.turn : 0, dt * 16)) knobs.place(id, move.makeRotationZ(-0.34 * this.at.get(id)!));
     if (this.ease('lever', tram.farebrems ? 0.95 : tram.notch * -0.14, dt * 14)) knobs.place('lever', move.makeRotationX(this.at.get('lever')!));
     if (this.ease('stopButton', tram.emergency ? 1 : 0, dt * 20)) knobs.place('stopButton', move.makeTranslation(0, 0, -0.012 * this.at.get('stopButton')!));
     this.shine(knobs, 'lever', this.over === 'notch' ? 1.8 : 1); this.shine(knobs, 'stopButton', this.over === 'Space' ? 1.35 : 1); this.shine(knobs, 'lamp', s.light ? 1.6 : 0.7);

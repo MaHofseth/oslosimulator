@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Aboard, SLIM } from '../src/car/aboard';
 import { Walker } from '../src/car/walker';
-import { CONTROLS } from '../src/vehicle/cab/layout';
+import { CabControls } from '../src/vehicle/cab';
+import { CONTROLS, FACES, spot } from '../src/vehicle/cab/layout';
 import { ZONES } from '../src/vehicle/cab/model';
 import { KINDS, kindOf, oldTimes, type TramKind } from '../src/vehicle/kinds';
 import { Pantograph, TOP } from '../src/vehicle/pantograph';
-import { PRESS, items } from '../src/vehicle/old/desk';
+import { CAPS, PAGE, type DeskPlan } from '../src/vehicle/old/desk';
+import { printed } from '../src/vehicle/old/shell';
+import { DESK as SL79_DESK } from '../src/vehicle/sl79/desk';
+import { DESK as SL95_DESK } from '../src/vehicle/sl95/desk';
 import { frames, lay, opens, SEAT_HALF, SL18 } from '../src/vehicle/plan';
 import { Cabin, OUTSIDE, PASS, waysOf, type Rider } from '../src/vehicle/riders/plan';
 import { voiceOf } from '../src/vehicle/voice';
@@ -82,13 +86,17 @@ describe('the types of tram', () => {
   });
 
   it.each(each(OLD))('%s can do in its cab whatever the SL18 can', (_, k) => {
-    const has = new Set([...items(k.kind === 'sl95').map((c) => c.action), 'notch', 'Space', 'KeyX']);
+    const desk: DeskPlan = k.kind === 'sl95' ? SL95_DESK : SL79_DESK, has = new Set([...desk.items.map((c) => c.action), ...desk.sticks.flatMap((c) => c.ways.map((w) => w.action)), 'notch', 'Space', 'KeyX']);
     // Doors have a button to open and one to close. Faults, screens and the passengers' emergency handles are only the newer one's.
     const own = /^cab:(frontLeft|frontRight|override|side|heater|bypass|tcu|aps|hvac|traction|brake|stop|dsd|view|call|tetra|times|pedal|turn)$/;
     const missing = [...CONTROLS, ...ZONES].map((c) => c.action).filter((a) => !own.test(a) && a !== 'KeyD' && !has.has(a) && !(a === 'doors:left' && k.plan.oneWay));
     expect(missing).toEqual([]);
     expect(has.has('cab:turn:left') && has.has('cab:turn:right')).toBe(true);
-    const ids = items(true).map((c) => c.id); expect(new Set(ids).size).toBe(ids.length); expect(PRESS[2]).toBeGreaterThan(0);
+    const ids = [...desk.items, ...desk.sticks].map((c) => c.id); expect(new Set(ids).size).toBe(ids.length);
+    // The pictures of the buttons fit on the page, below the panels, and no panel lies over another there.
+    expect(CAPS.y + Math.ceil((printed(desk).length * 2) / Math.floor(PAGE[0] / CAPS.size)) * CAPS.size).toBeLessThanOrEqual(PAGE[1]);
+    const art = Object.values(desk.faces).map((f) => f.art);
+    for (const [i, [x, y, w, h]] of art.entries()) { expect(x + w).toBeLessThanOrEqual(PAGE[0]); expect(y + h).toBeLessThanOrEqual(CAPS.y); for (const [X, Y, W, H] of art.slice(i + 1)) expect(x < X + W && X < x + w && y < Y + H && Y < y + h).toBe(false); }
   });
 
   it('sound different from each other, and hum louder at work', () => {
@@ -170,6 +178,12 @@ describe('the desk', () => {
     const eye = new THREE.Vector3(0, 2.2, 0), at = (m: THREE.Matrix4) => new THREE.Vector3().setFromMatrixPosition(m), pick = (to: THREE.Vector3) => desk.pick(new THREE.Ray(eye, to.sub(eye).normalize()))?.action;
     const wrong = [...desk.plan.items.map((c, i) => [c.action, pick(at(desk.frames[i].clone().invert()))]), ...desk.zones.map((z) => [z.action, pick(at(z.m))])].filter(([a, b]) => a !== b);
     expect(wrong).toEqual([]);
+  });
+  it('of the SL18: everything can be pointed at from the seat too, and no panel is nearer than an arm half bent', () => {
+    const desk = new CabControls(new THREE.MeshBasicMaterial()), eye = new THREE.Vector3(0, 2.2, 0), at = (m: THREE.Matrix4) => new THREE.Vector3().setFromMatrixPosition(m), pick = (to: THREE.Vector3) => desk.pick(new THREE.Ray(eye, to.sub(eye).normalize()))?.action;
+    const wrong = [...CONTROLS.filter((c) => c.kind !== 'stick').map((c) => [c.action, pick(at(spot(FACES[c.face], c.u, c.v)))]), ...ZONES.map((z) => [z.action, pick(at(z.m))])].filter(([a, b]) => a !== b);
+    expect(wrong).toEqual([]);
+    for (const [name, f] of Object.entries(FACES)) expect(at(f.m).distanceTo(eye), name).toBeGreaterThan(0.7);
   });
 });
 

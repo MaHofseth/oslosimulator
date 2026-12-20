@@ -3,14 +3,14 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Mesher, at, cell, loft } from '../mesh';
 import { CAB_END, DOME, EYE, K, REACH, ROWS, cabColour, skin } from '../sl18';
-import { BIG, CONTROLS, DIAL, FACES, HMI, HUD, KEYS, KEY_ROW, LIVE, MUSHROOM, PAGE, PIVOT, RADIUS, RING, SCREENS, SLOW, TETRA, TIMES, TREAD, seen, spot, uv, type Control, type Face, type Name } from './layout';
+import { BIG, BOARD, CONTROLS, DIAL, FACES, HMI, HUD, KEYS, KEY_ROW, LIVE, MUSHROOM, PAGE, PIVOT, RADIUS, RING, SCREENS, SLOW, TETRA, TIMES, TREAD, seen, spot, uv, type Control, type Face, type Name } from './layout';
 import { PRINTED, capRect } from './print';
 
 const C = { plastic: '#2e3133', panel: '#2b2d2f', rim: '#c3c7c6', sill: '#5d656a', lining: '#b4babb', ceiling: '#c9cdcd', metal: '#c6caca', black: '#101213', rubber: '#17191a', red: '#cf241c', cabinet: '#b9bebe', leather: '#1c1d1f' };
 const z = (d: number) => (d - EYE) * K;
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** Floor of the cab, which is higher than the saloon's, and the ledge under the windows. */
-const FLOOR = 0.95, LEDGE = 1.32, SIDE = 0.74, FRONT = -0.64;
+const FLOOR = 0.95, LEDGE = 1.32, SIDE = 0.88, FRONT = -0.8;
 const within = (s: number, y: number, inset = 0) => { const v = skin(s || 1e-6, y, -inset); v.z = z(v.z); return v; };
 export const LEVER = at(PIVOT.x, PIVOT.y - 0.01, PIVOT.z);
 const stopAt = spot(FACES.shelf, MUSHROOM.u, MUSHROOM.v);
@@ -32,7 +32,7 @@ function plate(f: Face, grow = 0): THREE.Shape {
 /** Solid things that others stand close to, for contact shadows and to stop clicks going through. */
 const SOLIDS = [
   ...(['centre', 'left', 'right', 'radio', 'shelf'] as Name[]).map((n) => ({ m: FACES[n].m.clone().multiply(at(0, n === 'left' ? -0.02 : 0, -0.047)), half: V(FACES[n].w / 2, FACES[n].h / 2 - (n === 'left' ? 0.02 : 0), 0.045) })),
-  { m: at(-0.41, 1.32, -0.12), half: V(0.23, 0.365, 0.5) }, { m: at(0.02, 1.5, 0.22), half: V(0.25, 0.1, 0.25) },
+  { m: at(BOARD.x - 0.01, BOARD.y - 0.37, BOARD.z + 0.18), half: V(0.23, 0.365, 0.5) }, { m: at(0.02, 1.5, 0.22), half: V(0.25, 0.1, 0.25) },
 ].map(({ m, half }) => ({ back: m.clone().invert(), half }));
 const q = new THREE.Vector3(), e = new THREE.Vector3(), m3 = new THREE.Vector3();
 /** Light that gets to a place: less near the floor, and less close to anything big. */
@@ -131,9 +131,9 @@ export function cabShell(): Mesher {
     const body = plate(FACES.desk, -0.006), f = FACES.desk;
     trim.add(new THREE.ExtrudeGeometry(body, { depth: 0.69, steps: 4, bevelEnabled: false, curveSegments: 3 }).translate(0, 0, -0.72), C.plastic, f.m);
     const x = f.m.elements[12] + 0.235;
-    trim.box(0.004, 0.09, 0.09, '#1d8a4c', x, 1.48, -0.2).box(0.006, 0.06, 0.02, '#eef1ef', x, 1.48, -0.2).box(0.006, 0.02, 0.06, '#eef1ef', x, 1.48, -0.2);
+    trim.box(0.004, 0.09, 0.09, '#1d8a4c', x, 1.46, BOARD.z + 0.1).box(0.006, 0.06, 0.02, '#eef1ef', x, 1.46, BOARD.z + 0.1).box(0.006, 0.02, 0.06, '#eef1ef', x, 1.46, BOARD.z + 0.1);
   }
-  { const p = V(0, 0, 0).applyMatrix4(FACES.shelf.m); trim.add(new RoundedBoxGeometry(0.26, 0.3, 0.12, 2, 0.03), C.plastic, at(p.x + 0.05, 1.42, p.z + 0.0, 0, 0.66)); }
+  { const p = V(0, 0, 0).applyMatrix4(FACES.shelf.m); trim.add(new RoundedBoxGeometry(0.26, p.y - 0.07 - 1.2, 0.12, 2, 0.03), C.plastic, at(p.x + 0.05, (p.y - 0.07 + 1.2) / 2, p.z, 0, 0.66)); }
   // Seat.
   const pad = (w: number, h: number, d: number, r: number, x: number, y: number, zz: number, rx = 0) => trim.add(new RoundedBoxGeometry(w, h, d, 2, r), C.leather, at(x, y, zz, rx));
   pad(0.5, 0.12, 0.5, 0.045, 0.02, 1.44, 0.16); pad(0.13, 0.1, 0.46, 0.04, -0.2, 1.48, 0.16); pad(0.13, 0.1, 0.46, 0.04, 0.24, 1.48, 0.16);
@@ -190,7 +190,7 @@ export function cabDetail() {
     const g = new THREE.ShapeGeometry(plate(f), 4).toNonIndexed(), p = g.attributes.position, [u0, v0, u1, v1] = uv(f.art, PAGE), n = V(0, 0, 1).transformDirection(f.m);
     for (let i = 0; i < p.count; i++) faces.vertex(V(p.getX(i), p.getY(i), 0).applyMatrix4(f.m), n, '#fff', u0 + (p.getX(i) / f.w + 0.5) * (u1 - u0), v0 + (p.getY(i) / f.h + 0.5) * (v1 - v0));
   }
-  faces.face(0.62, 0.52, at(0.15, 0.985, -0.36, -Math.PI / 2 + 0.06), uv(TREAD, PAGE));
+  faces.face(0.62, 0.52, at(0.15, 0.985, -0.44, -Math.PI / 2 + 0.06), uv(TREAD, PAGE));
 
   const ring = new THREE.LatheGeometry([[0.0114, 0.0005], [0.0117, 0.0042], [0.0129, 0.0052], [0.0142, 0.0042], [RING, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 20).rotateX(Math.PI / 2);
   const flat = new THREE.LatheGeometry([[0.0114, 0.0004], [0.0118, 0.0022], [0.0132, 0.0022], [0.0138, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 18).rotateX(Math.PI / 2);
@@ -259,15 +259,15 @@ export function cabDetail() {
     knobs.add(new THREE.TorusGeometry(0.0212, 0.0012, 5, 22).rotateX(Math.PI / 2), '#8a9092', turned(m, 0, 0.1565, 0));
   });
   // Rests for the hand and the arm.
-  knobs.add(new RoundedBoxGeometry(0.09, 0.022, 0.17, 3, 0.01), C.leather, at(-0.395, 1.7, -0.36, 0, -0.35)).add(new RoundedBoxGeometry(0.4, 0.034, 0.3, 3, 0.014), C.leather, at(-0.405, 1.706, -0.03));
+  knobs.add(new RoundedBoxGeometry(0.09, 0.022, 0.17, 3, 0.01), C.leather, at(BOARD.x + 0.005, BOARD.y + 0.01, BOARD.z - 0.06, 0, -0.35)).add(new RoundedBoxGeometry(0.4, 0.034, 0.3, 3, 0.014), C.leather, at(BOARD.x - 0.005, BOARD.y + 0.016, BOARD.z + 0.27));
   // Emergency call on the side towards the driver.
-  { const m = at(-0.162, 1.6, -0.42, 0, Math.PI / 2); knobs.add(ring, C.metal, m).add(new THREE.CylinderGeometry(RADIUS, RADIUS, 0.005, 18), C.red, turned(m, 0, 0, 0.002, Math.PI / 2)); }
+  { const m = at(BOARD.x + 0.238, BOARD.y - 0.09, BOARD.z - 0.12, 0, Math.PI / 2); knobs.add(ring, C.metal, m).add(new THREE.CylinderGeometry(RADIUS, RADIUS, 0.005, 18), C.red, turned(m, 0, 0, 0.002, Math.PI / 2)); }
   // Red mushroom.
   knobs.add(new THREE.CylinderGeometry(0.02, 0.023, 0.014, 20), '#d9b21c', turned(stopAt, 0, 0, 0.006, Math.PI / 2));
   part('stop', stopAt, () => { const r = MUSHROOM.r; knobs.add(new THREE.CylinderGeometry(0.011, 0.011, 0.03, 12), C.metal, turned(stopAt, 0, 0, 0.018, Math.PI / 2)).add(new THREE.LatheGeometry([[r * 0.8, 0.026], [r * 0.98, 0.0275], [r, 0.031], [r * 0.93, 0.0355], [r * 0.7, 0.04], [r * 0.35, 0.0425], [0, 0.043]].map(([x, y]) => new THREE.Vector2(x, y)), 28).rotateX(Math.PI / 2), C.red, stopAt); });
 
   // Pedals: dead man in the middle, track brake on the left, height on the right.
-  for (const [x, w, d] of [[0.13, 0.16, 0.1], [-0.08, 0.06, 0.13], [0.38, 0.05, 0.07]]) knobs.add(new RoundedBoxGeometry(w, 0.016, d, 2, 0.005), x > 0.3 ? C.metal : C.black, at(x, 1.005, -0.4, 0.06));
+  for (const [x, w, d] of [[0.13, 0.16, 0.1], [-0.08, 0.06, 0.13], [0.38, 0.05, 0.07]]) knobs.add(new RoundedBoxGeometry(w, 0.016, d, 2, 0.005), x > 0.3 ? C.metal : C.black, at(x, 1.005, -0.48, 0.06));
   // Sun blind: a cassette over the windscreen, and the cloth, which is drawn up into it.
   const tube = RUN.map((s) => within(s, 2.64, 0.05).add(V(0, 0.028, 0.01)));
   knobs.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tube), 24, 0.024, 8), '#777d7f');
@@ -307,10 +307,10 @@ export const ZONES: { action: string; label: string; hold?: boolean; m: THREE.Ma
   { action: 'notch', label: 'Kjørehendel: drag forward for power, back to brake (W, S)', hold: true, m: LEVER.clone().multiply(at(0, 0.09, 0)), half: V(0.029, 0.085, 0.032) },
   { action: 'KeyX', label: 'Nøytral: let it roll (X)', m: at(PIVOT.x - 0.062, PIVOT.y, PIVOT.z - 0.01), half: V(0.03, 0.006, 0.014) },
   { action: 'Space', label: 'Sikkerhetsbrems (sopp): emergency brake (Space)', m: stopAt.clone().multiply(at(0, 0, 0.03)), half: V(MUSHROOM.r + 0.004, MUSHROOM.r + 0.004, 0.022) },
-  { action: 'cab:call', label: 'Nødanrop: emergency call', m: at(-0.162, 1.6, -0.42, 0, Math.PI / 2), half: V(0.019, 0.019, 0.008) },
+  { action: 'cab:call', label: 'Nødanrop: emergency call', m: at(BOARD.x + 0.238, BOARD.y - 0.09, BOARD.z - 0.12, 0, Math.PI / 2), half: V(0.019, 0.019, 0.008) },
   { action: 'cab:tetra', label: 'TETRA-radio: shows the line and the destination', m: SCREENS.tetra.m, half: V(SCREENS.tetra.w / 2, SCREENS.tetra.h / 2, 0.002) },
   { action: 'cab:times', label: 'Kjøreinformasjon: next stops and how late you are', m: SCREENS.times.m, half: V(SCREENS.times.w / 2, SCREENS.times.h / 2, 0.002) },
-  { action: 'cab:pedal', label: 'Dødmannspedal: dead man, not used in the game', m: at(0.13, 1.005, -0.4, 0.06), half: V(0.09, 0.02, 0.06) },
+  { action: 'cab:pedal', label: 'Dødmannspedal: dead man, not used in the game', m: at(0.13, 1.005, -0.48, 0.06), half: V(0.09, 0.02, 0.06) },
 ];
 
 /** The glass seen from inside, for what falls on it: texture coordinates are metres round the nose and height. */

@@ -21,7 +21,7 @@ export const UPPER = 0, FORE = 1, HAND = 2, POINT = 3, POINT2 = 4, REST = 5, RES
 const WAIST = V(0, 1.6, 0.01), NECK = V(0, 2.1, -0.008), CHIN = V(0, 2.122, 0.012);
 export const SHOULDER = V(0.178, 2.008, -0.005), UP = 0.285, LOW = 0.262, PALM = 0.088, JOINT = 0.04;
 /** The controller, set back a little from where the real one is, to be in reach. */
-export const GRIP = seated(V(-0.262, 1.81, -0.5)), HINGE = seated(V(-0.262, 1.69, -0.5));
+export const GRIP = seated(V(-0.332, 1.785, -0.5)), HINGE = seated(V(-0.332, 1.665, -0.5));
 /** The eyes, for looking at somebody. */
 export const EYES = V(0, 2.235, 0.08);
 

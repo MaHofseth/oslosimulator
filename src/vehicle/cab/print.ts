@@ -1,6 +1,6 @@
 /** The printed page: panel faces with their legends, the tread plate, and every cap drawn unlit and lit. */
 import { FONT } from '../signs';
-import { CAP, CAPS, CONTROLS, FACES, LIT, PAGE, PIVOT, RING, SCREENS, TREAD, type Colour, type Control, type Face, type Rect } from './layout';
+import { BOARD, CAP, CAPS, CONTROLS, FACES, LIT, PAGE, PIVOT, RING, SCREENS, TREAD, type Colour, type Control, type Face, type Rect } from './layout';
 
 type C = CanvasRenderingContext2D;
 const FACE = '#2b2d2f', INK = '#d4d8d8';
@@ -51,15 +51,15 @@ const SIGNS: Record<string, (c: C) => void> = {
   boost: (c) => { fill(c, 0.22, -0.72, -0.36, 0.1, -0.04, 0.1, -0.26, 0.72, 0.38, -0.14, 0.06, -0.14); },
 };
 
-/** A cap in its square: plastic when dark, glowing when lit. */
-export function drawCap(c: C, [x, y, w]: Rect, colour: Colour, id: string, lit: boolean, text?: string): void {
+/** A cap in its square: plastic when dark, glowing when lit. A `flat` one is as bright at its edges. */
+export function drawCap(c: C, [x, y, w]: Rect, colour: Colour, id: string, lit: boolean, text?: string, flat = false): void {
   c.save(); c.beginPath(); c.rect(x, y, w, w); c.clip(); c.translate(x + w / 2, y + w / 2); c.scale(w / 2, w / 2);
   const g = c.createRadialGradient(0, lit ? 0 : -0.35, 0.05, 0, 0, 1);
   if (lit) { g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, LIT[colour]); g.addColorStop(0.85, LIT[colour]); g.addColorStop(1, CAP[colour]); }
   else { g.addColorStop(0, CAP[colour]); g.addColorStop(0.7, CAP[colour]); g.addColorStop(1, '#1a1a1a'); }
-  c.fillStyle = g; c.fillRect(-1, -1, 2, 2);
+  c.fillStyle = flat ? (lit ? LIT : CAP)[colour] : g; c.fillRect(-1, -1, 2, 2);
   if (!lit) { c.fillStyle = 'rgb(0 0 0 / .18)'; c.fillRect(-1, -1, 2, 2); }
-  c.fillStyle = c.strokeStyle = colour === 'white' ? '#33383a' : 'rgb(12 12 12 / .88)'; c.lineWidth = 0.09; c.lineJoin = 'round';
+  c.fillStyle = c.strokeStyle = colour === 'black' && !lit ? '#cfd4d4' : colour === 'white' ? '#33383a' : 'rgb(12 12 12 / .88)'; c.lineWidth = 0.09; c.lineJoin = 'round';
   c.save(); c.scale(0.92, 0.92); if (text) word(c, text, text.length > 4 ? 0.42 : text.length > 2 ? 0.6 : 0.9); else SIGNS[id]?.(c); c.restore();
   c.restore();
 }
@@ -122,7 +122,7 @@ export function paintPage(c: C): void {
   // Arrows beside the indicator lever, strokes beside the bell.
   { const k = CONTROLS.find((q) => q.id === 'turn')!, [x, y] = on(shelf, k.u, k.v), r = px(shelf, RING); c.strokeStyle = INK; c.lineWidth = 2.5; for (const s of [-1, 1]) { const a = x + s * r * 1.75; path(c, a - s * 10, y - 5, a, y - 5, a, y - 12, a + s * 14, y, a, y + 12, a, y + 5, a - s * 10, y + 5); c.closePath(); c.stroke(); } }
   // Desk: scale beside the controller, and the plate it stands on.
-  { const u = (PIVOT.x - (-0.4 - desk.w / 2)) / desk.w, v = (PIVOT.z - (-0.3 - desk.h / 2)) / desk.h, m = 0.026;
+  { const u = (PIVOT.x - BOARD.x) / desk.w + 0.5, v = (PIVOT.z - BOARD.z) / desk.h + 0.5, m = 0.026;
     c.strokeStyle = 'rgb(0 0 0 / .55)'; c.lineWidth = 2; { const [x, y] = on(desk, u - 0.36, v - 0.07); c.beginPath(); c.roundRect(x, y, px(desk, 0.235), px(desk, 0.2), 14); c.stroke(); }
     for (const [t, d] of [['PÅDRAG', -1.7], ['0', -0.35], ['BREMS', 0.8], ['FAREBREMS', 1.9]] as const) text(desk, u - 0.062, v + (d * m) / desk.h, t, t.length > 6 ? 8.5 : 7.5, 'right', t === 'FAREBREMS' ? '#ff6a55' : INK);
     const [x, y] = on(desk, u + 0.062, v), s = px(desk, m); c.strokeStyle = INK; c.lineWidth = 2;
