@@ -4,9 +4,13 @@
  * from it (decks/model.ts), and whatever drives or walks asks here how high the road is. No graphics.
  */
 import type { Walls } from '../car/walls';
+import { FORSKNINGSPARKEN } from './areas/forskningsparken/plan';
 import { GAUSTAD } from './areas/gaustad/plan';
+import { MAJORSTUEN } from './areas/majorstuen/plan';
 import { OSLOS } from './areas/oslos/plan';
+import { SAETER } from './areas/saeter/plan';
 import { SINSEN } from './areas/sinsen/plan';
+import { STORO } from './areas/storo/plan';
 
 export type Spot3 = readonly [x: number, z: number, y: number];
 /** `guard` crash barrier of steel, `bars` a railing for people, `wall` a parapet of concrete, `screen` a noise wall on a low parapet. */
@@ -43,6 +47,8 @@ export interface DeckPlan {
   lamps?: readonly (readonly [s: number, side: number])[];
   /** For people, not for cars. */
   foot?: boolean;
+  /** A road with paths of the map on it as well: these are not painted on the ground below either. */
+  walk?: boolean;
 }
 /** A cross-section: the middle of the road, the direction of the line, and the width to either side. */
 export interface Station { s: number; x: number; y: number; z: number; dx: number; dz: number; l: number; r: number }
@@ -141,7 +147,7 @@ export const out = (q: Station, side: number, up = 0): readonly [number, number,
 
 // ---------- where they are ----------
 /** Every deck in town. Each part of town writes its own in a plan.ts without graphics, and adds it here. */
-const PLANS: readonly (readonly DeckPlan[])[] = [SINSEN, GAUSTAD, OSLOS];
+const PLANS: readonly (readonly DeckPlan[])[] = [SINSEN, GAUSTAD, OSLOS, STORO, MAJORSTUEN, FORSKNINGSPARKEN, SAETER];
 const CELL = 20, grid = new Map<string, Deck[]>(), cell = (x: number, z: number): string => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
 export const DECKS: readonly Deck[] = PLANS.flat().map((p) => {
   const d = new Deck(p), seen = new Set<string>();
@@ -172,7 +178,7 @@ export function ceiling(x: number, z: number, y: number): number | undefined {
 /** Whether a piece of street on the map runs along one of these, and so is not to be painted on the ground. */
 export function carried(ax: number, az: number, bx: number, bz: number, foot = false): boolean {
   const l = Math.hypot(bx - ax, bz - az) || 1;
-  return [0.02, 0.5, 0.98].every((t) => { const x = ax + (bx - ax) * t, z = az + (bz - az) * t; return here(x, z).some((d) => { const f = !!d.plan.foot === foot ? d.find(x, z, 0.3) : undefined; return !!f && Math.abs(f.dx * (bx - ax) + f.dz * (bz - az)) / l > 0.85; }); });
+  return [0.02, 0.5, 0.98].every((t) => { const x = ax + (bx - ax) * t, z = az + (bz - az) * t; return here(x, z).some((d) => { const f = !!d.plan.foot === foot || (foot && d.plan.walk) ? d.find(x, z, 0.3) : undefined; return !!f && Math.abs(f.dx * (bx - ax) + f.dz * (bz - az)) / l > 0.85; }); });
 }
 /** The parts of a street on the map (x, z pairs) that lie on the ground; `foot` for a path. */
 export function grounded(p: number[], foot = false): number[][] {

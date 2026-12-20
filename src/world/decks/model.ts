@@ -1,9 +1,11 @@
 /** Draws the road bridges of decks.ts, with one mesh per material. */
+import { lamps } from '../../shade/lamps';
 import * as THREE from 'three';
 import type { Weather } from '../../sim/tram';
 import { out, type Deck, type DeckPlan, type Rail, type Station } from '../decks';
 import { Mesher, rgb, type Part, type RGB, type Vec } from '../mesh';
 import { PALETTES } from '../palette';
+import { street } from '../street/look';
 
 export const CONCRETE = rgb('#a9a69e'), SHADE = rgb('#8c8982'), /** Undersides get little but the light the street throws back. */ UNDER = rgb('#cfcdc6'), STEEL = rgb('#8f979b'), PAINT = rgb('#e9e9e4'), BLACK = rgb('#2b2e31'), PLAIN = rgb('#ffffff'), GLASS = rgb('#7f9a96');
 const KERB = 0.14;
@@ -88,13 +90,22 @@ export function mark(to: Works, d: Deck, { at, dash, from = 0, to: till = d.leng
   if (!dash) piece(from, till); else for (let s = from; s + dash[0] < till; s += dash[0] + dash[1]) piece(s, s + dash[0]);
 }
 
+/** An arrow five metres long in a lane whose middle is `at` metres to the right, for those who drive along the line; `way` is 1 for left, 2 ahead and 4 right, as in street/marks.ts. */
+export function arrow(to: Works, d: Deck, s: number, at: number, way: number): void {
+  const p = (u: number, v: number): Vec => out(d.at(s + u), at + v, 0.015), four = (q: readonly (readonly [number, number])[]): void => { const [a, b, c, e = c] = q; to.paint.quad(p(...a), p(...b), p(...c), p(...e), PAINT); };
+  const end = way & 2 ? 1.1 : 0.68, bend = way & 2 ? -0.6 : 0.6;
+  four([[-2.5, -0.08], [-2.5, 0.08], [end, 0.08], [end, -0.08]]);
+  if (way & 2) four([[1.1, -0.36], [1.1, 0.36], [2.5, 0]]);
+  for (const k of [-1, 1]) if (way & (k < 0 ? 1 : 4)) for (const q of [[[bend - 0.12, 0.08], [bend + 0.22, 0.42], [bend + 0.42, 0.42], [bend + 0.08, 0.08]], [[bend - 0.12, 0.42], [bend + 0.44, 1.05], [bend + 0.76, 0.42]]] as [number, number][][]) { const side = q.map(([u, v]): [number, number] => [u, v * k]); four(k > 0 ? side : side.reverse()); }
+}
+
 /** A tall street lamp beside the road, reaching in over it. */
 export function lamp(to: Works, q: Station, side: number, up = 10): void {
   const [x, y, z] = out(q, side, 0.05), arm = -Math.sign(side) * 1.8, [ex, , ez] = out(q, side + arm);
   to.steel.post(x, y, z, 0.08, up, STEEL, 8);
   to.steel.box((x + ex) / 2, y + up - 0.05, (z + ez) / 2, q.dx, q.dz, Math.abs(arm), 0.07, 0.07, STEEL);
   to.steel.box(ex, y + up - 0.06, ez, q.dx, q.dz, 0.75, 0.1, 0.3, BLACK);
-  to.lamp.box(ex, y + up - 0.09, ez, q.dx, q.dz, 0.6, 0.04, 0.22, PLAIN);
+  to.lamp.box(ex, y + up - 0.09, ez, q.dx, q.dz, 0.6, 0.04, 0.22, PLAIN); lamps.add(ex, y + up - 0.1, ez, { power: 1.2, reach: 1.8 });
 }
 
 /** The materials, which change with the weather like the painted streets around. Make one per part of town. */
@@ -102,7 +113,7 @@ export class DeckLook {
   readonly mats: Record<Skin, THREE.MeshStandardMaterial | THREE.MeshBasicMaterial>;
   constructor() {
     const m = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, ...o });
-    this.mats = { road: m({}), stone: m({}), steel: m({ roughness: 0.55, metalness: 0.25 }), paint: m({ roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), lamp: new THREE.MeshBasicMaterial({ color: '#fff1cf' }) };
+    this.mats = { road: street(m({}), true), stone: m({}), steel: m({ roughness: 0.55, metalness: 0.25 }), paint: m({ roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), lamp: new THREE.MeshBasicMaterial({ color: '#fff1cf' }) };
     this.setWeather('clear');
   }
   setWeather(w: Weather): void {

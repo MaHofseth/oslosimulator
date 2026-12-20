@@ -2,19 +2,25 @@ import { CarSound, type CarHeard } from './car/sound';
 import { RideSound, type RideHeard } from './ride/sound';
 import { ShopMusic } from './shop/music';
 import type { Tram, Weather } from './sim/tram';
+import { voiceOf } from './vehicle/voice';
 import { voiceFile } from './voicefile';
 
 /** Everything is synthesised here except the stop announcements, which are recorded by tools/voice.mjs. */
 export class Sound {
   private ctx?: AudioContext;
   private out!: GainNode;
-  private hum!: { osc: OscillatorNode[]; gain: GainNode };
+  private hum!: { osc: OscillatorNode[]; gain: GainNode; soft: BiquadFilterNode };
+  /** What older motors add to the hum, silent in the SL18: see vehicle/voice.ts. */
+  private whine!: { osc: OscillatorNode; gain: GainNode };
+  private growl!: { filter: BiquadFilterNode; gain: GainNode };
   private roll!: { filter: BiquadFilterNode; gain: GainNode };
   private squeal!: { osc: OscillatorNode; gain: GainNode };
   private rain!: GainNode;
   private noise?: AudioBuffer;
   /** Everything that sounds all the time, of the tram and of the fagleder's car. Only one of them is let through. */
   private train!: GainNode;
+  /** The walls of a tunnel answer what goes in here: nothing is let in outside one. */
+  private echo!: GainNode;
   private van!: CarSound;
   private bike!: RideSound;
   private music!: ShopMusic;
@@ -45,12 +51,19 @@ export class Sound {
     this.out.connect(ctx.destination);
     const gain = (to: AudioNode) => { const g = ctx.createGain(); g.gain.value = 0; g.connect(to); return g; };
 
-    this.train = gain(this.out);
+    // Two delays of unequal length that feed each other, duller each time round.
+    this.echo = ctx.createGain(); this.echo.gain.value = 0;
+    this.train = gain(this.echo); this.train.connect(this.out);
+    const dull = ctx.createBiquadFilter(), back = ctx.createGain(), walls = [0.043, 0.071].map((s) => { const d = ctx.createDelay(0.1); d.delayTime.value = s; return d; });
+    dull.type = 'lowpass'; dull.frequency.value = 1500; back.gain.value = 0.62;
+    this.echo.connect(walls[0]); walls[0].connect(walls[1]).connect(dull).connect(back).connect(walls[0]);
+    for (const w of walls) w.connect(this.out);
 
     const humGain = gain(this.train);
     const soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 900; soft.connect(humGain);
     const osc = [1, 2.01, 3.98].map((_, i) => { const o = ctx.createOscillator(); o.type = i ? 'sine' : 'triangle'; o.connect(soft); o.start(); return o; });
-    this.hum = { osc, gain: humGain };
+    this.hum = { osc, gain: humGain, soft };
+    const whineGain = gain(this.train), wo = ctx.createOscillator(); wo.type = 'triangle'; wo.connect(whineGain); wo.start(); this.whine = { osc: wo, gain: whineGain };
 
     const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -62,6 +75,7 @@ export class Sound {
     };
     const rollGain = gain(this.train);
     this.roll = { filter: loop('lowpass', 200, rollGain), gain: rollGain };
+    const growlGain = gain(this.train), gears = loop('bandpass', 300, growlGain); gears.Q.value = 2.5; this.growl = { filter: gears, gain: growlGain };
     this.rain = gain(this.out);
     loop('highpass', 2500, this.rain);
 
@@ -105,6 +119,7 @@ export class Sound {
     const t = this.ctx.currentTime;
     this.train.gain.setTargetAtTime(to === 'train' ? 1 : 0, t, 0.03);
     this.van.bus.gain.setTargetAtTime(to === 'car' && !quiet ? 1 : 0, t, 0.03);
+    if (to !== 'train') this.echo.gain.setTargetAtTime(0, t, 0.03);
     if (to !== 'foot') { this.music.update(0, 0); this.bike.bus.gain.setTargetAtTime(0, t, 0.03); }
     if (to !== 'train' || quiet) this.hooting = false; // a key let go of elsewhere is never heard of here
     if (!quiet) this.quietSince = undefined;
@@ -128,7 +143,7 @@ export class Sound {
     const inside = shop < 0 || !!own?.inside, t = this.ctx!.currentTime;
     // In the saloon, the hum of a tram at rest.
     this.train.gain.setTargetAtTime(own?.inside ? 1 : 0, t, 0.1);
-    if (own) for (const [p, v] of [[this.hum.gain.gain, 0.012], [this.roll.gain.gain, 0], [this.squeal.gain.gain, 0], [this.sand.gain, 0]] as const) p.setTargetAtTime(quiet ? 0 : v, t, 0.1);
+    if (own) for (const [p, v] of [[this.hum.gain.gain, voiceOf(own.tram.type).level[0]], [this.whine.gain.gain, 0], [this.growl.gain.gain, voiceOf(own.tram.type).growl?.(0, 0)[1] ?? 0], [this.roll.gain.gain, 0], [this.squeal.gain.gain, 0], [this.sand.gain, 0]] as const) p.setTargetAtTime(quiet ? 0 : v, t, 0.1);
     if (own?.near && !quiet) this.beeps(own.tram);
     this.rain.gain.setTargetAtTime(weather === 'rain' && !quiet ? (inside ? 0.006 : 0.035) : 0, t, 0.1);
     this.music.update(quiet || shop > 30 || own?.inside ? 0 : inside ? 0.5 : 0.4 / (1 + shop * 0.25), inside ? 1 : 0.25 / (1 + shop * 0.3));
@@ -159,19 +174,25 @@ export class Sound {
   pour(): void { for (let i = 0; i < 6; i++) { this.burst(1100 + i * 190, 500 + i * 120, 0.045, 0.2, i * 0.11); this.strike([300 + i * 55], 0.02, 0.1, i * 0.11); } }
   alarm(): void { for (const d of [0, 0.24, 0.48]) this.strike([2350, 2810], 0.14, 0.2, d); }
 
-  /** `loose`: off its rails, where the wheels grind along the street. */
-  update(tram: Tram, curvature: number, raining: boolean, quiet: boolean, loose = false): void {
+  /** `loose`: off its rails, where the wheels grind along the street. `within`: how much of the tram is in a tunnel, 0 to 1. */
+  update(tram: Tram, curvature: number, raining: boolean, quiet: boolean, loose = false, within = 0): void {
     if (!this.listen('train', quiet)) return;
     const t = this.ctx!.currentTime, set = (p: AudioParam, v: number) => p.setTargetAtTime(quiet ? 0 : v, t, 0.08);
     const speed = Math.min(1, tram.v / 14), work = Math.min(1, Math.abs(tram.effort) / 1.2);
-    this.hum.osc.forEach((o, i) => o.frequency.setTargetAtTime((70 + tram.v * 34) * [1, 2.01, 3.98][i], t, 0.05));
-    set(this.hum.gain.gain, tram.v > 0.1 ? 0.05 + work * 0.13 : 0.012);
+    const { hum, tones, dull, level, whine, growl } = voiceOf(tram.type);
+    this.hum.soft.frequency.value = dull;
+    this.hum.osc.forEach((o, i) => o.frequency.setTargetAtTime((hum[0] + tram.v * hum[1]) * tones[i], t, 0.05));
+    set(this.hum.gain.gain, tram.v > 0.1 ? level[1] + work * level[2] : level[0]);
+    const [pitch, loud] = whine?.(tram.v, work) ?? [400, 0], [gear, rough] = growl?.(tram.v, work) ?? [300, 0];
+    this.whine.osc.frequency.setTargetAtTime(pitch, t, 0.02); set(this.whine.gain.gain, loud);
+    this.growl.filter.frequency.setTargetAtTime(gear, t, 0.08); set(this.growl.gain.gain, rough);
     this.roll.filter.frequency.setTargetAtTime(loose ? 320 + speed * 1500 : 140 + speed * 700, t, 0.1);
     set(this.roll.gain.gain, speed * 0.5);
     const tight = Math.max(0, Math.abs(curvature) - 1 / 70) * 40;
     this.squeal.osc.frequency.setTargetAtTime(1700 + tram.v * 50 + Math.sin(t * 9) * 60, t, 0.05);
     set(this.squeal.gain.gain, raining ? 0 : Math.min(0.02, tight * speed * 0.05)); // wet rails are quiet rails
-    set(this.rain.gain, raining ? 0.035 : 0);
+    set(this.rain.gain, raining ? 0.035 * (1 - within) : 0);
+    set(this.echo.gain, 0.5 * within);
     set(this.sand.gain, tram.sanding ? 0.05 : 0);
     this.hooter.gain.setTargetAtTime(this.hooting ? 0.22 : 0, t, 0.02);
     if (quiet) return;
@@ -194,7 +215,7 @@ export class Sound {
     this.passing.osc.frequency.setTargetAtTime(70 + v * 34, t, 0.08);
   }
 
-  private strike(freqs: number[], level: number, decay: number, delay = 0): void {
+  private strike(freqs: number[], level: number, decay: number, delay = 0, rings = false): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime + delay;
     freqs.forEach((f, i) => {
@@ -203,6 +224,7 @@ export class Sound {
       g.gain.setValueAtTime(0, t);
       g.gain.linearRampToValueAtTime(level / (i + 1), t + 0.004);
       g.gain.exponentialRampToValueAtTime(0.0001, t + decay / (1 + i * 0.4));
+      if (rings) g.connect(this.echo);
       o.connect(g).connect(this.out); o.start(t); o.stop(t + decay);
     });
   }
@@ -223,7 +245,7 @@ export class Sound {
 
   // Bell overtones are deliberately not whole multiples; that is what makes metal sound like metal.
   /** Two strokes, or `fast` for a run of short ones. `level` is less than 1 for another tram's. */
-  bell(fast = false, level = 1): void { for (const d of fast ? [0, 0.12, 0.24, 0.36, 0.48] : [0, 0.17]) this.strike([1050, 2470, 3890, 5670], (fast ? 0.3 : 0.4) * level, fast ? 0.5 : 1.1, d); }
+  bell(fast = false, level = 1): void { for (const d of fast ? [0, 0.12, 0.24, 0.36, 0.48] : [0, 0.17]) this.strike([1050, 2470, 3890, 5670], (fast ? 0.3 : 0.4) * level, fast ? 0.5 : 1.1, d, level === 1); }
   /** Sounds from true until false, or until the game is paused or left. */
   horn(on: boolean): void { this.hooting = on; }
   /** The door motors; update() adds the beeps. */

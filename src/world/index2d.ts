@@ -3,7 +3,7 @@ import { carried } from './decks';
 
 /** Quick "what is here" questions about one chunk's roads and houses. */
 export class Index2d {
-  private readonly roads = new Map<number, number[]>(); // ax, az, bx, bz, half width
+  private readonly roads = new Map<number, number[]>(); // ax, az, bx, bz, half width, one way
   private readonly houses = new Map<number, { p: number[]; h: number }[]>();
 
   constructor(data: ChunkData | undefined) {
@@ -12,7 +12,7 @@ export class Index2d {
       for (let i = 2; i < r.p.length; i += 2) {
         const [ax, az, bx, bz] = [r.p[i - 2], r.p[i - 1], r.p[i], r.p[i + 1]];
         if (carried(ax, az, bx, bz)) continue; // up on a bridge
-        each(Math.min(ax, bx) - r.w, Math.min(az, bz) - r.w, Math.max(ax, bx) + r.w, Math.max(az, bz) + r.w, (k) => add(this.roads, k, ax, az, bx, bz, r.w / 2));
+        each(Math.min(ax, bx) - r.w, Math.min(az, bz) - r.w, Math.max(ax, bx) + r.w, Math.max(az, bz) + r.w, (k) => add(this.roads, k, ax, az, bx, bz, r.w / 2, r.o ? 1 : 0));
       }
     }
     for (const b of data?.buildings ?? []) {
@@ -22,16 +22,32 @@ export class Index2d {
     }
   }
 
-  road(x: number, z: number, margin = 0.2): boolean {
+  /** Whether a track here runs in a street. Between the halves of one it does, too. */
+  street(x: number, z: number): boolean { return this.road(x, z, 0.8, 1.7); }
+
+  road(x: number, z: number, margin = 0.2, half = margin): boolean {
     const l = this.roads.get(cell(x, z));
-    if (l) for (let i = 0; i < l.length; i += 5) {
+    if (l) for (let i = 0; i < l.length; i += 6) {
       const ux = l[i + 2] - l[i], uz = l[i + 3] - l[i + 1], t = Math.max(0, Math.min(1, ((x - l[i]) * ux + (z - l[i + 1]) * uz) / (ux * ux + uz * uz || 1)));
-      if (Math.hypot(l[i] + ux * t - x, l[i + 1] + uz * t - z) < l[i + 4] + margin) return true;
+      if (Math.hypot(l[i] + ux * t - x, l[i + 1] + uz * t - z) < l[i + 4] + (l[i + 5] ? half : margin)) return true;
     }
     return false;
   }
 
   building(x: number, z: number, least = 0): boolean { return (this.houses.get(cell(x, z)) ?? []).some(({ p, h }) => h >= least && inside(x, z, p)); }
+}
+
+/** Outlines near a square of the map, for asking about many places one after the other. */
+export class Near {
+  private readonly cells = new Map<number, number[][]>();
+  constructor(outlines: readonly number[][], x: number, z: number, size: number) {
+    for (const p of outlines) {
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
+      if (x1 > x && z1 > z && x0 < x + size && z0 < z + size) each(x0, z0, x1, z1, (k) => { const l = this.cells.get(k); if (l) l.push(p); else this.cells.set(k, [p]); });
+    }
+  }
+  has(x: number, z: number): boolean { return !!this.cells.get(cell(x, z))?.some((p) => inside(x, z, p)); }
 }
 
 export function inside(x: number, z: number, p: number[]): boolean {

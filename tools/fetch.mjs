@@ -2,6 +2,7 @@
 // Finished pieces are kept, so an interrupted run carries on where it stopped.
 import { access, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { TILE, project, tileOf, unproject } from './geo.mjs';
+import { along } from './places.mjs';
 
 const UA = { 'User-Agent': 'osm-data-script/1.0' };
 const OVERPASS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter'];
@@ -82,6 +83,7 @@ async function osm() {
   await mkdir('data/raw/tiles', { recursive: true });
   const keys = new Set();
   for (const [x, z] of await trackNodes()) for (const dx of [-REACH, 0, REACH]) for (const dz of [-REACH, 0, REACH]) keys.add(tileOf(x + dx, z + dz));
+  for (const { x, z, reach } of along(50)) for (const dx of [-reach, 0, reach]) for (const dz of [-reach, 0, reach]) keys.add(tileOf(x + dx, z + dz));
   let done = 0, failed = 0;
   await pool(keys, 3, async (key) => {
     const file = `data/raw/tiles/${key}.json`;
@@ -106,17 +108,26 @@ async function osm() {
   console.log(`${done} of ${keys.size} tiles${failed ? `, ${failed} failed: run again to retry` : ''}`);
 }
 
-// Ground heights from Kartverket: a 50 m grid around the tracks (null elsewhere) and points about 12 m apart on the tracks.
+// Ground heights from Kartverket: a 50 m grid around the tracks and the PLACES (null elsewhere) and points about 12 m apart on the tracks.
 async function elevation() {
   const STEP = 50, PAD = 300, pts = await trackNodes(), file = 'data/raw/heights.json';
   const old = (await exists(file)) ? JSON.parse(await readFile(file, 'utf8')) : { nx: 0, nz: 0, grid: [] }, known = new Map((old.track ?? []).map(([x, z, h]) => [`${x},${z}`, h]));
   for (let j = 0; j < old.nz; j++) for (let i = 0; i < old.nx; i++) if (old.grid[j * old.nx + i] !== null) known.set(`${old.x0 + i * STEP},${old.z0 + j * STEP}`, old.grid[j * old.nx + i]);
   const near = new Set();
   for (const [x, z] of pts) for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (a * a + b * b <= 40) near.add(`${(Math.round(x / STEP) + a) * STEP},${(Math.round(z / STEP) + b) * STEP}`);
+  const places = along(25), { landmarks = [] } = (await exists('public/map/network.json')) ? JSON.parse(await readFile('public/map/network.json', 'utf8')) : {};
+  // Houses of their own stand on the ground they were made for, so nothing new is asked for close to them.
+  const set = (x, z) => landmarks.some(({ p }) => p.some((_, i) => {
+    if (i % 2) return false;
+    const j = (i + 2) % p.length, ux = p[j] - p[i], uz = p[j + 1] - p[i + 1], t = Math.max(0, Math.min(1, ((x - p[i]) * ux + (z - p[i + 1]) * uz) / (ux * ux + uz * uz || 1)));
+    return Math.hypot(p[i] + ux * t - x, p[i + 1] + uz * t - z) < 120;
+  }));
+  const put = (x, z) => { const k = `${x},${z}`; if (!near.has(k) && (known.has(k) || !set(x, z))) near.add(k); };
+  for (const { x, z, reach } of places) { const r = Math.ceil((reach + 80) / STEP); for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) if (Math.hypot(a, b) * STEP <= reach + 80) put((Math.round(x / STEP) + a) * STEP, (Math.round(z / STEP) + b) * STEP); }
   const taken = new Set(), rails = [];
   for (const [x, z] of await trackNodes(12)) { // thin out: one point per 5 m cell
     const c = `${Math.floor(x / 5)},${Math.floor(z / 5)}`;
-    if (!taken.has(c)) { taken.add(c); rails.push(`${x.toFixed(1)},${z.toFixed(1)}`); }
+    if (!taken.has(c)) { taken.add(c); rails.push(`${+x.toFixed(1)},${+z.toFixed(1)}`); }
   }
   const missing = [...near, ...rails].filter((k) => !known.has(k)), batches = [];
   for (let i = 0; i < missing.length; i += 50) batches.push(missing.slice(i, i + 50));
@@ -131,7 +142,7 @@ async function elevation() {
     }
     failed++;
   });
-  const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+  const xs = [...pts.map((p) => p[0]), ...places.map((p) => p.x)], zs = [...pts.map((p) => p[1]), ...places.map((p) => p.z)];
   const i0 = Math.floor((Math.min(...xs) - PAD) / STEP), j0 = Math.floor((Math.min(...zs) - PAD) / STEP);
   const nx = Math.ceil((Math.max(...xs) + PAD) / STEP) - i0 + 1, nz = Math.ceil((Math.max(...zs) + PAD) / STEP) - j0 + 1;
   const grid = Array.from({ length: nx * nz }, (_, k) => known.get(`${(i0 + (k % nx)) * STEP},${(j0 + Math.floor(k / nx)) * STEP}`) ?? null);

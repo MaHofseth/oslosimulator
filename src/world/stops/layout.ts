@@ -117,6 +117,8 @@ export class Nearby {
     }
     return best;
   }
+  /** How tightly the tracks within `by` metres turn at most, in 1/m. */
+  turn(x: number, z: number, by: number): number { let k = 0; for (const b of this.bodies) if (Math.hypot(b.x - x, b.z - z) < by) k = Math.max(k, Math.abs(b.k)); return k; }
 }
 
 /** Finds tracks anywhere on the network. Tracks well above or below are ignored. */
@@ -331,6 +333,15 @@ export function surface(p: Platform, q: number): { e: number; w: number; h: numb
     return { e: a.e + (b.e - a.e) * f, w: a.w + (b.w - a.w) * f, h: a.h + (b.h - a.h) * f };
   }
   return { e: EDGE, w: 0, h: 0 };
+}
+
+/** The height of whatever platform lies at a place on the map, for people who walk along the street and over it. */
+export function top(list: readonly Platform[], x: number, z: number): number | undefined {
+  for (const { runs } of list) for (const run of runs) for (let i = 1; i < run.length; i++) {
+    const a = run[i - 1], b = run[i], q = (x - a.x) * a.tx + (z - a.z) * a.tz, r = (x - a.x) * a.nx + (z - a.z) * a.nz, f = q / (b.q - a.q);
+    if (f >= 0 && f <= 1 && r >= a.e + (b.e - a.e) * f && r <= a.w + (b.w - a.w) * f) return a.y + (b.y - a.y) * f + a.h + (b.h - a.h) * f;
+  }
+  return undefined;
 }
 
 /** The part of an item that stands on the ground: a portal's beam is overhead. */

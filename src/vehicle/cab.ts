@@ -3,6 +3,7 @@
  * on the real tram, and the screens. Shapes are in cab/model.ts, places and names in cab/layout.ts.
  */
 import * as THREE from 'three';
+import { dark, duskOn } from '../shade/dark';
 import type { Tram } from '../sim/tram';
 import { canvasTexture } from './signs';
 import { sl18 } from './sl18';
@@ -49,8 +50,8 @@ export class CabControls {
     paintPage(this.page.c);
     const { envMap } = sl18().material.paint, { knobs, caps, faces, live, slow, mirror: pictures, head } = this.parts;
     this.materials = {
-      knobs: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, envMap, envMapIntensity: 0.35 }),
-      faces: new THREE.MeshStandardMaterial({ map: this.page.texture, roughness: 0.6, envMap, envMapIntensity: 0.18 }),
+      knobs: duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, envMap, envMapIntensity: 0.35 })),
+      faces: duskOn(new THREE.MeshStandardMaterial({ map: this.page.texture, roughness: 0.6, envMap, envMapIntensity: 0.18 })),
       live: new THREE.MeshBasicMaterial({ map: this.live.texture, toneMapped: false, fog: false }),
       slow: new THREE.MeshBasicMaterial({ map: this.slow.texture, toneMapped: false, fog: false }),
     };
@@ -179,7 +180,7 @@ export class CabControls {
     // The ceiling light warms the whole cab; without it the light is what the weather gives.
     const lamp = s.light ? 1.5 : 1;
     for (const m of [this.materials.knobs, this.materials.faces, sl18().material.trim]) m.color.setRGB(lamp, lamp * (s.light ? 0.97 : 1), lamp * (s.light ? 0.91 : 1));
-    for (const m of [this.materials.live, this.materials.slow]) m.color.setScalar([1, 0.75, 0.5, 0.3][s.dim]);
+    const bright = [1, 0.75, 0.5, 0.3][s.dim]; this.materials.live.color.setScalar(bright * (1 - 0.25 * dark.value)); this.materials.slow.color.setScalar(bright * (1 - 0.5 * dark.value)); // no glare at night
 
     // Screens, only when something on them has changed.
     const extras: Extras = { stopView: s.stopView, high: this.beam === 2, indicator: s.hazard ? 2 : s.turn, blink: !!this.blink, pantograph: !this.raising, talking: held.has('radio') };

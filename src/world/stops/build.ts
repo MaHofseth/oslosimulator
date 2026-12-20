@@ -1,3 +1,4 @@
+import { Kind, lamps } from '../../shade/lamps';
 import * as THREE from 'three';
 import * as A from './atlas';
 import { hut, shed } from './hut';
@@ -82,7 +83,7 @@ export class Faces {
   private pos: number[] = []; private nor: number[] = []; private uv: number[] = []; private due: number[] = []; private idx: number[] = [];
   constructor(readonly origin: V, private readonly atlas: A.Atlas) {}
 
-  /** `at` is the middle, `n` the way it faces. `due` is minutes to departure at time zero and the interval, for the minute cells. */
+  /** `at` is the middle, `n` the way it faces. `due` is minutes to departure at time zero and the interval, for the minute cells; see also PLAIN. */
   face(at: V, n: [number, number], w: number, h: number, rect: A.Rect, due: [number, number] = [-1, 1]): void {
     const start = this.pos.length / 3, o = this.origin, rx = n[1], rz = -n[0]; // right, as the reader sees it
     for (const [i, j] of [[-0.5, 0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]]) {
@@ -108,14 +109,31 @@ export class Faces {
 }
 
 export interface Area { solid: Builder; glass: Builder; faces: Faces }
+/** Instead of minutes: a board without a lamp behind it, which is as dark at night as what is round it. */
+const PLAIN: [number, number] = [-1, -1];
+
+/** Light at a stop after dark: under the roof, from lamps and posters, and a little along all of the platform so that nobody waits unseen. */
+function lights(p: Platform): void {
+  const lit: V[] = [], on = (at: V, power: number, reach: number): void => { lit.push(at); lamps.add(...at, { kind: Kind.stop, power, reach }); };
+  for (const i of p.items) {
+    if (i.kind === 'lamp') on(place(i, i.r - 0.75, (p.design?.lamp ?? 5) - 0.1, 0), 1, 1.2);
+    else if (i.kind === 'shelter' || i.kind === 'house') for (const f of i.along > 6 ? [-i.along / 4, i.along / 4] : [0]) on(place(i, i.r, 2.35, f), 1, 0.75);
+    else if (i.kind === 'advert' || i.kind === 'column') lamps.add(...place(i, i.r, 1.5, 0), { kind: Kind.stop, power: 0.4, reach: 0.45 });
+  }
+  for (const run of p.runs) for (let k = 0, next = 4; k < run.length; k++) {
+    const s = run[k]; if (s.q - run[0].q < next) continue;
+    const at = place(s, (s.e + s.w) / 2, s.h + 3, 0); next = s.q - run[0].q + 6;
+    if (lit.every((o) => Math.hypot(o[0] - at[0], o[2] - at[2]) > 9)) on(at, 0.6, 0.9);
+  }
+}
 
 const place = (p: Frame, r: number, u: number, f: number): V => [p.x + p.nx * r + p.tx * f, p.y + u, p.z + p.nz * r + p.tz * f];
 const STEEL = '#4a5156', GREY = '#9aa0a3', WOOD = '#b98c55', GLASS = '#bcd3d8', FROST = '#dfe9e8', GREEN = '#2f4a43';
 
 /** What a shelter or a sign is drawn with: across the platform, along it and to both readers. */
 export interface Site { p: Platform; i: Item; s: Builder; g: Builder; faces: Faces; atlas: A.Atlas;
-  /** A sign that faces along the track: 1 for people looking against the traffic, -1 for an arriving driver. */
-  front(r: number, u: number, f: number, w: number, h: number, rect: A.Rect, way: 1 | -1): void;
+  /** A sign that faces along the track: 1 for people looking against the traffic, -1 for an arriving driver. A `plain` one has no lamp of its own. */
+  front(r: number, u: number, f: number, w: number, h: number, rect: A.Rect, way: 1 | -1, plain?: boolean): void;
   /** A sign that faces the track (-1) or away from it (1). */
   side(r: number, u: number, f: number, w: number, h: number, rect: A.Rect, way: 1 | -1): void }
 
@@ -123,9 +141,10 @@ export function buildPlatform(p: Platform, a: Area, atlas: A.Atlas): void {
   const ground = floor(p.site.name), rail = railing(p.site.name);
   slab(p, a.solid, ground);
   if (p.design) climbers(p, p.design, a.solid); else if (rail) fence(p, rail, a.solid);
+  lights(p);
   for (const i of p.items) {
     const s = a.solid, r = i.r, at: Site = { p, i, s, g: a.glass, faces: a.faces, atlas,
-      front: (r, u, f, w, h, rect, way) => a.faces.face(place(i, r, u, f), [i.tx * way, i.tz * way], w, h, rect),
+      front: (r, u, f, w, h, rect, way, plain) => a.faces.face(place(i, r, u, f), [i.tx * way, i.tz * way], w, h, rect, plain ? PLAIN : undefined),
       side: (r, u, f, w, h, rect, way) => a.faces.face(place(i, r, u, f), [i.nx * way, i.nz * way], w, h, rect) };
     switch (i.kind) {
       case 'shelter': if (p.design) glassShelter(p, p.design, i, a, atlas); else BUILD[p.look](at); break;
@@ -153,8 +172,8 @@ export function buildPlatform(p: Platform, a: Area, atlas: A.Atlas): void {
         s.flat(i, [e - 0.004, 0.006, -0.1], [e - 0.004, 0.006, 0.1], [e + w, 0.006, 0.1], [e + w, 0.006, -0.1], [0, 1, 0], '#f2c21a', { top: 0.3 });
         s.flat(i, [e - 0.006, 0.006, -0.1], [e - 0.006, 0.006, 0.1], [e - 0.006, -0.16, 0.1], [e - 0.006, -0.16, -0.1], [-1, 0, 0], '#f2c21a');
         s.post(i, r, 0.02, 2.0, 0.025, GREY);
-        s.box(i, r, 1.78, 0, 0.35, 0.5, 0.02, GREY); at.front(r, 1.78, -0.03, 0.34, 0.49, A.marker(atlas), -1);
-        if (SHORT.some(([stop, to]) => stop === p.site.name && (!to || p.calls.some((c) => c.to === to)))) { s.box(i, r, 1.42, 0, 0.36, 0.16, 0.02, GREY); at.front(r, 1.42, -0.03, 0.35, 0.147, A.shut(atlas), -1); }
+        s.box(i, r, 1.78, 0, 0.35, 0.5, 0.02, GREY); at.front(r, 1.78, -0.03, 0.34, 0.49, A.marker(atlas), -1, true);
+        if (SHORT.some(([stop, to]) => stop === p.site.name && (!to || p.calls.some((c) => c.to === to)))) { s.box(i, r, 1.42, 0, 0.36, 0.16, 0.02, GREY); at.front(r, 1.42, -0.03, 0.35, 0.147, A.shut(atlas), -1, true); }
         break;
       }
       case 'display': {
@@ -187,7 +206,7 @@ const poster = (p: Platform, atlas: A.Atlas, way: number): A.Rect => A.poster(at
 /** The blue tram sign, 0.6 m square, seen from both ways along the track. `u` is its lower edge. */
 function roadSign(at: Site, r: number, u: number, f: number, size = 0.6): void {
   at.s.box(at.i, r, u + size / 2, f, size + 0.02, size + 0.02, 0.07, '#1d44a0', 1);
-  for (const way of [-1, 1] as const) at.front(r, u + size / 2, f + 0.05 * way, size, size, A.sign(at.atlas), way);
+  for (const way of [-1, 1] as const) at.front(r, u + size / 2, f + 0.05 * way, size, size, A.sign(at.atlas), way, true);
 }
 /** Two rows of the next departures in amber, seen from both ways along the track. `r` and `u` are its middle. */
 function board(faces: Faces, { p, i, s, atlas }: Site, r: number, u: number, f: number, w: number): void {

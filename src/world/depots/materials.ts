@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { rooms } from '../../shade/rooms';
 import type { Weather } from '../../sim/tram';
+import { street } from '../street/look';
 
 function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, repeat = true): THREE.CanvasTexture {
   const el = document.createElement('canvas');
@@ -69,7 +71,7 @@ export class Materials {
   readonly all: Record<string, THREE.Material>;
   private readonly roof = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   private readonly setts = ground(setts());
-  private readonly asphalt = ground(asphalt());
+  private readonly asphalt = street(ground(asphalt()), true);
   private readonly inner = new THREE.MeshBasicMaterial({ vertexColors: true });
 
   constructor() {
@@ -77,7 +79,7 @@ export class Materials {
     this.all = {
       plain, small: plain, inner: this.inner, roof: this.roof, setts: this.setts, asphalt: this.asphalt,
       brick: new THREE.MeshStandardMaterial({ map: bricks(), vertexColors: true, roughness: 0.95 }),
-      glass: new THREE.MeshStandardMaterial({ map: panes(), vertexColors: true, roughness: 0.35, metalness: 0.1 }),
+      glass: rooms(new THREE.MeshStandardMaterial({ map: panes(), vertexColors: true, roughness: 0.35, metalness: 0.1 }), { pane: 'smoothstep(.1, .2, (diffuseColor.b - diffuseColor.r) / (diffuseColor.b + .02))', many: 0.75 }),
       glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
       fence: new THREE.MeshStandardMaterial({ map: bars(), vertexColors: true, roughness: 0.8, alphaTest: 0.35, side: THREE.DoubleSide }),
     };

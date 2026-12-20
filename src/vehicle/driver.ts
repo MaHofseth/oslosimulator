@@ -7,7 +7,8 @@ import { CAST } from './driver/cast';
 import { BONE, EYES, FORE, GRIP, HAND, LOW, PLACE, POINT, POINT2, REST, REST2, SHOULDER, THUMB, UP, UPPER, bones, making } from './driver/figure';
 import { Greeter } from './driver/greet';
 import { nose } from './lights';
-import { EYE, K } from './sl18';
+import { EYE } from './sl18';
+import type { TramKind } from './kinds';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), smooth = THREE.MathUtils.smoothstep, lerp = THREE.MathUtils.lerp;
 /** Where a hand is and what it does: the wrist, where the fingers point, which way the palm faces, where the elbow goes, and how bent the two pairs of fingers and the thumb are. */
@@ -56,7 +57,8 @@ export class Driver {
   private joy = 0;
   private shown = false;
 
-  constructor() {
+  /** `of` is the tram with the headlights to flash, if it is not an SL18. */
+  constructor(private readonly of?: Pick<TramKind, 'flash' | 'plan'>) {
     const { root, all } = bones();
     this.root = root; this.all = all;
     this.mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), material());
@@ -170,8 +172,9 @@ export class Driver {
         beam.setMatrixAt(0, nose(-0.8, 0.04)); beam.setMatrixAt(1, nose(0.8, 0.04));
       }
       this.lamps = new THREE.InstancedMesh(beam.geometry, beam.material, 2);
-      this.lamps.instanceMatrix = beam.instanceMatrix;
-      this.lamps.position.z = -EYE * K; this.lamps.renderOrder = 3; this.lamps.frustumCulled = false;
+      const { flash, plan } = this.of ?? {};
+      if (flash) flash().forEach((m, i) => this.lamps!.setMatrixAt(i, m)); else this.lamps.instanceMatrix = beam.instanceMatrix;
+      this.lamps.position.set(flash ? -plan!.eye[0] : 0, 0, flash ? -plan!.eye[1] : -EYE); this.lamps.renderOrder = 3; this.lamps.frustumCulled = false;
       this.group.add(this.lamps);
     }
     this.lamps.visible = on;

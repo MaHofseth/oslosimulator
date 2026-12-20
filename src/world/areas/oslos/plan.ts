@@ -85,7 +85,7 @@ export const portals: readonly { a: Spot2; b: Spot2; y: number }[] = rows(PORTAL
 /** High fences of wire that keep people and cars off the railway. */
 export const fences: readonly (readonly Spot2[])[] = [FENCES, `
 1636,858.5 1633.2,858.4
-1756,1085.6 1749.4,1086.3
+1756,1085.6 1749.4,1086.3 1748.5,1085.5
 1862.1,960 1852,955.2
 1418.8,951.1 1428.5,949.1
 2194.2,1324 2201,1338 2211,1337 2219,1331 2222.4,1328

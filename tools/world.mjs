@@ -1,11 +1,14 @@
 // The city around the tracks, cut into 500 m chunks.
 import { tileOf } from './geo.mjs';
 import { area, inside, underground } from './osm.mjs';
+import { LINKS, along, wallColour } from './places.mjs';
+import { WIDTH, aside, middles } from './widths.mjs';
 
 const SIZE = 500, N = 50, G = SIZE / N; // chunk size, grid cells per chunk side, grid spacing
-const REACH = 300; // how far from the track the world is built, as far as there is map data
+const REACH = 300; // how far from the track the world is built, as far as there is map data (PLACES come on top)
 const SURE = 140; // within this distance a chunk always exists
 const FLAT = 16, BLEND = 45; // terrain is at rail level within FLAT metres, untouched beyond BLEND
+const NARROW = 5.5; // streets below this say so, as they would be taken for drives
 const SUNK = 0.35; // the ground inside a depot site lies this far below the rails
 const r1 = (v) => Math.round(v * 10) / 10;
 const flat = (pts) => pts.flatMap(([x, z]) => [r1(x), r1(z)]);
@@ -157,22 +160,26 @@ function clipLine(pts, x0, z0, x1, z1) {
   return out;
 }
 
-const WIDTH = { motorway: 11, trunk: 10, primary: 10, secondary: 9, tertiary: 8, unclassified: 7, residential: 7, living_street: 6, busway: 7, service: 4, pedestrian: 6, footway: 2.4, path: 2, cycleway: 2.5, steps: 2.2 };
-
-/** Buildings by the tracks whose real height OSM only gives for their parts, by way id, in metres. */
-const HEIGHTS = { 621094377: 29, 621094376: 29, 1255962939: 5 };
+/** Buildings by the tracks whose real height OSM only gives for their parts, and the two that lie under the bridge of Nylandsveien, by way id, in metres. */
+const HEIGHTS = { 621094377: 29, 621094376: 29, 1255962939: 5, 1030903481: 4.4, 646643338: 2.4 };
 /** Height of a building over the ground: as mapped, else from its storeys, else guessed from its size. */
 export const heightOf = ({ id, tags: t }, size) => { const levels = parseFloat(t['building:levels']); return HEIGHTS[id] ?? (parseFloat(t.height) || (levels ? levels * 3.3 + 1.2 : size < 60 ? 3 : size < 180 ? 7 : 15)); };
 
-export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heights, skip, yards, cellars = [] }) {
+/** What a list of houses (storo.mjs and its like) says of a front, see `buildings` in src/map.ts: tags f, g, gc, r, rs, rc and b with `x:` before them. */
+const fine = (t) => Object.fromEntries(['f', 'g', 'r', 'rs', 'gc', 'rc', 'b', 't'].filter((k) => t[`x:${k}`]).map((k) => { const v = t[`x:${k}`]; return [k, k === 't' ? JSON.parse(v) : k === 'b' ? v.split(',').map((q) => (q[0] === '#' ? q : +q)) : /c$/.test(k) ? v : +v]; }));
+
+export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heights, skip, yards, cellars = [], low = new Set(), ways = new Map() }) {
   const { line, polygons, closed } = geo, notes = [];
   // Distance to the track on a 10 m raster: good enough to decide what belongs to the world.
   const samples = [];
   edges.forEach((e, i) => e.xz.forEach(([x, z], k) => samples.push({ x, z, y: e.y[k], e: i, k })));
   const key = (i, j) => (i + 4096) * 8192 + (j + 4096);
+  const places = along(10);
   const street = new Map(); // grid point -> distance to the nearest track outside the depots
-  const surface = new Map(), lo = [0, 1].map((c) => Math.floor(Math.min(...edges.map((e) => Math.min(...e.xz.map((p) => p[c])))) / G) - 40), hi = [0, 1].map((c) => Math.ceil(Math.max(...edges.map((e) => Math.max(...e.xz.map((p) => p[c])))) / G) + 40);
+  const surface = new Map(), at = (c) => [...edges.flatMap((e) => e.xz.map((p) => p[c])), ...places.map((p) => (c ? p.z : p.x))];
+  const lo = [0, 1].map((c) => Math.floor(at(c).reduce((a, v) => Math.min(a, v)) / G) - 40), hi = [0, 1].map((c) => Math.ceil(at(c).reduce((a, v) => Math.max(a, v)) / G) + 40);
   const wide = hi[0] - lo[0] + 1, raster = new Float32Array(wide * (hi[1] - lo[1] + 1)).fill(Infinity);
+  const main = new Float32Array(raster.length).fill(Infinity); // the same to the streets in PLACES
   const R = Math.ceil((REACH + 10) / G);
   for (const s of samples) {
     const ci = Math.round(s.x / G), cj = Math.round(s.z / G);
@@ -188,7 +195,17 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
       if (!edges[s.e].depot && d < (street.get(k) ?? 20)) street.set(k, d);
     }
   }
-  const dist = ([x, z]) => { const i = Math.round(x / G), j = Math.round(z / G); return i < lo[0] || j < lo[1] || i > hi[0] || j > hi[1] ? Infinity : raster[(j - lo[1]) * wide + i - lo[0]]; };
+  const read = (grid, [x, z]) => { const i = Math.round(x / G), j = Math.round(z / G); return i < lo[0] || j < lo[1] || i > hi[0] || j > hi[1] ? Infinity : grid[(j - lo[1]) * wide + i - lo[0]]; };
+  const toTrack = (p) => read(raster, p), town = raster.slice();
+  for (const { x, z, reach, all } of places) { // `reach` metres from such a street count as REACH metres from the track
+    const ci = Math.round(x / G), cj = Math.round(z / G), r = Math.ceil((reach + 10) / G);
+    for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+      const d = Math.hypot((ci + a) * G - x, (cj + b) * G - z), q = (cj + b - lo[1]) * wide + ci + a - lo[0];
+      if (d < main[q] || all) main[q] = all ? 0 : d;
+      if (d + REACH - reach < town[q]) town[q] = d + REACH - reach;
+    }
+  }
+  const dist = (p) => read(town, p);
   const closest = (pts) => { let d = Infinity; for (const p of pts) d = Math.min(d, dist(p)); return d; };
   const closestAlong = (pts) => { let d = closest(pts); for (let i = 1; i < pts.length && d > REACH; i++) { const [a, b] = [pts[i - 1], pts[i]], n = Math.min(60, Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 40)); for (let k = 1; k < n; k++) d = Math.min(d, dist([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n])); } return d; };
 
@@ -205,8 +222,11 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
   for (const k of maybe) { // further out only where tiles were downloaded
     const [i, j] = k.split('_').map(Number);
     let all = 0, known = 0;
-    for (let x = i * SIZE + 25; x < (i + 1) * SIZE; x += 50) for (let z = j * SIZE + 25; z < (j + 1) * SIZE; z += 50) if (dist([x, z]) <= REACH) { all++; if (have.has(tileOf(x, z))) known++; }
+    for (let x = i * SIZE + 25; x < (i + 1) * SIZE; x += 50) for (let z = j * SIZE + 25; z < (j + 1) * SIZE; z += 50) if (toTrack([x, z]) <= REACH) { all++; if (have.has(tileOf(x, z))) known++; }
     if (known > 0.6 * all) reached.add(k);
+  }
+  for (const { x, z, reach } of places) for (let i = Math.floor((x - reach) / SIZE); i <= Math.floor((x + reach) / SIZE); i++) for (let j = Math.floor((z - reach) / SIZE); j <= Math.floor((z + reach) / SIZE); j++) {
+    if (Math.hypot(Math.max(i * SIZE - x, 0, x - (i + 1) * SIZE), Math.max(j * SIZE - z, 0, z - (j + 1) * SIZE)) <= reach) reached.add(`${i}_${j}`);
   }
   const coast = coastline(index, geo), chunks = new Map(), wetRings = new Map();
   for (const k of [...reached].sort()) {
@@ -300,6 +320,7 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
   let through = 0, total = 0;
   for (const e of index.values()) {
     const t = e.tags;
+    if (e.type === 'way' && low.has(e.id)) { const pts = line(e); into(pts, 15, (c, box) => { for (const p of clipLine(pts, ...box)) (c.low ??= []).push({ t: 'r', w: parseFloat(t.width), p: flat(p), o: 1 }); }); continue; }
     if (!t || underground(t)) continue;
     if (e.type === 'node') {
       if (t.natural !== 'tree') continue;
@@ -310,7 +331,7 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
       if (d > 2.6) chunks.get(`${Math.floor(x / SIZE)}_${Math.floor(z / SIZE)}`)?.trees.push(r1(x), r1(z));
       continue;
     }
-    if (t.building && t.building !== 'no' && t.building !== 'roof' && !t.indoor && !skip.has(e.id)) for (const { outer, holes } of polygons(e)) {
+    if (t.building && t.building !== 'no' && t.building !== 'roof' && !t.indoor && !(t.building === 'corridor' && t['building:min_level']) && !skip.has(e.id)) for (const { outer, holes } of polygons(e)) {
       const size = area(outer);
       if (size < 12 || closest(outer) > REACH) continue;
       if (trackIn(outer) && !holes.length) { through++; notes.push(`building ${e.type} ${e.id} left out: a track runs through it`); continue; }
@@ -320,15 +341,15 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
       if (first < 0) continue;
       const p = [...pts.slice(first), ...pts.slice(0, first)]; // start in a chunk that exists
       chunks.get(`${Math.floor(r1(p[0][0]) / SIZE)}_${Math.floor(r1(p[0][1]) / SIZE)}`).buildings.push({
-        p: flat(p), o: holes.map((q) => flat(q.slice(0, -1))), h: r1(h), k: size < 60 ? 2 : office ? 1 : 0, c: /^#[0-9a-f]{6}$/i.test(t['building:colour'] ?? '') ? t['building:colour'] : undefined,
+        p: flat(p), o: holes.map((q) => flat(q.slice(0, -1))), h: r1(h), k: size < 60 ? 2 : office ? 1 : 0, ...fine(t), c: /^#[0-9a-f]{6}$/i.test(t['building:colour'] ?? '') ? t['building:colour'] : !office && t.building === 'apartments' ? wallColour(outer, h) : undefined,
       });
       total++;
     }
     if (t.highway && e.type === 'way' && !(closed(e) && t.area === 'yes')) {
-      const w = WIDTH[t.highway.replace('_link', '')], pts = line(e), crossing = t.footway === 'crossing';
-      const road = crossing ? t['crossing:markings'] !== 'no' && closest(pts) < 60 && { t: 'x', w: 3 }
-        : w && { t: /footway|path|cycleway|steps|pedestrian/.test(t.highway) ? 'f' : 'r', w: parseFloat(t.width) || w };
-      if (road && pts.length > 1 && closestAlong(pts) <= REACH) into(pts, 15, (c, box) => { const way = road.t !== 'r' ? 0 : t.oneway === '-1' ? -1 : t.oneway === 'yes' || t.junction === 'roundabout' || t.junction === 'circular' ? 1 : 0;
+      const lane = ways.get(e.id), w = lane?.w ?? (parseFloat(t.width) || WIDTH[t.highway.replace('_link', '')]), pts = lane ? aside(line(e), lane) : line(e), crossing = t.footway === 'crossing';
+      const road = crossing ? t['crossing:markings'] !== 'no' && pts.some((p) => toTrack(p) < 60 || read(main, p) < 60) && { t: 'x', w: 3, ...(/^(unmarked|informal|no)$/.test(t.crossing) && !t['crossing:markings'] && t.crossing_ref !== 'zebra' && { u: 1 }) }
+        : w && { t: /footway|path|cycleway|steps|pedestrian/.test(t.highway) ? 'f' : 'r', w, ...(lane && w < NARROW && { k: 1 }), ...(lane && middles(lane) && { l: middles(lane) }), ...(lane && /^(sett|cobblestone|unhewn_cobblestone)/.test(t.surface ?? '') && { q: 1 }) };
+      if (road && pts.length > 1 && (closestAlong(pts) <= REACH || LINKS.has(e.id))) into(pts, 15, (c, box) => { const way = road.t !== 'r' ? 0 : t.oneway === '-1' ? -1 : t.oneway === 'yes' || t.junction === 'roundabout' || t.junction === 'circular' ? 1 : 0;
         for (const p of clipLine(pts, ...box)) c.roads.push({ ...road, p: flat(way < 0 ? [...p].reverse() : p), ...(way && { o: 1 }) }); });
     }
     const kind = t.natural === 'water' ? 'w'
@@ -343,6 +364,18 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
     const p = clipRing(outer, ...box);
     if (p.length > 2 && area(p) > 1) c.areas.push({ t: kind, p: flat(p), o: holes.map((h) => clipRing(h, ...box)).filter((h) => h.length > 2).map((h) => flat(h)) });
   });
+
+  // A tree that stands just inside a kerb stands just behind it. One further out would be run over, and is none.
+  for (const c of chunks.values()) {
+    const lanes = c.roads.filter((r) => r.t === 'r'), from = (x, z, r) => { let best; for (let i = 3; i < r.p.length; i += 2) { const a = r.p[i - 3], b = r.p[i - 2], ux = r.p[i - 1] - a, uz = r.p[i] - b, t = Math.max(0, Math.min(1, ((x - a) * ux + (z - b) * uz) / (ux * ux + uz * uz || 1))), d = Math.hypot(a + ux * t - x, b + uz * t - z); if (!best || d < best.d) best = { d, x: a + ux * t, z: b + uz * t }; } return best; };
+    const keep = [];
+    for (let i = 0; i < c.trees.length; i += 2) {
+      let x = c.trees[i], z = c.trees[i + 1]; const deep = () => { for (const r of lanes) { const q = from(x, z, r), over = r.w / 2 + 0.35 - q.d; if (over > 0.05) return { q, over }; } };
+      const at = deep(); if (at) { const { q, over } = at; if (over > 2.5 || q.d < 0.5) continue; x = r1(x + ((x - q.x) / q.d) * over); z = r1(z + ((z - q.z) / q.d) * over); if (deep() || toTrack([x, z]) < 2.6) continue; }
+      keep.push(x, z);
+    }
+    c.trees = keep;
+  }
 
   // How well does the 10 m grid follow the rails?
   const gaps = open.filter((s) => !(edges[s.e].depot && sunk(s.x, s.z))).map((s) => height(s.x, s.z) - s.y).sort((a, b) => a - b);

@@ -112,7 +112,7 @@ export class Ride {
           pull = fast < top ? Math.min(c.boost ? LEGS.shove : LEGS.push, (c.boost ? LEGS.hard : LEGS.watt) / Math.max(0.5, fast)) : 0;
           this.pedalling = pull > 0; work = pull ? (c.boost ? 1 : 0.5) : 0;
         } else { const top = c.boost ? make.fast : make.top; pull = Math.max(0, Math.min(c.boost ? MOTOR.kick : MOTOR.pull, (top - this.v) * 4 + (fast < top ? hill + hold : 0))); work = Math.min(1, pull / MOTOR.kick + fast / 22); }
-      } else if (c.go < 0) { this.rest += dt; if (this.rest > 0.3) { pull = this.v > -make.back ? -2.2 : 0; hold = this.v > -make.back ? 0 : 3; } }
+      } else if (c.go < 0) { this.rest += dt; if (this.rest > 0.3) { pull = this.v > -make.back ? -2.2 - Math.max(0, -hill) : 0; /* a foot pushes as hard as the slope needs: it has to come away from a wall below one */ hold = this.v > -make.back ? 0 : 3; } }
       else if (this.v < 0.5) hold += 4; // a foot down, also on hills
       if (c.go >= 0 || this.v > 0.05) this.rest = 0;
       if (!bike && this.v > (c.boost ? make.fast : make.top)) hold += Math.min(2.2, (this.v - (c.boost ? make.fast : make.top)) * 1.5); // the motor brakes: it is not allowed to go faster
@@ -149,6 +149,7 @@ export class Ride {
       const hit = this.speed;
       this.x = x; this.z = z; this.yaw = this.way = yaw; this.v = 0; this.rate = 0; this.wheels();
       if (hit > 1) this.bumped(hit);
+      else if (c.go < 0 || c.turn) this.ashore(dt);
     }
     const over = this.rails?.cross(fx, fz, this.x + this.dx * make.front, this.z + this.dz * make.front);
     if (over !== undefined && !this.airborne && fast > 0.6) {
@@ -157,6 +158,17 @@ export class Ride {
       if (how > 0.12) { this.wobble = Math.max(this.wobble, Math.min(1, how)); this.v *= 1 - 0.18 * how; this.onRail(how); }
     }
     this.fall(dt);
+  }
+
+  /** Along the water's edge either wheel may be held by the fjord, whichever way it turns: a foot pushes the whole of it up the shore. */
+  private ashore(dt: number): void {
+    const { x, z, y } = this, h = (a: number, b: number) => this.ground.height(x + a, z + b, y) ?? 0, gx = h(1, 0) - h(-1, 0), gz = h(0, 1) - h(0, -1), l = Math.hypot(gx, gz);
+    if (Math.min(h(1, 0), h(-1, 0), h(0, 1), h(0, -1)) >= SHORE || l < 0.02) return;
+    this.x += (gx / l) * dt * 0.7; this.z += (gz / l) * dt * 0.7;
+    if (!this.walls()) { this.x = x; this.z = z; return; }
+    if (this.wheels()) return;
+    const { front: a, rear: b } = MAKES[this.make], at = (f: number) => this.ground.height(this.x + this.dx * f, this.z + this.dz * f, y) ?? y; // a wheel is in the water still
+    this.front = at(a); this.rear = at(b); this.y = (this.front + this.rear) / 2;
   }
 
   /** Both wheels on the ground. False where there is none. */

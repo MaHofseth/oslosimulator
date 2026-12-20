@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { K, SECTIONS } from './sl18';
+import { SL18 } from './plan';
 
 const W = 256, H = 384;
-/** Where the rear door camera sits: just behind the last bellows, looking back at the last doors. */
-const REAR = 27.1;
+/** Where the pictures are taken: x to either side and height, metres back from the nose, how far they look down and out, and how wide. With a camera at the rear doors, how far back that is. */
+export interface MirrorView { x: number; y: number; d: number; down: number; out: number; angle: number; rear?: number; sections: readonly { centre: number }[] }
+/** The SL18's rear door camera sits just behind the last bellows, looking back at the last doors. */
+export const SL18_VIEW: MirrorView = { x: 1.52, y: 2.86, d: 2.2, down: 0.2, out: 0.13, angle: 50, rear: 27.1, sections: SL18.sections };
 
 /**
  * Two pictures side by side. Driving, they come from the cameras on the arms behind the windscreen, looking back along
@@ -22,11 +24,11 @@ export class Mirrors {
   private readonly clear = new THREE.Color();
 
   /** `first` and `last` are the end sections, which carry the cameras. */
-  constructor(first: THREE.Object3D, last: THREE.Object3D) {
+  constructor(first: THREE.Object3D, last: THREE.Object3D, private readonly view: MirrorView = SL18_VIEW) {
     this.front = [-1, 1].map((side) => {
-      const c = new THREE.PerspectiveCamera(50, W / H, 0.1, 120);
-      c.position.set(side * 1.52, 2.86, (2.2 - SECTIONS[0].centre) * K);
-      c.rotation.set(-0.2, Math.PI + side * 0.13, 0, 'YXZ');
+      const c = new THREE.PerspectiveCamera(view.angle, W / H, 0.1, 120);
+      c.position.set(side * view.x, view.y, view.d - view.sections[0].centre);
+      c.rotation.set(-view.down, Math.PI + side * view.out, 0, 'YXZ');
       first.add(c);
       return c;
     });
@@ -36,11 +38,11 @@ export class Mirrors {
 
   /** Which side has its doors open: 1 right, -1 left, 0 none. */
   setDoors(side: number): void {
-    if (side === this.open) return;
+    if (side === this.open || this.view.rear === undefined) return;
     this.open = side;
     this.next = side > 0 ? 0 : 1; // the picture that changes is drawn first
     if (!side) { this.next = 0; return; }
-    this.rear.position.set(side * 1.5, 2.8, (REAR - SECTIONS[4].centre) * K);
+    this.rear.position.set(side * 1.5, 2.8, this.view.rear - this.view.sections[this.view.sections.length - 1].centre);
     this.rear.rotation.set(-0.36, Math.PI + side * 0.06, 0, 'YXZ');
   }
 

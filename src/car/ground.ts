@@ -1,13 +1,14 @@
 /** What the car can drive on and into: the terrain, the decks of tram bridges, tunnels, platforms and house walls. */
 import type { NetworkData } from '../map';
 import { deck as fortress } from '../world/areas/akershus/ground';
-import { deckHeight } from '../world/decks';
+import { ceiling, deckHeight } from '../world/decks';
 import { below } from '../world/land';
 import type { Platform } from '../world/stops/layout';
 import type { Contact, Ground } from './physics';
 import { Walls } from './walls';
 
 const CELL = 10, STEP = 1; // metres; how much higher or lower the next bit of road may be
+const LOW = 1.7; // under a bridge lower than this there is no way through, where it comes down to the ground
 const DECK = 0.02; // above the rails' own height, as in world/tracks.ts
 /** Owns the edges of the platforms: they stop the van, but not somebody on foot. */
 export const KERBS = 'kerbs';
@@ -56,10 +57,11 @@ export class CityGround implements Ground {
   }
 
   height(x: number, z: number, y: number): number | undefined {
-    const deck = this.deck(x, z, y) ?? bridge(x, z, y) ?? deckHeight(x, z, y) ?? below(x, z, y);
+    const deck = this.deck(x, z, y) ?? bridge(x, z, y) ?? road(x, z, y) ?? below(x, z, y);
     if (deck !== undefined) return deck;
     const t = this.terrain(x, z);
     if (t === undefined || t - y > STEP) return undefined; // not loaded yet, or the wall of a tunnel
+    if ((ceiling(x, z, t) ?? Infinity) < t + LOW) return undefined;
     // Off the side of a bridge: there is a parapet.
     return y - t > STEP && this.over(x, z, y) ? undefined : t;
   }
@@ -73,4 +75,6 @@ export class CityGround implements Ground {
 }
 /** The bridge at Akershus, for somebody who is already about as high as it is. */
 const bridge = (x: number, z: number, y: number): number | undefined => { const h = fortress(x, z); return h !== undefined && Math.abs(h - y) < STEP ? h : undefined; };
+/** The road of a bridge. Seen from below it counts for less: whoever walks under its low end does not come up through it. */
+const road = (x: number, z: number, y: number): number | undefined => { const h = deckHeight(x, z, y); return h !== undefined && h - y < 0.8 ? h : undefined; };
 const cell = (x: number, z: number) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;

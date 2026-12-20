@@ -62,31 +62,85 @@ export const POLES: readonly { section: number; x: number; d: number }[] = [
   ...[8.4, 10.12, 12.2, 13.92].flatMap((d) => sideways(1, d, 0.98)), ...sideways(1, 9.245, 0), ...sideways(1, 13.071, 0),
 ].flatMap((p) => (p.section < 2 ? [p, { section: 4 - p.section, x: -p.x, d: REAL_LENGTH - p.d }] : [p]));
 
+// ---------- a plan for any tram ----------
+
+/** A section: from where to where and its middle, metres back from the nose, and the two places that carry it: over the rails, or hung from the hinge to its neighbour. */
+export interface Part { from: number; to: number; centre: number; rests: readonly [number, number]; hangs: readonly [boolean, boolean] }
+export interface DoorPlan {
+  section: number; d: number; /** Half the width of the opening. */ leaf: number;
+  /** Only on this side: 1 right, -1 left. */ side?: 1 | -1;
+  /** One leaf alone, that slides this way. */ single?: 1 | -1;
+  /** Where the side leans in towards the nose: how far out the middle of the opening is, and how it is turned. */ skew?: { x: number; yaw: number };
+  /** How one gets from the door to the aisle where that is not straight in, as [x, d]. */ via?: readonly (readonly [number, number])[];
+}
+/** Something on the floor that one walks round. */
+export interface Block { x: number; d: number; wide: number; long: number }
+/** A spot to stand on: `hold` is how high the hand reaches, as in riders/plan.ts. */
+export interface Stand { x: number; d: number; yaw: number; hold: number }
+/**
+ * All that others need to know about the shape of a tram: where it bends, its doors, what stands in it, and where one can walk.
+ * Each tram has one, so nothing outside asks which type it is. Distances are metres back from the nose, `x` to the right.
+ */
+export interface Plan {
+  readonly length: number; /** Half its width. */ readonly half: number;
+  readonly sections: readonly Part[]; readonly pivots: readonly number[];
+  /** The places that roll when it is off the rails: [section, distance]. */
+  readonly axles: readonly (readonly [number, number])[];
+  readonly doors: readonly DoorPlan[]; readonly seats: readonly Seat[]; readonly stands: readonly Stand[];
+  readonly poles: readonly { section: number; x: number; d: number }[]; readonly blocks: readonly Block[];
+  /** Where one can walk from and to, where one stands after getting up from the driver's seat, and the back of the cab. */
+  readonly first: number; readonly last: number; readonly up: readonly [x: number, d: number]; readonly cab: number;
+  /** The driver: how far back, and to the right of the middle. */
+  readonly eye: readonly [x: number, d: number];
+  /** How far in those wait who are about to get off. */
+  readonly inside: number;
+  /** A cab at one end only: to go back, the whole tram is turned round. */
+  readonly oneWay: boolean;
+  /** Height of the floor over the rails. */
+  floor(x: number, back: number): number;
+}
+/** Can one get in and out there on this side? */
+export const opens = (d: DoorPlan, side: number): boolean => !d.side || d.side * side > 0;
+
+const BULKHEAD = 0.38; // from the back of the cab to the nearest place to stand: on a hill the wall leans over
+/** Standing: by the rails between the doors, at the ends of those sections, against the cab wall, and round the poles in the doorways. */
+const stand = (x: number, d: number, yaw: number, hold: number): Stand[] => [false, true].flatMap((back) => [1, -1].map((s) => ({ x: s * x, d: back ? TOTAL - d : d, yaw: Math.abs(yaw) < 3 ? s * yaw : back ? 0 : Math.PI, hold })));
+export const SL18: Plan = {
+  length: TOTAL, half: HALF, pivots: PIVOTS, axles: [[0, 5.27], [2, 17.083], [4, 28.896]],
+  sections: SECTIONS.map(({ from, to, centre, bogie }, i) => ({ from, to, centre, rests: bogie ? [centre - HALF_WHEELBASE, centre + HALF_WHEELBASE] : [PIVOTS[i - 1], PIVOTS[i]], hangs: [!bogie, !bogie] })),
+  doors: DOORS, seats: SEATS, poles: POLES,
+  stands: [...[10.28, 12.03, 10.78, 11.53].flatMap((d) => stand(0.42, d, -Math.PI / 2, 1)), ...[8.2, 14.1].flatMap((d) => stand(0.72, d, Math.PI / 2, 0)), ...stand(0.62, 2.62, Math.PI, 0), ...[9.245, 13.071].flatMap((d) => stand(0.38, d, Math.PI / 2, 0.35))],
+  blocks: SECTIONS.filter((s) => s.bogie).flatMap((s) => [1, -1].map((side) => ({ x: side * WHEEL_BOX.x, d: s.centre, wide: WHEEL_BOX.wide, long: WHEEL_BOX.long }))),
+  first: CAB_END + BULKHEAD, last: TOTAL - CAB_END - BULKHEAD, up: [0.1, CAB_END + BULKHEAD + 0.2], cab: CAB_END, eye: [0, EYE], inside: 1, oneWay: false,
+  floor: () => FLOOR,
+};
+
 // ---------- how the sections lie ----------
 
 /** A section in the world: its middle at rail height, its heading as everywhere here, and how much it climbs. Turned round x first, then y. */
 export interface Frame { x: number; y: number; z: number; yaw: number; pitch: number }
-export const frames = (): Frame[] => SECTIONS.map(() => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }));
+export const frames = (plan: Plan = SL18): Frame[] => plan.sections.map(() => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }));
 
-/** Lays the sections on the track, given by metres behind the nose: those with wheels stand on their bogies, and the others hang between them. */
-export function lay(pose: (back: number) => Pose, to: Frame[]): void {
-  SECTIONS.forEach(({ bogie, centre }, i) => {
-    if (!bogie) return;
-    const a = pose((centre - HALF_WHEELBASE) * K), b = pose((centre + HALF_WHEELBASE) * K);
-    span(to[i], a.x, a.y + RAIL, a.z, b.x, b.y + RAIL, b.z);
+/** Lays the sections on the track, given by metres behind the nose: those that rest on their own wheels first, and then the others, between or against them. */
+export function lay(pose: (back: number) => Pose, to: Frame[], { sections, pivots }: Plan = SL18): void {
+  for (const hung of [false, true]) sections.forEach(({ rests: [a, b], hangs, centre }, i) => {
+    if ((hangs[0] || hangs[1]) !== hung) return;
+    const t = (centre - a) / (b - a);
+    hold(pose, to, sections, pivots, a, hangs[0] ? i - 1 : -1, i - 1, A); hold(pose, to, sections, pivots, b, hangs[1] ? i + 1 : -1, i, B);
+    span(to[i], A.x, A.y, A.z, B.x, B.y, B.z, t);
   });
-  for (const i of [1, 3]) {
-    const a = joint(to[i - 1], PIVOTS[i - 1] - SECTIONS[i - 1].centre), b = joint(to[i + 1], PIVOTS[i] - SECTIONS[i + 1].centre);
-    span(to[i], a.x, a.y, a.z, b.x, b.y, b.z);
-  }
 }
-function span(f: Frame, ax: number, ay: number, az: number, bx: number, by: number, bz: number): void {
+interface Point { x: number; y: number; z: number }
+const A: Point = { x: 0, y: 0, z: 0 }, B: Point = { x: 0, y: 0, z: 0 };
+/** Where one end of a section is held: at a hinge on its neighbour, or over the rails. */
+function hold(pose: (back: number) => Pose, to: Frame[], sections: readonly Part[], pivots: readonly number[], d: number, on: number, pivot: number, out: Point): void {
+  if (on < 0) { const p = pose(d); out.x = p.x; out.y = p.y + RAIL; out.z = p.z; return; }
+  const f = to[on], z = pivots[pivot] - sections[on].centre, flat = Math.cos(f.pitch) * z;
+  out.x = f.x + Math.sin(f.yaw) * flat; out.y = f.y - Math.sin(f.pitch) * z; out.z = f.z + Math.cos(f.yaw) * flat;
+}
+/** A section along the line from a to b, its middle so much of the way. */
+function span(f: Frame, ax: number, ay: number, az: number, bx: number, by: number, bz: number, t: number): void {
   const dx = ax - bx, dz = az - bz;
-  f.x = (ax + bx) / 2; f.y = (ay + by) / 2; f.z = (az + bz) / 2;
+  f.x = ax - dx * t; f.y = ay + (by - ay) * t; f.z = az - dz * t;
   f.yaw = Math.atan2(-dx, -dz); f.pitch = Math.atan2(ay - by, Math.hypot(dx, dz));
-}
-/** A place on the middle line of a section, so far behind its centre on the drawing. */
-function joint(f: Frame, d: number): { x: number; y: number; z: number } {
-  const z = d * K, flat = Math.cos(f.pitch) * z;
-  return { x: f.x + Math.sin(f.yaw) * flat, y: f.y - Math.sin(f.pitch) * z, z: f.z + Math.cos(f.yaw) * flat };
 }

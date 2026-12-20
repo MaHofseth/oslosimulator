@@ -6,7 +6,7 @@
 import { autopilot, type Traffic } from './autopilot';
 import type { Network } from './network';
 import { Service, type Aspect } from './service';
-import { TRAM, type Weather } from './tram';
+import { TRAM, type Drive, type Weather } from './tram';
 
 /** Minutes. A run is a set of running times, starting at stop `from` of the line; a trip is a departure and its run. */
 interface Dir { runs: { from: number; t: number[] }[]; trips: [start: number, run: number][] }
@@ -18,7 +18,8 @@ interface Trip { key: string; line: string; dir: 0 | 1; from: number; /** Second
 interface Course { stops: number[]; step: number; xz: Float64Array }
 export interface Runner {
   readonly trip: Trip; readonly service: Service;
-  /** Where its line leads, as on its signs. */ readonly to: string;
+  /** Where its line leads, as on its signs. */ to: string;
+  /** Its trip is over and it drives on, out of service, until nobody sees it any more. */ leaving?: boolean;
   /** Seconds since it reached the end of its trip. */ over: number;
   /** Seconds held up by another tram, at a standstill. */ stuck: number;
   traffic: Traffic; look: number;
@@ -55,6 +56,10 @@ export class Fleet {
   private readonly narrows: Narrow[];
   private look = 0;
   private drawn = 0;
+  /** Whoever is in the way of the tram `room` was last asked about. */
+  private by?: Service;
+  /** Those in front of the player, and in front of them. They do not wait for their timetable, so that nobody has to stand behind them for it. */
+  private pressed: Service[] = [];
 
   constructor(private readonly network: Network, private readonly table: Timetable, private readonly random: () => number = Math.random, private readonly near = NEAR) { this.narrows = narrows(network); }
 
@@ -102,7 +107,7 @@ export class Fleet {
   }
   /** Whether a line has trams of its own in the timetable. Without a timetable nobody knows, so they all do. */
   runs(line: string): boolean { const has = this.table.days.some((d) => Object.keys(d).length); return !has || this.table.days.some((d) => d[line]?.some((dir) => dir.trips.length)); }
-  clear(): void { this.runners.length = 0; this.shapes.length = 0; this.finished.clear(); for (const n of this.narrows) n.holder = undefined; this.scan = 0; this.last = undefined; }
+  clear(): void { this.runners.length = 0; this.shapes.length = 0; this.pressed = []; this.finished.clear(); for (const n of this.narrows) n.holder = undefined; this.scan = 0; this.last = undefined; }
 
   /** `me` is the tram that is not the fleet's own: the player's, or the one the fagleder looks after. */
   step(dt: number, me: Service, eye: Eye): void {
@@ -112,18 +117,18 @@ export class Fleet {
     if (jumped || !this.shapes.length || (this.drawn -= dt) <= 0) { this.drawn = REDRAW; this.shapes = [shape(me), ...this.runners.map((r) => shape(r.service))]; }
     if (jumped) this.makeRoom(me);
     for (const n of this.narrows) if (n.holder && (n.holder.loose || n.holder.tram.s > n.until || !this.shapes.some((o) => o.service === n.holder))) n.holder = undefined;
-    if ((this.look -= dt) <= 0) { this.look = THINK; if (me.tram.v > 0 && !me.loose) this.room(me); } // so that the player gets the narrow places too
+    if ((this.look -= dt) <= 0) { this.look = THINK; if (me.tram.v > 0 && !me.loose) this.room(me); this.pressed = me.loose ? [] : this.queue(me); } // the first so that the player gets the narrow places too
     this.scan -= dt;
     if (jumped || this.scan <= 0) { this.scan = 1; this.muster(me, eye, jumped); }
 
     for (const r of this.runners) {
       const { service: s, trip } = r, { tram } = s, i = s.next - trip.from;
-      if (r.over || (tram.doorsOpen && i >= trip.at.length - 1)) { r.over += dt; continue; }
+      if (!r.leaving && (r.over || (tram.doorsOpen && i >= trip.at.length - 1))) { r.over += dt; continue; }
       r.look -= dt;
       if (r.look <= 0) {
         r.look = THINK;
         const room = this.room(s);
-        r.traffic = { room, wait: this.clock < trip.at[i] - 4 || room < 3 };
+        r.traffic = { room, wait: (this.clock < trip.at[i] - 4 && !this.pressed.includes(s)) || room < 3 };
       } else if (r.traffic.room < Infinity) r.traffic.room -= tram.v * dt;
       r.stuck = tram.v === 0 && !tram.doorsOpen && r.traffic.room < 3 ? r.stuck + dt : 0;
       autopilot(s, r.traffic);
@@ -138,9 +143,9 @@ export class Fleet {
   hit(service: Service): Runner | undefined {
     const f = service.path.pose(service.tram.s), mine = service.loose && { body: bodyOf(service) };
     return this.runners.find((r) => {
-      const { tram, path } = r.service, m = path.pose(tram.s - TRAM.length / 2);
-      if (mine) return Math.hypot(m.x - f.x, m.z - f.z) < TRAM.length * 2 && clash(mine, { body: bodyOf(r.service) }, 2.2);
-      return Math.hypot(m.x - f.x, m.z - f.z) < TRAM.length && apart(bodyOf(r.service), f.x, f.y, f.z) < 1.7;
+      const { tram, path } = r.service, { length } = tram.type, m = path.pose(tram.s - length / 2);
+      if (mine) return Math.hypot(m.x - f.x, m.z - f.z) < length + service.tram.type.length && clash(mine, { body: bodyOf(r.service) }, 2.2);
+      return Math.hypot(m.x - f.x, m.z - f.z) < length && apart(bodyOf(r.service), f.x, f.y, f.z) < 1.7;
     });
   }
 
@@ -196,9 +201,14 @@ export class Fleet {
   private muster(me: Service, eye: Eye, jumped: boolean): void {
     const { runners } = this, away = (x: number, z: number) => Math.hypot(x - eye.x, z - eye.z), seen = (x: number, z: number) => !jumped && away(x, z) < 450 && (eye.sees?.(x, z) ?? true);
     for (let i = runners.length - 1; i >= 0; i--) {
-      const r = runners[i], { tram, path } = r.service, p = path.pose(tram.s - TRAM.length / 2), far = away(p.x, p.z), due = r.over ? undefined : this.due(r.trip);
-      const done = r.over > LINGER && (!seen(p.x, p.z) || r.over > 90 || runners.some((o) => o !== r && o.stuck > 2 && away(p.x, p.z) < this.near));
-      const jam = r.stuck > JAM && (!seen(p.x, p.z) || r.stuck > JAM * 3) && this.behindFleet(r, me);
+      const r = runners[i], { tram, path } = r.service, p = path.pose(tram.s - tram.type.length / 2), far = away(p.x, p.z), due = r.over ? undefined : this.due(r.trip);
+      const unseen = !seen(p.x, p.z), done = r.over > LINGER && unseen, jam = r.stuck > JAM && (unseen || r.stuck > JAM * 3) && this.behindFleet(r, me);
+      // Before the eyes of the player nobody vanishes: one at the end of its trip drives on, and one that stands nose to nose with the player, or with one that has turned round already, goes back.
+      if (!unseen && !jam) {
+        const front = r.stuck > JAM / 3 ? this.queue(r.service)[0] : undefined;
+        if (front && (front === me ? me.tram.v === 0 && this.pressed[0] === r.service : runners.some((o) => o.leaving && o.service === front) && this.queue(front)[0] === r.service)) { this.retire(r); if (r.service.changeEnds()) r.service.ownTrack(); r.stuck = 0; }
+        else if (r.over > LINGER && !r.leaving) this.retire(r);
+      }
       if (done || jam || (far > this.near * (GONE / NEAR) && !(due && away(due.x, due.z) < this.near))) { runners.splice(i, 1); if (done || jam) this.finished.add(r.trip.key); }
     }
     for (const trip of this.trips) {
@@ -208,11 +218,20 @@ export class Fleet {
       if (due && away(due.x, due.z) < this.near) this.send(trip, due);
     }
   }
+  private retire(r: Runner): void {
+    const { service: s, trip } = r;
+    if (r.leaving) return;
+    r.leaving = true; r.over = LINGER + 1; r.to = 'Ikke i trafikk'; r.traffic = { room: 0, wait: true }; r.look = 0;
+    this.finished.add(trip.key);
+    s.finished = false;
+    if (s.tram.doorsOpen) s.toggleDoors();
+    s.leaveLine();
+  }
   /** Held up by one of ours, and not by the player, for whom everybody waits. */
   private behindFleet(r: Runner, me: Service): boolean { return this.room(r.service, me) < 3; }
 
   private send(trip: Trip, { s, next }: { s: number; next: number }): void {
-    const { line, dir } = trip, service = new Service(this.network, { kind: 'line', line, dir }, this.weather, this.random), { route } = service, d = this.network.data.lines.find((l) => l.id === line)!.dirs[dir];
+    const { line, dir } = trip, service = new Service(this.network, { kind: 'line', line, dir }, this.weather, this.random, this.drive(trip)), { route } = service, d = this.network.data.lines.find((l) => l.id === line)!.dirs[dir];
     service.timetable = []; // nobody asks whether it is late, and working one out takes a while
     service.time = this.shapes[0].service.time; // signals keep time by it
     const first = next === trip.from;
@@ -231,6 +250,8 @@ export class Fleet {
     }
   }
   weather: Weather = 'clear';
+  /** The type of tram a trip runs with: SL18s, unless somebody chose an older one (vehicle/kinds.ts). */
+  drive: (trip: Trip) => Drive = () => TRAM;
 
   /** The player has arrived from elsewhere: whoever stood there is gone. */
   makeRoom(me: Service): void {
@@ -241,8 +262,15 @@ export class Fleet {
 
   // ---------- keeping clear of each other ----------
 
-  /** Metres a tram may go on before it has to stand still for another one. */
-  private room(service: Service, not?: Service): number {
+  /** Who stands before a tram, who before that one, and so on. */
+  private queue(service: Service): Service[] {
+    const out: Service[] = [];
+    for (let s = service; out.length < 6; s = this.by!) { this.room(s, undefined, true); if (!this.by || this.by === service || out.includes(this.by)) break; out.push(this.by); }
+    return out;
+  }
+  /** Metres a tram may go on before it has to stand still for another one. Takes the narrow places ahead for it, unless this is `only` a question. */
+  private room(service: Service, not?: Service, only = false): number {
+    this.by = undefined;
     const { tram, path } = service, reach = Math.min(160, (tram.v * tram.v) / 1.5 + 30), front = path.pose(tram.s);
     const others = this.shapes.filter((o) => o.service !== service && o.service !== not && Math.hypot(o.x - front.x, o.z - front.z) < reach + 60);
     const tight = this.narrows.filter((n) => n.holder !== service);
@@ -252,20 +280,20 @@ export class Fleet {
       if (tight.length) {
         const { edge, s } = path.locate(tram.s + d), n = tight.find((t) => t.sides.some((k) => k.edge === edge && s >= k.from && s <= k.to));
         if (n && d > 0) {
-          if (n.holder || tram.doorsOpen || (service.current && service.toStop < d && service.toStop > -2)) return Math.max(0, d - CLEAR); // room to slide a little in snow
+          if (n.holder || (!only && (tram.doorsOpen || (service.current && service.toStop < d && service.toStop > -2)))) { this.by = n.holder; return Math.max(0, d - CLEAR); } // room to slide a little in snow
           const side = n.sides.find((k) => k.edge === edge)!;
-          n.holder = service; n.until = tram.s + d + side.to - side.from + TRAM.length + 4;
+          if (!only) { n.holder = service; n.until = tram.s + d + side.to - side.from + tram.type.length + 4; }
           tight.splice(tight.indexOf(n), 1);
         }
       }
       for (const o of others) {
-        if (apart(o.body, p.x, p.y, p.z) < TOUCH) return Math.max(0, d - GAP - 1.3);
+        if (apart(o.body, p.x, p.y, p.z) < TOUCH) { this.by = o.service; return Math.max(0, d - GAP - 1.3); }
         // Both want the same bit of track. Whoever could no longer stop clear of it goes first, then whoever is nearer, and the player before the others.
         for (let i = 0; i < o.ahead.length; i += 3) {
           if (Math.hypot(o.ahead[i] - p.x, o.ahead[i + 2] - p.z) > CROSS || Math.abs(o.ahead[i + 1] - p.y) > 3) continue;
           const theirs = (i / 3) * STEP - (o === this.shapes[0] ? 15 : 0), mine = d - (service === this.shapes[0].service ? 15 : 0);
           const first = mine < CLEAR !== theirs < CLEAR ? theirs < CLEAR : theirs < mine || (theirs === mine && this.rank(o.service) < this.rank(service));
-          if (first) return Math.max(0, d - CLEAR);
+          if (first) { this.by = o.service; return Math.max(0, d - CLEAR); }
           break;
         }
       }
@@ -299,7 +327,7 @@ function narrows({ data: { edges, lines } }: Network): Narrow[] {
 
 function bodyOf({ tram, path }: Service): number[] {
   const out: number[] = [];
-  for (let i = 0; i <= 10; i++) { const p = path.pose(tram.s - 1.2 - (i / 10) * (TRAM.length - 2.4)); out.push(p.x, p.y, p.z); }
+  for (let i = 0; i <= 10; i++) { const p = path.pose(tram.s - 1.2 - (i / 10) * (tram.type.length - 2.4)); out.push(p.x, p.y, p.z); }
   return out;
 }
 function shape(service: Service): Shape {

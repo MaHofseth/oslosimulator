@@ -1,4 +1,5 @@
 /** The bridge of Ring 3 over Gaustadalléen: room for trams, people and cars under it, and a road that joins the one on the map. */
+import { driven } from '../src/world/street/roads';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CityGround } from '../src/car/ground';
@@ -77,7 +78,7 @@ describe('the bridge over Gaustadalléen', () => {
     for (const d of decks) { const a = d.at(0), b = d.at(d.length); let y = ground(a.x - a.dx * 12, a.z - a.dz * 12); for (let s = -12; s < d.length + 12; s += 0.5) { const q = s < 0 ? { ...a, x: a.x + a.dx * s, z: a.z + a.dz * s } : s > d.length ? { ...b, x: b.x + b.dx * (s - d.length), z: b.z + b.dz * (s - d.length) } : d.at(s), h = g.height(q.x, q.z, y)!; expect(Math.abs(h - y), `${d.plan.name} at ${s}`).toBeLessThan(0.3); y = h; } }
   });
   it('lets cars drive over it and along the street below', () => {
-    const roads = ['-2_-7', '-2_-6'].flatMap((k) => read<ChunkData>(`chunks/${k}.json`).roads).filter((r) => r.t === 'r' && r.w >= 5.5 && r.p.length >= 4);
+    const roads = ['-2_-7', '-2_-6'].flatMap((k) => read<ChunkData>(`chunks/${k}.json`).roads).filter(driven);
     let seed = 7; const random = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     const d = new Drivers({ streets: () => roads, height: (x, z, y) => (y === undefined ? undefined : deckHeight(x, z, y)) ?? ground(x, z), bridge: streetHeight, blocked: () => false, tracks: [] }, random);
     const tram = { body: [{ x: 0, y: 0, z: 0 }], ahead: [], dx: 1, dz: 0, v: 0 }, last = new Map<unknown, number>(); let high = 0, low = 0;
@@ -92,7 +93,7 @@ describe('the bridge over Gaustadalléen', () => {
     expect(high).toBeGreaterThan(100); expect(low).toBeGreaterThan(20);
   });
   it('sends a van to the street below when it is to go to the stop, and leaves it above when it is there', () => {
-    const roads = ['-2_-7', '-2_-6'].flatMap((k) => read<ChunkData>(`chunks/${k}.json`).roads).filter((r) => r.t === 'r' && r.w >= 5.5 && r.p.length >= 4);
+    const roads = ['-2_-7', '-2_-6'].flatMap((k) => read<ChunkData>(`chunks/${k}.json`).roads).filter(driven);
     const level = ({ x, z, dx, dz }: Spot): number => streetHeight(x, z, dx, dz) ?? ground(x, z), network = new Network(net);
     for (const s of net.stops.filter((q) => /^Gaustadall/.test(q.name))) expect(level(besideStreet(() => roads, spotOf(network, s), () => false, level)!)).toBeLessThan(101);
     const q = decks[0].at(50); expect(level(nearestStreet(() => roads, q, level)!)).toBeGreaterThan(105); expect(level(nearestStreet(() => roads, { ...q, y: 99.3 }, level)!)).toBeLessThan(101);

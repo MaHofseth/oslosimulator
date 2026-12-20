@@ -9,7 +9,7 @@ import { Terrain } from '../terrain';
 import type { KarlJohan } from './karljohan';
 import { Works, type Plan } from './karljohan/kit';
 import { corners } from './karljohansgate/houses';
-import { windows } from './karljohansgate/textures';
+import { SHOWN, windows } from './karljohansgate/textures';
 import { folketeater } from './storgata/folketeater';
 import { gunerius } from './storgata/gunerius';
 import { hub } from './storgata/hub';
@@ -73,8 +73,8 @@ export class Storgata implements Area {
     skin.customProgramCacheKey = () => 'storgata'; rooms(skin, { pane: 'pane', many: 0.5, strength: 0.28 }); yield;
     const names = signs(); yield;
     const { red, stone, top } = this.square.mat, mats: Record<Layer, THREE.MeshStandardMaterial> = {
-      brick: red, yellow: skin, stone, top, glass: rooms(make({ map: panes, roughness: 0.3, side: THREE.DoubleSide })),
-      decal: make({ map: names, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
+      brick: red, yellow: skin, stone, top, glass: rooms(make({ map: panes, roughness: 0.3, side: THREE.DoubleSide }), { shown: SHOWN }),
+      decal: make({ map: names, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     };
     const works: Works[] = [];
     for (const { build } of BUILDINGS) { const { b, steps } = draft(this.net, y, build); while (!steps.next().done) yield; works.push(b); yield; }

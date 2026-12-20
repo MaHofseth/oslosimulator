@@ -7,14 +7,18 @@ import type { NetworkData } from '../map';
 import { bare, sill } from './sidewalks/places';
 import { FALL, type Strip } from './sidewalks/walks';
 import type { Platform, Tracks as Rails } from './stops/layout';
+import { carried } from './decks';
+import { kerbed } from './street/roads';
 import type { Cell } from './terrain';
 import type { Tracks } from './tracks';
 
 /** Heights over the street: the kerb, where it is lowered, and along the walls of hand-made houses, whose doors know nothing of it. */
 export const KERB = 0.12, LOW = 0.02, SILL = 0.03;
-/** Streets at least this wide have kerbs; narrower ones are drives, and cross them. */
-const STREET = 5;
 const WIDE = 2.7, MOST = 5, LEAST = 0.55, ROUND = 4.5; // metres: usual width, up to a house that stands back, and the radius of corners
+/** Between two streets, as between the halves of one: so wide is an island at most, and so far from kerb to kerb it is paved all over. Wider or green ones have a rim of stone. */
+const ISLAND = 13, SOLID = 7, BORDER = 0.7;
+/** Below this there is no island beside a place where there is no room for one at all. */
+const THIN = 2.2;
 const HALO = 45, REACH = 12, STEP = 2.5, GRID = 10, CELL = 10;
 /** From the middle of any track, and from the side of a tram on it. */
 export const RAILS = 2.1, TRAM = 0.35;
@@ -22,11 +26,11 @@ export const RAILS = 2.1, TRAM = 0.35;
 const BAND = RAILS + 0.15;
 
 /** A place along a kerb. `n` points away from the street, `r0` and `r1` say where the strip begins and ends. */
-interface Sample { x: number; z: number; nx: number; nz: number; s: number; r0: number; r1: number; on: boolean; hard: boolean; h: number; k: number; wall: number; /** How high its back may be. */ top: number; /** Of the place after a corner that was cut off: the points of the old edge between. */ tip?: number[] }
+interface Sample { x: number; z: number; nx: number; nz: number; s: number; r0: number; r1: number; on: boolean; hard: boolean; h: number; k: number; wall: number; /** How high its back may be. */ top: number; /** To another street close by that asphalt goes on to. */ seam: number; /** Of the place after a corner that was cut off: the points of the old edge between. */ tip?: number[] }
 type Seg = [ax: number, az: number, bx: number, bz: number, ...rest: number[]];
 interface Crossing { s: number; half: number; drive: boolean }
 /** What the painter needs: ground that turns into street, and the line of the kerb with how raised it is. */
-export interface Laid { strips: Strip[]; street: number[][]; kerbs: number[][]; /** Zebra crossings, from kerb to kerb. */ zebra: number[][] }
+export interface Laid { /** Places between two streets so close to each other that asphalt goes on from one to the other. */ seams: [number, number][]; strips: Strip[]; street: number[][]; kerbs: number[][]; /** Zebra crossings, from kerb to kerb. */ zebra: number[][] }
 
 /** Line segments by the squares they run through. */
 class Net {
@@ -180,7 +184,7 @@ export function plots(net: NetworkData, platforms: readonly Pick<Platform, 'runs
 }
 
 export function sidewalks(key: string, t: Town): Laid {
-  const [ci, cj] = key.split('_').map(Number), { size } = t, x0 = ci * size, z0 = cj * size, streets: Seg[] = [], ways: Seg[] = [], walls: Seg[] = [], out: Laid = { strips: [], street: [], kerbs: [], zebra: [] };
+  const [ci, cj] = key.split('_').map(Number), { size } = t, x0 = ci * size, z0 = cj * size, streets: Seg[] = [], ways: Seg[] = [], walls: Seg[] = [], out: Laid = { seams: [], strips: [], street: [], kerbs: [], zebra: [] };
   const close = (ax: number, az: number, bx: number, bz: number, by = HALO): boolean => Math.max(ax, bx) > x0 - by && Math.min(ax, bx) < x0 + size + by && Math.max(az, bz) > z0 - by && Math.min(az, bz) < z0 + size + by;
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     const c = t.cells.get(`${ci + a}_${cj + b}`);
@@ -190,7 +194,7 @@ export function sidewalks(key: string, t: Town): Laid {
     for (const r of c.data.roads) for (let i = 3; i < r.p.length; i += 2) for (const [u, v] of squares) {
       const g = cut(r.p[i - 3], r.p[i - 2], r.p[i - 1], r.p[i], (c.i + u) * size, (c.j + v) * size, size);
       if (!g || !close(g[0], g[1], g[2], g[3])) continue;
-      if (r.t === 'r' && r.w >= STREET) streets.push([...g, r.w / 2]); else ways.push([...g, r.w / 2, r.t === 'r' ? 1 : 0]);
+      if (kerbed(r)) streets.push([...g, r.w / 2]); else ways.push([...g, r.w / 2, r.t === 'r' ? 1 : 0]);
     }
     for (const h of c.data.buildings) ring(h.p, 0);
   }
@@ -203,7 +207,9 @@ export function sidewalks(key: string, t: Town): Laid {
     roads.near(x, z, x, z, (g) => { gap = Math.min(gap, away(g, x, z) - g[4]); });
     if (gap > -BAND && gap < BAND + LEAST) { streets.push([ax, az, bx, bz, BAND]); out.street.push(shape([ax, az, bx, bz, BAND])); }
   }
-  for (const c of t.cells.get(key)?.data?.roads ?? []) if (c.t === 'x') out.zebra.push(...over(c.p, streets));
+  for (const c of t.cells.get(key)?.data?.roads ?? []) if (c.t === 'x' && !c.u) out.zebra.push(...over(c.p, streets));
+  const greens = [...t.cells.values()].filter((c) => Math.abs(c.i - ci) < 2 && Math.abs(c.j - cj) < 2).flatMap((c) => c.data?.areas.filter((a) => (a.t === 'g' || a.t === 'f') && a.p.length > 5) ?? []).map(({ p }) => ({ p, box: [0, 1].flatMap((o) => { const v = p.filter((_, i) => i % 2 === o); return [Math.min(...v), Math.max(...v)]; }) }));
+  const green = (x: number, z: number): boolean => greens.some(({ p, box }) => x > box[0] && x < box[1] && z > box[2] && z < box[3] && within(x, z, p));
   for (const h of t.halls) ring(h, 1);
   for (const d of t.depots) ring(d, 2);
   t.platforms.forEach((p, n) => ring(p, 3, n));
@@ -221,7 +227,16 @@ export function sidewalks(key: string, t: Town): Laid {
       for (let m = j + 1; m < i; m++) Object.assign(list[m], { r0: Math.max(p.r0, q.r0), r1: Math.min(p.r1, q.r1), on: p.on && q.on, hard: p.hard || q.hard, wall: Math.min(p.wall, q.wall), top: Math.min(p.top, q.top) });
     });
     for (const p of list) if (p.top < KERB) { p.k = Math.min(p.k, p.top); if (p.top < SILL) p.h = Math.min(p.h, 0.08); }
+    // Two streets that draw close grow into one before the strip between them is too narrow for its kerbs.
+    for (const way of [1, -1]) { let since = Infinity; for (let i = way > 0 ? 0 : list.length - 1; i >= 0 && i < list.length; i += way) { const p = list[i], q = list[i - way]; if (p.seam && p.seam < 2 * LEAST) since = 0; else if (q) since += Math.abs(p.s - q.s); if (p.seam && p.seam < THIN && since < 9) p.on = false; } }
+    for (let i = 0, last = -1; i < list.length; i++) if (list[i].seam) { if (last >= 0 && i - last > 1 && list[i].s - list[last].s < 7 && list.slice(last + 1, i).every((p) => !p.on)) for (let k = last + 1; k < i; k++) list[k].seam = Math.max(list[last].seam, list[i].seam); last = i; }
     settle(list);
+    list.forEach((p, i) => { // where no kerb has room on a narrow island there is asphalt, no scraps of ground
+      const q = list[i + 1]; if (!q?.seam || !p.seam || (p.on && q.on) || !close(p.x, p.z, q.x, q.z, 10)) return;
+      const a = p.seam + 0.15, b = q.seam + 0.15; out.street.push([p.x, p.z, q.x, q.z, q.x + q.nx * b, q.z + q.nz * b, p.x + p.nx * a, p.z + p.nz * a]);
+      if (!p.on) out.seams.push([p.x, p.z]); if (!p.on && !q.on) out.seams.push([(p.x + q.x) / 2, (p.z + q.z) / 2]);
+    });
+    tips(list);
     bevel(list);
     lay(list);
     // A corner becomes street only where the kerb that goes round it is there.
@@ -283,8 +298,9 @@ export function sidewalks(key: string, t: Town): Laid {
   /** How much room there is at a place, with all that stands within `by` metres along the street. */
   function room(p: Sample, by: number): void {
     const d = t.density(p.x, p.z);
-    if (d < 0.5 || !close(p.x, p.z, p.x, p.z, 26) || t.depots.some((d) => within(p.x, p.z, d))) { p.hard = true; return; }
-    let house = REACH, own = false, from = 0, to = MOST, other = Infinity; const { x, z, nx, nz } = p, spans = new Map<number, [number, number]>(), mx = x + nx * REACH, mz = z + nz * REACH;
+    if (!close(p.x, p.z, p.x, p.z, 26) || t.depots.some((d) => within(p.x, p.z, d))) { p.hard = true; return; }
+    const rural = d < 0.5;
+    let house = REACH, own = false, from = 0, to = MOST, other = Infinity, bank = false; const { x, z, nx, nz } = p, spans = new Map<number, [number, number]>(), mx = x + nx * REACH, mz = z + nz * REACH;
     /** Where between `lo` and `hi` a segment lies in front of the place. */
     const meet = (g: Seg, f: (lo: number, hi: number) => void): void => {
       let a = (g[0] - x) * -nz + (g[1] - z) * nx, r = (g[0] - x) * nx + (g[1] - z) * nz, b = (g[2] - x) * -nz + (g[3] - z) * nx, q = (g[2] - x) * nx + (g[3] - z) * nz;
@@ -294,6 +310,11 @@ export function sidewalks(key: string, t: Town): Laid {
       f(Math.min(u, v), Math.max(u, v));
     };
     const x2 = Math.max(x, mx) + by, x1 = Math.min(x, mx) - by, z2 = Math.max(z, mz) + by, z1 = Math.min(z, mz) - by;
+    kerb.near(x1, z1, x2, z2, (g) => {
+      const l = Math.hypot(g[2] - g[0], g[3] - g[1]) || 1; if (((g[3] - g[1]) / l) * nx - ((g[2] - g[0]) / l) * nz > -0.3) return; // not the far side of the block
+      meet(g, (lo) => { if (lo > -0.2) other = Math.min(other, Math.max(0, lo)); });
+    });
+    if ((rural && other > ISLAND) || (rural && carried(x - 0.5, z, x + 0.5, z))) { p.hard = true; return; }
     wall.near(x1, z1, x2, z2, (g) => meet(g, (lo, hi) => {
       if (g[4] !== 3 && (hi < -2 || lo > REACH)) return;
       if (g[4] === 3) { const s = spans.get(g[5]); if (s) { s[0] = Math.min(s[0], lo); s[1] = Math.max(s[1], hi); } else spans.set(g[5], [lo, hi]); }
@@ -302,17 +323,14 @@ export function sidewalks(key: string, t: Town): Laid {
     }));
     // The strip runs behind a platform by the street, and ends before one that is further away.
     for (const [lo, hi] of spans.values()) if (hi > 0.02 && lo < 2.2) from = Math.max(from, hi + 0.03); else if (lo > 0) to = Math.min(to, lo - 0.05);
-    kerb.near(x1, z1, x2, z2, (g) => {
-      const l = Math.hypot(g[2] - g[0], g[3] - g[1]) || 1; if (((g[3] - g[1]) / l) * nx - ((g[2] - g[0]) / l) * nz > -0.3) return; // not the far side of the block
-      meet(g, (lo) => { if (lo > -0.2) other = Math.min(other, Math.max(0, lo)); });
-    });
-    to = Math.min(to, other / 2, house < MOST ? house : WIDE);
+    const island = other < ISLAND && house > other - 0.3;
+    to = Math.min(to, other / 2, island ? (other > SOLID || green(x + (nx * other) / 2, z + (nz * other) / 2) ? BORDER : MOST) : house < MOST ? house : WIDE);
     // Rails: the strip gives way to them on either side.
     const y = t.height(x, z);
     if (t.tracks.distance(x, z, y) < to + 4) {
-      const near = t.rails.near(x + nx * 1.5, z + nz * 1.5, y, 6), bad = (r: number): boolean => {
+      const near = t.rails.near(x + nx * 1.5, z + nz * 1.5, y, 6), swing = TRAM + 0.25 + Math.min(0.3, 7 * near.turn(x, z, 7)), bad = (r: number): boolean => { // `gap` is for the SL18, and the long ends of the SL95 swing out further in a bend
         const d = near.distance(x + nx * r, z + nz * r);
-        return d < RAILS + 0.1 || (d < 5.8 && [0, -1, 1].some((f) => near.gap(x + nx * r - nz * f, z + nz * r + nx * f) < TRAM + 0.25)); // no tram swings out further than that
+        return d < RAILS + 0.1 || (d < 5.8 && [0, -1, 1].some((f) => near.gap(x + nx * r - nz * f, z + nz * r + nx * f) < swing));
       };
       let clear = -1, shift = from;
       for (let r = 0; r <= to + 0.4; r += 0.3) if (!bad(r)) { if (clear < 0) { clear = r; shift = Math.max(from, r); } } else { if (clear >= 0 && r - 0.6 - shift > LEAST) { to = Math.min(to, r - 0.6); break; } clear = -1; }
@@ -321,12 +339,13 @@ export function sidewalks(key: string, t: Town): Laid {
     if (house > 0.6 && to > 0.3 && [0, 0.5, 1].some((f) => bare(x + nx * (from + (to - from) * f), z + nz * (from + (to - from) * f), t.height))) to = 0;
     // Two edges in the same place leave only one behind, so the far one may be missing: nothing is laid in a street all the same.
     for (let r = from + 0.3; r < to + 0.4; r += 0.45) { const px = x + nx * Math.min(r, to), pz = z + nz * Math.min(r, to); if (inStreet(px, pz)) { to = Math.max(0, r - 0.8); break; } }
-    if (to > 0.3 && Math.abs(t.height(x + nx * to, z + nz * to) - t.height(x + nx * from, z + nz * from)) > (to - from) * 0.3) to = 0; // a bank
+    if (to > 0.3 && Math.abs(t.height(x + nx * to, z + nz * to) - t.height(x + nx * from, z + nz * from)) > (to - from) * 0.3) { to = 0; bank = true; }
     p.r0 = from; p.r1 = to; p.wall = house - to < 0.6 ? 1 : 0;
     if (p.wall && own) p.top = SILL;
     const low = sill(x + nx * to, z + nz * to); if (low !== undefined) p.top = Math.min(p.top, low);
+    const mx2 = x + (nx * other) / 2, mz2 = z + (nz * other) / 2; if (island && !bank && other < SOLID && !green(mx2, mz2) && !bare(mx2, mz2, t.height)) p.seam = other;
     p.hard = to - from < LEAST;
-    p.on = !p.hard && ((house < REACH && other > house && d > 0.8) || (d > 1.3 && other > 14));
+    p.on = !p.hard && (island || (house < REACH && other > house && d > 0.8) || (d > 1.3 && other > 14));
   }
 
   /** Ends and gaps that make sense, and no sudden changes. */
@@ -353,6 +372,27 @@ export function sidewalks(key: string, t: Town): Laid {
     }
     for (const p of list) if (p.on && (p.r1 - p.r0 < 0.25 || inStreet(p.x + p.nx * p.r1, p.z + p.nz * p.r1))) p.on = false;
     runs(true, 3, () => true);
+  }
+
+  /** A narrow island is asphalt all over, for its kerbs to stand on: nothing of the ground shows where they end. So are the pointed ends of others. */
+  function tips(list: Sample[]): void {
+    const n = list.length - 1; if (n < 3 || Math.hypot(list[0].x - list[n].x, list[0].z - list[n].z) > 0.06) return;
+    const size = (run: Sample[]): number => run.reduce((sum, p, i) => { const q = run[(i + 1) % run.length]; return sum + (p.x * q.z - q.x * p.z) / 2; }, 0), whole = size(list), a = list[0], b = list[1];
+    if (whole * ((b.x - a.x) * a.nz - (b.z - a.z) * a.nx) < 0) return; // round a block of houses, not round an island
+    const fill = (run: Sample[]): void => {
+      const soft = run.filter((p) => { const r = Math.min(p.seam || 2, SOLID) / 2, x = p.x + p.nx * r, z = p.z + p.nz * r; return green(x, z) || bare(x, z, t.height); }).length;
+      if (soft * 4 > run.length) return;
+      out.street.push(run.flatMap((p) => [p.x, p.z])); for (const p of run) if (!p.on) out.seams.push([p.x, p.z]);
+    };
+    if ((2 * Math.abs(whole)) / list[n].s < SOLID / 2) { fill(list.slice(0, n)); return; }
+    const first = list.findIndex((p) => p.on); if (first < 0) return;
+    for (let i = 1; i < n;) {
+      if (list[(first + i) % n].on) { i++; continue; }
+      let j = i; while (j < n && !list[(first + j) % n].on) j++;
+      const run = Array.from({ length: j - i + 2 }, (_, k) => list[(first + i - 1 + k) % n]), p = run[0], q = run[run.length - 1], area = size(run);
+      if (area * whole > 0 && Math.abs(area) < 30 && Math.hypot(p.x - q.x, p.z - q.z) < SOLID) fill(run);
+      i = j;
+    }
   }
 
   /** Where rails push the kerb back round a corner that is too tight for a strip, the corner is cut off straight. A gap there would leave its tip sticking out into the street. */
@@ -412,7 +452,7 @@ export function sidewalks(key: string, t: Town): Laid {
   }
 }
 const RAMP = 1, border = (v: number, size: number): boolean => Math.abs(v / size - Math.round(v / size)) * size < 1e-3;
-const one = (x: number, z: number, nx: number, nz: number, s: number): Sample => ({ x, z, nx, nz, s, r0: 0, r1: 0, on: false, hard: false, h: KERB, k: KERB, wall: 0, top: KERB });
+const one = (x: number, z: number, nx: number, nz: number, s: number): Sample => ({ x, z, nx, nz, s, r0: 0, r1: 0, on: false, hard: false, h: KERB, k: KERB, wall: 0, top: KERB, seam: 0 });
 
 /** The part of a line inside a square. */
 function cut(ax: number, az: number, bx: number, bz: number, x: number, z: number, size: number): [number, number, number, number] | undefined {

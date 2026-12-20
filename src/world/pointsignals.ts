@@ -12,7 +12,7 @@ export interface PointSignal { approach: Link; x: number; y: number; z: number; 
 const BEFORE = 10, LINE = 25;
 const SIDES = [2.3, 2.7, 3.2, 3.8, -2.3, -2.7, -3.2, -3.8], CLEAR = 1.9;
 const RANGE = 420, HEIGHT = 2.75, PITCH = 0.17, LAMP = 0.058, BOARD = 0.6;
-/** Lit lamps as [column, row] from the middle: signals 20, 21 and 22 in Sporveien's signal rules, D02418 part B 2.4.2. */
+/** Lit lamps as [column, row] from the middle: signals 20, 21 and 22 in Sporveien's signal rules. */
 const RIGHT = [[-1, -1], [0, 0], [1, 1]], LEFT = [[1, -1], [0, 0], [-1, 1]], LOCKED = [...RIGHT, [1, -1], [-1, 1]];
 
 /** Measures from a place to the middle of the nearest track; Infinity when none is within 8 m. */

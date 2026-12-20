@@ -6,13 +6,14 @@ import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
 import type { Layer } from '../landmarks/builder';
 import { walked, walks } from '../sidewalks/walks';
+import { layout, top } from '../stops/layout';
 import { Terrain } from '../terrain';
 import type { KarlJohan } from './karljohan';
 import { Works, type Material, type Plan } from './karljohan/kit';
 import { Strollers, type Passing } from './karljohansgate/crowd';
 import { nearest } from './karljohansgate/line';
 import { sets, type Sets } from './karljohansgate/street';
-import { windows } from './karljohansgate/textures';
+import { SHOWN, windows } from './karljohansgate/textures';
 import { HOUSES, eaves, house, outline, plain, survey, type House } from './lokka/houses';
 import { STREETS } from './lokka/line';
 import { Sitters } from './lokka/sitters';
@@ -91,8 +92,8 @@ export class Lokka implements Area {
     const y = (x: number, z: number): number => terrain.height(x, z) ?? 0, up = walked(y), make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
     const panes = windows(); yield;
     this.mat = {
-      ...this.square.mat, glass: rooms(make({ map: panes, roughness: 0.3 })),
-      decal: make({ map: decals(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
+      ...this.square.mat, glass: rooms(make({ map: panes, roughness: 0.3 }), { shown: SHOWN }),
+      decal: make({ map: decals(), transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     }; yield;
     const outlines = [...this.houses, ...this.specials].map((q) => q.outline), seats: Table[] = parasols();
     for (let i = 1; i < CUTS.length + TORSHOV; i++) {
@@ -113,7 +114,10 @@ export class Lokka implements Area {
     }
     for (let i = 1; i < CUTS.length + TORSHOV; i++) { const o = sets(), list = seats.filter((t) => piece(t.x, t.z) === i); if (!list.length) continue; dressTables(o, list, up); this.draw([o.summer], 0, 150, WHEN.summer); yield; }
     this.sitters = new Sitters(seats, up); this.group.add(this.sitters.mesh); yield;
-    this.strollers = new Strollers(up, new THREE.Vector3(1750, 20, -480), rounds(), 150); this.strollers.dress(this.weather); this.group.add(this.strollers.mesh);
+    // At Torshov the pavement leads over the platforms of the stop. Tracks elsewhere are left out, as they take time.
+    const here = (e: NetworkData['edges'][number]): boolean => e.p.some((v, i) => i % 2 === 1 && v < -1500 && v > -2100 && e.p[i - 1] > 1800 && e.p[i - 1] < 2300);
+    const stop = layout({ ...this.net, lines: [], edges: this.net.edges.map((e) => (here(e) ? e : { ...e, p: [0, 0, 1, 0], y: [0, 0], length: 1 })), stops: this.net.stops.filter((s) => s.name === 'Torshov') }), on = (x: number, z: number): number => (z < -1700 ? top(stop, x, z) : undefined) ?? up(x, z); yield;
+    this.strollers = new Strollers(on, new THREE.Vector3(1750, 20, -480), rounds(), 150); this.strollers.dress(this.weather); this.group.add(this.strollers.mesh);
     this.setWeather(this.weather);
   }
 

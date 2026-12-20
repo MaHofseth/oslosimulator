@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { airAt, CLOUDS, isSmall, Pace, RIPPLES, within } from '../src/shade/air';
 import { FIELDS, PATCHES, patch, SKY } from '../src/shade/chunks';
 import { weatherMap } from '../src/shade/noise';
+import { Roofs, SPAN } from '../src/shade/roofs';
 import type { Weather } from '../src/sim/tram';
 
 const ALL: Weather[] = ['clear', 'rain', 'snow'], TIMES = [0, 0.2, 0.5, 0.62, 0.75, 0.9, 1];
@@ -93,5 +94,24 @@ describe('the picture of the weather', () => {
     for (let i = 0; i < size * size; i++) { if (m[i * 4] > 0.6 * 255) over++; lean[0] += m[i * 4 + 2] - 127.5; lean[1] += m[i * 4 + 3] - 127.5; }
     expect(over / size / size).toBeCloseTo(0.4, 1);
     for (const l of lean) expect(Math.abs(l / size / size)).toBeLessThan(2);
+  });
+});
+
+describe('the picture of what is under a roof', () => {
+  const bridge = (x: number, z: number) => (Math.abs(x - 3000) < 8 && Math.abs(z + 2000) < 40 ? 110 : undefined);
+  const read = (r: Roofs, x: number, z: number) => { const n = SPAN / 2, m = (v: number) => ((Math.floor(v / 2) % n) + n) % n, k = (m(z) * n + m(x)) * 2, d = r.texture.image.data as Uint16Array; return [THREE.DataUtils.fromHalfFloat(d[k]), THREE.DataUtils.fromHalfFloat(d[k + 1])]; };
+  it('follows the eye, and forgets what is left behind', () => {
+    const r = new Roofs(bridge);
+    r.update(0, 0, 1e6); expect(r.any).toBe(false);
+    r.update(2950, -2000, 1e6); expect(r.any).toBe(true);
+    expect(read(r, 3001, -1999)).toEqual([1, 110]); expect(read(r, 3013, -1999)).toEqual([0, 0]);
+    r.update(3000 + SPAN, -2000, 1e6); expect(r.any).toBe(false); expect(read(r, 3001, -1999)).toEqual([0, 0]);
+  });
+  it('looks up only so much at a time, and gets there', () => {
+    let asked = 0; const r = new Roofs((x, z) => { asked++; return bridge(x, z); });
+    r.update(2950, -2000, 500); expect(asked).toBe(500);
+    for (let i = 0; i < 40; i++) r.update(2950 + i * 0.4, -2000, 500);
+    expect(read(r, 3001, -1999)).toEqual([1, 110]);
+    const before = asked; r.update(2950 + 39 * 0.4, -2000, 500); expect(asked).toBe(before);
   });
 });

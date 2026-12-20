@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { indexed } from '../../lean';
 
 type At = [x: number, y: number, z: number];
 /** Collects flat-shaded, coloured shapes. Local -z is forward, and y = 0 is the road. */
@@ -38,7 +39,7 @@ export class Shapes {
       for (const a of list) { all.set(a, at); at += a.length; }
       out.setAttribute(name, new THREE.BufferAttribute(all, 3));
     }
-    return out;
+    return indexed(out);
   }
 }
 

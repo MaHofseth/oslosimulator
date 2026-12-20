@@ -1,3 +1,4 @@
+import { lamps } from '../../../shade/lamps';
 import { Color } from 'three';
 import type { NetworkData } from '../../../map';
 import type { Bollard } from './boats';
@@ -172,7 +173,7 @@ function table(y: Yard, x: number, z: number, ux: number, uz: number, css?: stri
     if (css) { s.bar([0.08, 0, 0.08], [0.08, 2.75, 0.08], 0.035, WOOD, 0.03, 5); const r = 1.65, c: P3 = [0.08, 2.72, 0.08]; for (let i = 0; i < 8; i++) { const p = (k: number, v: number): P3 => [0.08 + Math.cos(k * 0.7854) * r, v, 0.08 + Math.sin(k * 0.7854) * r]; s.tri(p(i + 1, 2.2), p(i, 2.2), c, css); s.tri(p(i, 2.19), p(i + 1, 2.19), [0.08, 2.7, 0.08], css); s.sheet(p(i, 2.2), p(i + 1, 2.2), p(i + 1, 2.02), p(i, 2.02), css); } }
   }, [0.5, 0.5, 0.9], g);
 }
-const lamp = (y: Yard, x: number, z: number, ux: number, uz: number, h = 4.6): void => y.at(x, z, ux, uz, (s) => { s.bar([0, 0, 0], [0, 0.5, 0], 0.085, DARK, 0.085, 7); s.bar([0, 0.5, 0], [0, h, 0], 0.055, DARK, 0.04, 6); s.bar([0, h - 0.5, 0], [0, h - 0.12, 0], 0.1, '#fbf4de', 0.13, 8); s.bar([0, h - 0.12, 0], [0, h, 0], 0.3, DARK, 0.22, 10, true); }, [0.1, 0.1, 3]);
+const lamp = (y: Yard, x: number, z: number, ux: number, uz: number, h = 4.6): void => y.at(x, z, ux, uz, (s) => { lamps.add(x, harbour(x, z, QUAY) + h - 0.3, z); s.bar([0, 0, 0], [0, 0.5, 0], 0.085, DARK, 0.085, 7); s.bar([0, 0.5, 0], [0, h, 0], 0.055, DARK, 0.04, 6); s.bar([0, h - 0.5, 0], [0, h - 0.12, 0], 0.1, '#fbf4de', 0.13, 8); s.bar([0, h - 0.12, 0], [0, h, 0], 0.3, DARK, 0.22, 10, true); }, [0.1, 0.1, 3]);
 /** The long timber benches of Stranden, whose steel sides are the orange of warning signs. */
 const bench = (y: Yard, x: number, z: number, ux: number, uz: number, l = 2.6): void => y.at(x, z, ux, uz, (s) => { for (let i = 0; i < 5; i++) s.box(-l / 2, 0.4, -0.3 + i * 0.125, l / 2, 0.46, -0.2 + i * 0.125, i % 2 ? '#a77d4f' : '#9a7147'); for (const k of [-1, 1]) { s.box((k * l) / 2 - 0.03, 0, -0.33, (k * l) / 2 + 0.03, 0.47, 0.33, ORANGE); s.box((k * l) / 2 - 0.03, 0.47, 0.25, (k * l) / 2 + 0.03, 0.86, 0.33, ORANGE); } for (let i = 0; i < 3; i++) s.box(-l / 2, 0.5 + i * 0.125, 0.28, l / 2, 0.6 + i * 0.125, 0.32, '#a77d4f'); }, [l / 2, 0.35, 0.85]);
 const bin = (y: Yard, x: number, z: number): void => y.at(x, z, 1, 0, (s) => { s.box(-0.24, 0.05, -0.24, 0.24, 0.95, 0.24, '#2f3437', '#1c1f21'); s.box(-0.27, 0.95, -0.27, 0.27, 1.02, 0.27, DARK); s.box(-0.16, 0.7, -0.26, 0.16, 0.84, 0.26, '#0f1112'); }, [0.24, 0.24, 1]);

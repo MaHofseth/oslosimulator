@@ -6,7 +6,7 @@ import { buildPlatform, Builder, Faces, type Area } from './stops/build';
 import { around } from './stops/ekeberg';
 import { layout, surface, type Item, type Platform } from './stops/layout';
 import { Crowd, Folk, wardrobe } from './stops/people';
-import { DOORS, K } from '../vehicle/plan';
+import { opens, SL18, type Plan } from '../vehicle/plan';
 import type { Alighted, Riders } from '../vehicle/riders';
 
 /** Fog hides everything beyond these distances, so areas further away need not be drawn. */
@@ -16,7 +16,7 @@ const AREA = 450, WALK = 1.35;
 const LEAD = 3, APART = 0.5;
 
 /** Someone on the move: to the doors, or to their place on the platform. `way` is the side of the middle of the door. */
-interface Walker { slot: number; x: number; y: number; z: number; yaw: number; stride: number; gx: number; gz: number; goal: 'door' | 'board' | 'place'; door: number; way: number }
+interface Walker { slot: number; x: number; y: number; z: number; yaw: number; stride: number; gx: number; gz: number; goal: 'door' | 'board' | 'place'; door: number; way: number; /** Comes from the street, and is not on the platform yet. */ street?: boolean }
 /** Someone who has got off and walks away along a platform, `r` from the middle of the track. */
 interface Leaver extends Alighted { p: Platform; q: number; r: number; far: number; dir: number; stride: number; speed: number }
 interface Place {
@@ -43,9 +43,12 @@ export class Stops {
   readonly group = new THREE.Group();
   readonly platforms: Platform[];
   /** Middle of each door, metres behind the front of the tram. */
-  readonly doors = DOORS.map((d) => d.d * K);
+  doors = SL18.doors.map((d) => d.d);
+  private plan: Plan = SL18;
   /** How far past the marker the front of the tram stands, if known. */
   overshoot = 0;
+  /** The street beyond the ends of the platforms, for somebody at about height y. */
+  ground: (x: number, z: number, y: number) => number | undefined = () => undefined;
 
   private places: Place[];
   private blocks: Block[] = [];
@@ -53,7 +56,9 @@ export class Stops {
   private leavers: Leaver[] = [];
   /** Where a tram was served last, and how long ago somebody went in at each of its doors. */
   private served?: Place;
-  private readonly since = DOORS.map(() => Infinity);
+  private since = SL18.doors.map(() => Infinity);
+  /** The player drives another type of tram now, with its doors elsewhere. */
+  use(plan: Plan): void { this.plan = plan; this.doors = plan.doors.map((d) => d.d); this.since = plan.doors.map(() => Infinity); }
   private car?: Riders;
   private wardrobe = wardrobe();
   private snow = { value: 0 };
@@ -131,7 +136,7 @@ export class Stops {
     if (jumped) this.overshoot = 0;
     this.last.copy(camera);
 
-    for (const b of this.blocks) b.group.visible = b.sphere.center.distanceTo(camera) - b.sphere.radius < SIGHT[this.weather];
+    for (const b of this.blocks) { const away = b.sphere.center.distanceTo(camera) - b.sphere.radius; b.group.visible = away < SIGHT[this.weather]; b.crowd.away = away; }
 
     this.walking.begin();
     for (const p of this.places) {
@@ -197,7 +202,8 @@ export class Stops {
       const run = p.p.runs[0], s = run?.[Math.min(1, run.length - 1)], slot = p.p.slots[i];
       if (!s) { p.here[i] = 1; p.area.stale = true; continue; }
       const r = (s.e + 0.6 + s.w) / 2 + ((i % 5) - 2) * 0.12, back = -1 - (i % 4) * 0.9;
-      const w: Walker = { slot: i, x: s.x + s.nx * r + s.tx * back, z: s.z + s.nz * r + s.tz * back, y: s.y, yaw: Math.atan2(-s.tx, -s.tz), stride: 0.01 + i, gx: slot.x, gz: slot.z, goal: 'place', door: 0, way: 1 };
+      const w: Walker = { slot: i, x: s.x + s.nx * r + s.tx * back, z: s.z + s.nz * r + s.tz * back, y: s.y, yaw: Math.atan2(-s.tx, -s.tz), stride: 0.01 + i, gx: slot.x, gz: slot.z, goal: 'place', door: 0, way: 1, street: true };
+      w.y = this.tread(p.p, s.q + back, w.x, w.z);
       p.walkers.push(w);
     }
   }
@@ -211,8 +217,9 @@ export class Stops {
     });
     p.here.fill(0);
     const queue = this.doors.map(() => 0), at = (door: number) => p.p.marker + this.overshoot - this.doors[door];
-    let doors = this.doors.map((_, i) => i).filter((i) => surface(p.p, at(i)).w > 0);
-    if (!doors.length) doors = [at(0) < 0 ? 0 : this.doors.length - 1]; // it has stopped beside the platform
+    const open = this.doors.map((_, i) => i).filter((i) => opens(this.plan.doors[i], p.p.site.side));
+    let doors = open.filter((i) => surface(p.p, at(i)).w > 0);
+    if (!doors.length) doors = [at(0) < 0 ? open[0] : open[open.length - 1]]; // it has stopped beside the platform
     const q = (w: Walker) => p.p.slots[w.slot].q;
     for (const w of [...p.walkers].sort((a, b) => p.p.slots[a.slot].r - p.p.slots[b.slot].r)) {
       w.door = doors.reduce((a, b) => (Math.abs(at(b) - q(w)) + queue[b] * 0.4 < Math.abs(at(a) - q(w)) + queue[a] * 0.4 ? b : a));
@@ -239,6 +246,11 @@ export class Stops {
     const q = s.q + (who.x - s.x) * s.tx + (who.z - s.z) * s.tz;
     this.leavers.push({ ...who, p, q, r: (who.x - s.x) * s.nx + (who.z - s.z) * s.nz, far: 0.1 + k * 0.3, dir: q < p.length * (0.3 + k * 0.4) ? -1 : 1, stride: 1 + k * 6, speed: 1.2 + k * 0.35 });
   }
+  /** The height under somebody who comes or goes: up the ramp, and of the street beyond it. */
+  private tread(p: Platform, q: number, x: number, z: number): number {
+    const a = point(p, q); if (q >= a.from && q <= a.to) return a.y;
+    const h = this.ground(x, z, a.y); return h !== undefined && Math.abs(h - a.y) < 1.2 ? h : a.y;
+  }
   /** Says whether they are still to be seen. A few metres past the end of the platform they are gone. */
   private walkAway(l: Leaver, dt: number): boolean {
     const end = l.dir > 0 ? l.p.length + 7 : -7;
@@ -258,7 +270,7 @@ export class Stops {
     const b = point(l.p, l.q), past = l.q - Math.max(b.from, Math.min(b.to, l.q)), x = b.x + b.nx * l.r + b.tx * past, z = b.z + b.nz * l.r + b.tz * past;
     const dx = x - l.x, dz = z - l.z;
     if (dt) { if (dx * dx + dz * dz > 1e-8) l.yaw += turned(Math.atan2(-dx, -dz) - l.yaw) * Math.min(1, dt * 7); l.stride = (l.stride + dt * 8) % 628.3185 + 0.001; }
-    l.x = x; l.z = z; l.y += (b.y - l.y) * Math.min(1, dt * 6);
+    l.x = x; l.z = z; l.y += (this.tread(l.p, l.q, x, z) - l.y) * Math.min(1, dt * 9);
     ONE.looks = l.looks; ONE.tall[0] = l.tall;
     this.walking.add(ONE, 0, l.x, l.y, l.z, l.yaw, l.stride);
     return true;
@@ -273,7 +285,13 @@ export class Stops {
       if (moving) {
         const k = Math.min(1, step / left);
         w.x += dx * k; w.z += dz * k;
-        w.y += (slot.y - w.y) * Math.min(1, dt * 3);
+        if (w.street) {
+          const s = p.p.runs[0][Math.min(1, p.p.runs[0].length - 1)], q = s.q + (w.x - s.x) * s.tx + (w.z - s.z) * s.tz;
+          w.y += (this.tread(p.p, q, w.x, w.z) - w.y) * Math.min(1, dt * 9); w.street = q < s.q + 2;
+        } else { // platforms slope: what counts is where they are, and not where they stood or will stand
+          const s = point(p.p, slot.q), o = (w.x - slot.x) * s.tx + (w.z - slot.z) * s.tz, own = Math.hypot(w.x - slot.x, w.z - slot.z) < 1.5 ? slot.y - s.y : 0;
+          w.y += (point(p.p, slot.q + o).y + own - w.y) * Math.min(1, dt * 6);
+        }
         face = Math.atan2(-dx, -dz);
         w.stride += dt * 8;
       } else if (w.goal === 'board') { // up to the tram, where somebody else sees to them
@@ -294,6 +312,7 @@ export class Stops {
   /** Vertex-coloured surfaces with slabs, asphalt, tactile strips, boards and tiles drawn in the shader (see Finish), under snow or rain. */
   private paving(): THREE.Material {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05 });
+    m.defines = { ...m.defines, AIR_GROUND: '' }; // no snow under a bridge: see shade/chunks.ts
     m.onBeforeCompile = (s) => {
       s.uniforms.uSnow = this.snow; s.uniforms.uWet = this.wet;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 surf; varying vec4 vSurf;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;');
@@ -358,7 +377,7 @@ if (((vSurf.z > 8.5 && vSurf.z < 9.5) || (vSurf.z > 10.5 && vSurf.z < 11.5)) && 
    * the tram's windows included, and without hiding anything, so that people and trams behind show through.
    */
   private panes(): THREE.Material {
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.3, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.3, roughness: 0.15, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     m.onBeforeCompile = (s) => {
       s.uniforms.uSnow = this.snow; s.uniforms.uWet = this.wet;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 surf; varying vec4 vSurf;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;');
@@ -397,8 +416,12 @@ if (tinted) { // printed stripes with clearer gaps between them
     const step = MINUTE_STEP / (map.image as HTMLCanvasElement).height;
     m.onBeforeCompile = (s) => {
       s.uniforms.uTime = this.wardrobe.time;
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 due; uniform float uTime;').replace('#include <uv_vertex>', `#include <uv_vertex>
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 due; uniform float uTime; varying float vPlain;').replace('#include <uv_vertex>', `#include <uv_vertex>
+vPlain = step(due.y, 0.);
 if (due.x >= 0.) { float shift = min(${MINUTES - 1}., floor(mod(due.x - uTime / 60., due.y))) * ${step.toFixed(8)}; vMapUv.y += shift; vEmissiveMapUv.y += shift; }`);
+      // Posters and boards have lamps behind them after dark; plain signs do not shine by themselves any more.
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPlain;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef airNight\ntotalEmissiveRadiance *= mix(1., vPlain > .5 ? 0. : 2., smoothstep(0., .5, airNight));\n#endif');
     };
     return m;
   }

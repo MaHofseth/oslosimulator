@@ -140,3 +140,51 @@ export function gamlebyen(): Model {
   m.block([8, 0, 14.75, 6.6], DEEP, top + 2); m.block([4.6, 6.5, 19.2, 31.6], DEEP, G + 8.5); m.block([0, 0.5, 8, 8], DEEP, G + 4);
   return m;
 }
+
+/**
+ * Vestre Aker kirke on its hill above Kirkeveien, which is named after it (Heinrich Ernst Schirmer, 1855): neo-Gothic in red brick
+ * with granite on buttresses and gables, a slate roof and a tower clad in copper (lokalhistoriewiki.no).
+ * Frame from the OSM footprint: v = 0 is the tower front in the west, u = 0 the north side. The heights are guessed from its proportions.
+ */
+export function vestreAker(): Model {
+  const m = new Model(), G = 96.4, DEEP = 92, EAVES = G + 8.5, RIDGE = G + 18.5, TOP = G + 22;
+  const BRICK = '#ffe0d4', TRIM = '#a89a8e', SLATE = '#7d8588', COPPER = '#8fb5a2', STONE = '#a7a199';
+  const N: Plan = [[3.7, 8.8], [22.2, 8.8], [22.2, 36.8], [3.7, 36.8]], C: Plan = [[0.8, 36.8], [24.6, 36.8], [24.6, 44.8], [0.8, 44.8]], T: Plan = [[9, 0.8], [17.1, 0.8], [17.1, 8.9], [9, 8.9]], c = 12.95;
+  const foot = (f: Face) => { m.slab('stone', f, 0, f.len, DEEP, G + 0.8, 0, 0.14, STONE); m.slab('brick', f, 0, f.len, EAVES - 0.35, EAVES, 0, 0.25, BRICK, 1, false); };
+  const [west, south, , north] = walls(N);
+  for (const f of [south, north]) {
+    const at = (v: number) => (f === south ? v - 8.8 : 36.8 - v), xs = [11.3, 16.6, 23.1, 29.6, 34.6].map(at);
+    m.wall('brick', f, 0, f.len, DEEP, EAVES, BRICK, m.row(xs, 1.7, G + 2.6, G + 7.4, WINDOW.gothic, true, 0.35)); foot(f);
+    for (const x of xs) m.archivolt('brick', f, x, G + 6.55, 0.88, 0.28, 0.1, BRICK, 1.12);
+    for (const v of [14.2, 19, 27.2, 32]) { m.slab('brick', f, at(v) - 0.45, at(v) + 0.45, DEEP, G + 4.6, 0, 1.15, BRICK); m.slab('stone', f, at(v) - 0.5, at(v) + 0.5, G + 4.6, G + 4.85, 0, 1.2, STONE); m.slab('brick', f, at(v) - 0.4, at(v) + 0.4, G + 4.85, G + 7.3, 0, 0.6, BRICK); }
+  }
+  m.wall('brick', west, 0, west.len, DEEP, EAVES, BRICK, m.row([2.6, west.len - 2.6], 1.1, G + 2.6, G + 6.4, WINDOW.gothic, true, 0.3)); foot(west);
+  m.gable('brick', west, 0, west.len, EAVES, RIDGE - EAVES, BRICK, TRIM);
+  m.slope([3.3, EAVES, 37], [3.3, EAVES, 8.8], [c, RIDGE, 8.8], [c, RIDGE, 37], SLATE); m.slope([22.6, EAVES, 8.8], [22.6, EAVES, 37], [c, RIDGE, 37], [c, RIDGE, 8.8], SLATE, 0.95);
+  // Transepts, and the choir behind them.
+  const arm = G + 16.5;
+  for (const [i, f] of walls(C).entries()) {
+    const side = i % 2 === 1, x = f.len / 2;
+    m.wall('brick', f, 0, f.len, DEEP, EAVES, BRICK, m.row(side ? [x] : [3, f.len - 3], side ? 2.4 : 1.2, G + 2.4, G + 7.6, WINDOW.gothic, true, 0.35)); foot(f);
+    if (side) { m.gable('brick', f, 0, f.len, EAVES, arm - EAVES, BRICK, TRIM); m.blind('brick', f, x, 0.9, EAVES + 1.2, EAVES + 3.6, WINDOW.gothic, TRIM, 0.16); for (const e of [0.4, f.len - 0.4]) m.slab('brick', f, e - 0.4, e + 0.4, DEEP, EAVES - 1, 0, 0.8, BRICK); }
+  }
+  m.slope([25, EAVES, 36.5], [0.4, EAVES, 36.5], [0.4, arm, 40.8], [25, arm, 40.8], SLATE, 1.04); m.slope([0.4, EAVES, 45.1], [25, EAVES, 45.1], [25, arm, 40.8], [0.4, arm, 40.8], SLATE);
+  const apse: Plan = [[7.8, 44.7], [17.8, 44.7], [17.8, 47.8], [7.8, 47.8]];
+  for (const f of walls(apse).slice(1)) { m.wall('brick', f, 0, f.len, DEEP, G + 7, BRICK, f.len > 5 ? m.row([2.6, 5, 7.4], 1.1, G + 2.6, G + 6, WINDOW.gothic, true, 0.3) : []); m.slab('stone', f, 0, f.len, DEEP, G + 0.8, 0, 0.14, STONE); }
+  m.slope([7.5, G + 7, 48.1], [18.1, G + 7, 48.1], [18.1, G + 10, 44.6], [7.5, G + 10, 44.6], SLATE);
+  // Tower: a square shaft with corner buttresses, louvres all round under four gables, and the copper spire.
+  for (const [i, f] of walls(T).entries()) {
+    const x = f.len / 2, open: Opening[] = [...m.row([x - 1.2, x + 1.2], 1.25, G + 15, G + 19.6, WINDOW.louvre, true, 0.4)];
+    if (i === 0) open.push({ x, w: 2.2, y0: G + 0.3, y1: G + 4.4, depth: 0.8, arch: true, fill: WINDOW.oak, shade: 0.6 }, ...m.row([x], 1.8, G + 7, G + 12, WINDOW.gothic, true, 0.35));
+    m.wall('brick', f, 0, f.len, i === 2 ? EAVES : DEEP, TOP, BRICK, open);
+    for (const y of [5.6, 13.4, 21.6]) m.slab('stone', f, 0, f.len, G + y, G + y + 0.3, 0, 0.2, TRIM);
+    if (i !== 2) { m.slab('stone', f, 0, f.len, DEEP, G + 0.8, 0, 0.14, STONE); for (const s of [0.4, f.len - 0.4]) { m.slab('brick', f, s - 0.5, s + 0.5, DEEP, G + 9, 0, 0.8, BRICK); m.slab('brick', f, s - 0.45, s + 0.45, G + 9, G + 13.4, 0, 0.45, BRICK); } }
+    m.gable('brick', f, 0.4, f.len - 0.4, TOP, 4.2, BRICK, TRIM, false);
+  }
+  const oct = (r: number) => ngon(13.05, 4.85, r, 8, Math.PI / 8);
+  for (const [u, v] of grow(T, -0.5)) m.pinnacle(u, v, TOP - 0.2, 0.5, 1.6, 3, COPPER, COPPER);
+  m.loft(grow(T, 0.1), TOP, oct(3.6), TOP + 3, COPPER); m.loft(oct(3.6), TOP + 3, oct(0.12), G + 43, COPPER);
+  m.post(13.05, 4.85, G + 42.6, G + 45, 0.06, '#3b3430', 4); m.crate('stone', face([12.55, 4.85], [13.55, 4.85]), 0, 1, G + 44, G + 44.15, -0.05, 0.05, '#3b3430');
+  m.block([3.7, 8.8, 22.2, 36.8], DEEP, G + 13); m.block([0.8, 36.8, 24.6, 47.8], DEEP, G + 12); m.block([9, 0.8, 17.1, 8.9], DEEP, G + 30);
+  return m;
+}

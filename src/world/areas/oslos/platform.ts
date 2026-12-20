@@ -1,4 +1,5 @@
 /** The platforms of Oslo S with their roofs, signs and benches, and the open hall behind the buffers of tracks 13 to 19. */
+import { lamps } from '../../../shade/lamps';
 import type { Works } from '../../decks/model';
 import { Mesher, rgb, type RGB, type Vec } from '../../mesh';
 import { BOLLARDS, BRIDGES, HALL, STAGES, floor, type Section, type Spot2, type Stage } from './plan';
@@ -81,7 +82,7 @@ export function fittings(at: (x: number, z: number) => Works, signs: Mesher, p: 
     const [x, y, z] = place(c, 0, 0.45); to.steel.box(x, y, z, c.dx, c.dz, 0.06, 0.5, 2.2, WOOD);
     const [a, b, d] = place(c, 0, 0, 2.2); to.steel.box(a, b, d, c.dx, c.dz, 0.42, 0.95, 0.42, GREY);
   }
-  for (let s = 12; s < p.length - 8; s += 27) if (!covered(s)) { const c = cross(p, s), to = at(c.x, c.z), [x, y, z] = place(c, 0, 0); to.steel.post(x, y, z, 0.07, 6, GREY, 7); to.steel.box(x, y + 6, z, c.dx, c.dz, Math.min(3, c.w * 0.5), 0.08, 0.16, GREY); for (const o of [-1, 1]) { const [a, b, d] = place(c, o * Math.min(1.4, c.w * 0.24), 5.94); to.lamp.box(a, b, d, c.dx, c.dz, 0.5, 0.06, 0.26, rgb('#fff3d8')); } }
+  for (let s = 12; s < p.length - 8; s += 27) if (!covered(s)) { const c = cross(p, s), to = at(c.x, c.z), [x, y, z] = place(c, 0, 0); to.steel.post(x, y, z, 0.07, 6, GREY, 7); to.steel.box(x, y + 6, z, c.dx, c.dz, Math.min(3, c.w * 0.5), 0.08, 0.16, GREY); for (const o of [-1, 1]) { const [a, b, d] = place(c, o * Math.min(1.4, c.w * 0.24), 5.94); to.lamp.box(a, b, d, c.dx, c.dz, 0.5, 0.06, 0.26, rgb('#fff3d8')); } lamps.add(x, y + 5.9, z, { power: 1.1, reach: 1.5 }); }
   if (p.length > 150) { const c = cross(p, 96), to = at(c.x, c.z), [x, y, z] = place(c, 0, 0); to.steel.box(x, y, z, c.dx, c.dz, 1.9, 2.5, 4.4, GLASS); to.steel.box(x, y + 2.5, z, c.dx, c.dz, 2.1, 0.12, 4.6, DARK); } // a waiting room of glass
 }
 

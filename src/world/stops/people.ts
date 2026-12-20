@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Weather } from '../../sim/tram';
+import { around } from '../../lean';
 import { random } from './layout';
 import { crowds, MANNERS, uniforms } from './manners';
 
@@ -16,17 +17,22 @@ enum Limb { none, left, right, upper, lower, forearm, skirt, bag }
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion();
 
 function person(): THREE.BufferGeometry {
-  const pos: number[] = [], nor: number[] = [], part: number[] = [], idx: number[] = [];
+  const pos: number[] = [], nor: number[] = [], part: number[] = [], idx: number[] = []; let fine = 0;
+  for (const coarse of [false, true]) {
+  if (coarse) fine = idx.length;
   const add = (g: THREE.BufferGeometry, p: Part, wear: Wear, limb = 0) => {
     const start = pos.length / 3;
     pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array);
     for (let i = 0; i < g.attributes.position.count; i++) part.push(p, wear, limb);
     idx.push(...Array.from(g.index!.array, (i) => i + start));
   };
-  const tube = (top: number, low: number, h: number, sides = 6) => new THREE.CylinderGeometry(top, low, h, sides, 1);
-  const ball = (r: number, w = 8, h = 6, ...rest: number[]) => new THREE.SphereGeometry(r, w, h, ...rest);
+  /** Nobody sees these on the coarse one. */
+  const tiny = (...a: Parameters<typeof add>) => { if (!coarse) add(...a); };
+  // With fewer corners they are a little wider, so that they look as thick as before.
+  const tube = (top: number, low: number, h: number, sides = 6) => (coarse ? new THREE.CylinderGeometry(top * 1.08, low * 1.08, h, sides > 6 ? 6 : 4, 1, true) : new THREE.CylinderGeometry(top, low, h, sides, 1));
+  const ball = (r: number, w = 8, h = 6, ...rest: number[]) => (coarse ? new THREE.SphereGeometry(r * 1.04, w > 7 ? 6 : 4, Math.ceil(h / 2), ...rest) : new THREE.SphereGeometry(r, w, h, ...rest));
   /** A tube with rings where it has to bend, from the bottom up. */
-  const bendy = (rings: [r: number, y: number][], sides = 6) => new THREE.LatheGeometry(rings.map(([r, y]) => new THREE.Vector2(r, y)), sides);
+  const bendy = (rings: [r: number, y: number][], sides = 6) => new THREE.LatheGeometry((coarse ? rings.filter((_, i) => i % (rings.length - 1) === 0) : rings).map(([r, y]) => new THREE.Vector2(coarse ? r * 1.06 : r, y)), coarse ? 5 : sides);
   for (const [side, limb] of [[-1, Limb.left], [1, Limb.right]]) {
     add(bendy([[0.06, 0.06], [0.07, 0.4], [0.072, 0.46], [0.074, 0.52], [0.085, 0.88]]).translate(0.085 * side, 0, 0), Part.legs, Wear.always, limb);
     add(new THREE.BoxGeometry(0.09, 0.08, 0.25).translate(0.09 * side, 0.04, -0.045), Part.dark, Wear.always, limb);
@@ -37,16 +43,16 @@ function person(): THREE.BufferGeometry {
   }
   // Round shoulders and elbows, which show when somebody sits close by; the right arm of those with a phone never moves.
   for (const side of [-1, 1]) {
-    add(ball(0.055, 6, 4).translate(0.207 * side, 1.4, 0.005), Part.sleeve, Wear.always);
-    add(ball(0.046, 6, 4).translate(0.243 * side, 1.11, 0.005), Part.sleeve, Wear.hang, side > 0 ? Limb.upper : Limb.none);
+    tiny(ball(0.055, 6, 4).translate(0.207 * side, 1.4, 0.005), Part.sleeve, Wear.always);
+    tiny(ball(0.046, 6, 4).translate(0.243 * side, 1.11, 0.005), Part.sleeve, Wear.hang, side > 0 ? Limb.upper : Limb.none);
   }
-  add(ball(0.046, 6, 4).translate(0.2, 1.105, -0.005), Part.sleeve, Wear.phone);
-  add(ball(0.046, 6, 4).translate(-0.272, 1.11, 0.005), Part.sleeve, Wear.phone, Limb.upper);
+  tiny(ball(0.046, 6, 4).translate(0.2, 1.105, -0.005), Part.sleeve, Wear.phone);
+  tiny(ball(0.046, 6, 4).translate(-0.272, 1.11, 0.005), Part.sleeve, Wear.phone, Limb.upper);
   // One arm bent to hold a phone, the other with the hand in the pocket.
   add(tube(0.05, 0.045, 0.32).rotateZ(0.1).translate(0.215, 1.26, 0), Part.sleeve, Wear.phone);
   add(tube(0.036, 0.045, 0.3).rotateX(-1.95).rotateZ(0.25).translate(0.185, 1.15, -0.14), Part.sleeve, Wear.phone);
   add(ball(0.043, 5, 4).translate(0.145, 1.2, -0.29), Part.skin, Wear.phone);
-  add(new THREE.BoxGeometry(0.075, 0.14, 0.012).rotateX(-0.7).translate(0.135, 1.24, -0.32), Part.dark, Wear.phone);
+  tiny(new THREE.BoxGeometry(0.075, 0.14, 0.012).rotateX(-0.7).translate(0.135, 1.24, -0.32), Part.dark, Wear.phone);
   add(tube(0.05, 0.045, 0.32).rotateZ(-0.22).translate(-0.24, 1.26, 0.01), Part.sleeve, Wear.phone, Limb.upper);
   add(tube(0.045, 0.045, 0.28).rotateZ(0.3).rotateX(0.2).translate(-0.235, 1, -0.02), Part.sleeve, Wear.phone, Limb.lower);
   // Body: hips to shoulders, then the rounded shoulders.
@@ -57,8 +63,8 @@ function person(): THREE.BufferGeometry {
   // Head, with a nose so that it has a front.
   add(tube(0.05, 0.06, 0.12).translate(0, 1.5, 0), Part.skin, Wear.always);
   add(ball(0.108, 9, 7).scale(0.88, 1.12, 1).translate(0, 1.645, 0), Part.skin, Wear.always);
-  add(tube(0.008, 0.02, 0.05, 4).translate(0, 1.64, -0.11), Part.skin, Wear.always);
-  for (const side of [-1, 1]) add(ball(0.011, 5, 4).translate(0.036 * side, 1.668, -0.097), Part.dark, Wear.always);
+  tiny(tube(0.008, 0.02, 0.05, 4).translate(0, 1.64, -0.11), Part.skin, Wear.always);
+  for (const side of [-1, 1]) tiny(ball(0.011, 5, 4).translate(0.036 * side, 1.668, -0.097), Part.dark, Wear.always);
   add(ball(0.118, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.52).rotateX(0.5).scale(0.93, 1.1, 1.02).translate(0, 1.665, 0.008), Part.hair, Wear.short);
   add(ball(0.12, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.55).rotateX(0.45).scale(0.95, 1.1, 1.04).translate(0, 1.665, 0.01), Part.hair, Wear.long);
   add(tube(0.1, 0.115, 0.28, 7).scale(1, 1, 0.5).translate(0, 1.53, 0.075), Part.hair, Wear.long);
@@ -74,11 +80,13 @@ function person(): THREE.BufferGeometry {
     if (flip) { const a = g.index!.array as Uint16Array; for (let i = 0; i < a.length; i += 3) [a[i], a[i + 1]] = [a[i + 1], a[i]]; const n = g.attributes.normal.array; for (let i = 0; i < n.length; i++) n[i] *= -1; }
     add(g, Part.extra, Wear.umbrella);
   }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('part', new THREE.Float32BufferAttribute(part, 3));
   g.setIndex(idx);
+  g.setDrawRange(0, fine); // the coarse one comes after
   return g;
 }
 
@@ -232,17 +240,23 @@ export const wardrobe = (): Wardrobe => (shared ??= new Wardrobe());
 /** An instanced group of people with room for a fixed number. */
 export class Crowd {
   readonly mesh: THREE.InstancedMesh;
+  /** Metres from whoever looks to the nearest of them: far off nobody has a face, and sooner in the small pictures of the mirrors. */
+  away = 0;
   private fields: THREE.InstancedBufferAttribute[];
 
   constructor(wardrobe: Wardrobe, size: number, private readonly origin: THREE.Vector3, sphere?: THREE.Sphere) {
     const g = new THREE.BufferGeometry(), src = wardrobe.geometry;
-    g.setIndex(src.index);
+    const fine = src.drawRange.count, rough = (on: boolean) => { if (on) g.setDrawRange(fine, src.index!.count - fine); else g.setDrawRange(0, fine); };
+    g.setIndex(src.index); rough(false);
     for (const n of ['position', 'normal', 'part']) g.setAttribute(n, src.attributes[n]);
     this.fields = FIELDS.map(([n, k]) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(size * k), k); g.setAttribute(n, a); return a; });
-    this.mesh = new THREE.InstancedMesh(g, wardrobe.material, size);
+    this.mesh = around(new THREE.InstancedMesh(g, wardrobe.material, size), 4);
     this.mesh.customDepthMaterial = wardrobe.depth;
     this.mesh.position.copy(origin);
     this.mesh.castShadow = true; this.mesh.receiveShadow = true;
+    // A shadow is 9 cm to a dot, so there the coarse ones do, a third of the work.
+    this.mesh.onBeforeShadow = () => rough(true);
+    this.mesh.onBeforeRender = (renderer) => rough(this.away > (renderer.getRenderTarget() ? 25 : 60));
     this.mesh.count = 0; this.mesh.visible = false;
     crowds.add(this.mesh);
     if (sphere) this.mesh.boundingSphere = sphere; else this.mesh.frustumCulled = false;

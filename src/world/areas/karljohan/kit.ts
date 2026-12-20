@@ -1,3 +1,4 @@
+import { lamps } from '../../../shade/lamps';
 import * as THREE from 'three';
 import { Kit, PLAIN, face, type Plan } from '../../jernbanetorget/kit';
 import type { Cell, Face, Layer, Opening, Point, Rect, Spot } from '../../landmarks/builder';
@@ -124,7 +125,7 @@ export function lantern(b: Works, u: number, v: number, y: number, h: number, ar
     b.lathe('stone', [x, z], [[0.3 * s, t + 0.55 * s], [0.12 * s, t + 0.75 * s], [0.04 * s, t + 0.95 * s]], css, 6);
   };
   b.lathe('stone', [u, v], [[0.3, y - 0.3], [0.3, y + 0.25], [0.16, y + 0.6], [0.1, y + 1.1], [0.065, y + h]], css, 8);
-  head(u, v, y + h, 1);
+  head(u, v, y + h, 1); lamps.add(u, y + h + 0.3, -v, arms ? { power: 1.2, reach: 1.3 } : undefined);
   for (let i = 0; i < arms; i++) {
     const a = (i / arms) * Math.PI * 2 + 0.4, c = Math.cos(a), s = Math.sin(a), t = y + h - 0.95, p = (d: number, e: number): Point => [u + c * d, t + e, v + s * d];
     b.tube([{ p: p(0.05, 0), r: 0.05 }, { p: p(0.45, -0.12), r: 0.05 }, { p: p(0.78, 0.12), r: 0.045 }, { p: p(0.8, 0.45), r: 0.04 }], css, 4);

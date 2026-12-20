@@ -7,13 +7,13 @@ import type { Footing } from './sidewalks/walks';
 export const TILE = 100, SHARP = 1024, COARSE = 1024, PLAIN = 128;
 
 /** Geometry is made in a worker, sent as plain arrays, and wrapped into meshes by World. */
-export type MaterialKey = 'facade' | 'prop' | 'rail' | 'light' | 'sign' | 'sea' | 'walk';
+export type MaterialKey = 'facade' | 'prop' | 'rail' | 'light' | 'sign' | 'sea' | 'walk' | 'mark';
 export interface Part {
-  pos: Float32Array; nor?: Int8Array; col?: Uint8Array; uv?: Float32Array; idx?: Uint16Array | Uint32Array;
+  pos: Float32Array; nor?: Int8Array; col?: Uint8Array; uv?: Float32Array; /** Four numbers for each corner, for street/look.ts. */ mark?: Float32Array; idx?: Uint16Array | Uint32Array;
   /** Bounding sphere, so the main thread need not compute it. */
   sphere: [number, number, number, number];
 }
-export interface Forest { matrix: Float32Array; color: Float32Array; kind: 'leaf' | 'spruce'; sphere: Part['sphere'] }
+export interface Forest { matrix: Float32Array; color: Float32Array; kind: 'leaf' | 'spruce' | 'small'; sphere: Part['sphere'] }
 /** A set of points: `blades` are vertex ranges in the blade mesh. */
 export interface Switch { node: number; edges: number[]; blades: { option: number; side: 1 | -1; from: number; count: number }[] }
 export interface SignalPost { index: number; x: number; y: number; z: number; dx: number; dz: number }
@@ -22,17 +22,19 @@ export interface ChunkResult {
   kind: 'chunk'; id: number; key: string; weather: Weather;
   n: number; heights: Float32Array;
   /** Streets wide enough for traffic. */
-  streets: { w: number; p: number[]; o?: 1 }[];
+  streets: { w: number; p: number[]; o?: 1; low?: 1; l?: number[][] }[];
   /** Where bicycles stand. */
   bikes?: Stands;
   ground: Part; texture: ImageBitmap;
   /** Raised sidewalks, for standing on. */
   walks: Footing;
-  parts: { mat: MaterialKey; part: Part }[];
+  parts: { mat: MaterialKey; part: Part; /** Walls that stop the van and people, besides those of the houses. */ solid?: 1 }[];
   forests: Forest[];
   wires?: Part;
   points?: { open: Part; closed: Float32Array; switches: Switch[] };
   signals: SignalPost[];
+  /** Street lamps, light out of shops and lamps in tunnels: rows for src/shade/lamps.ts. */
+  lamps: Float32Array;
 }
 export interface PaintResult { kind: 'paint'; id: number; key: string; weather: Weather; texture: ImageBitmap }
 export interface TileResult { kind: 'tile'; id: number; key: string; weather: Weather; ground: Part; texture: ImageBitmap }

@@ -103,5 +103,5 @@ const RAILS = list<'plain' | 'green'>({
 });
 export const railing = (name: string): string | undefined => { const r = RAILS.get(name); return r && (r === 'green' ? '#3f5550' : '#8f979b'); };
 
-/** Where the platform is too short for the rear door of an SL18, and to where the trams there go (D02421). */
+/** Where the platform is too short for the rear door of an SL18, and to where the trams there go. */
 export const SHORT: [stop: string, to?: string][] = [['Ekebergparken'], ['Ullevål sykehus', 'Grefsen stasjon'], ['Welhavens gate', 'Gaustadalléen'], ['Tinghuset', 'Gaustadalléen']];

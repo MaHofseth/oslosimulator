@@ -85,7 +85,7 @@ export class Car {
       const brakes = c.handbrake || (c.gas < 0 && u > 0.4) || (c.gas > 0 && u < -0.4);
       let pull = 0, hold = 0.12 + 0.018 * fast + 0.0006 * u * u; // rolling, the motor and the wind
       if (c.gas > 0 && u >= -0.4) pull = u < CAR.top ? c.gas * Math.min(CAR.accel, grip * 0.62, CAR.power / Math.max(1, fast)) : 0;
-      else if (c.gas < 0 && u <= 0.4) pull = u > -CAR.reverse ? c.gas * Math.min(3, grip * 0.5) : 0;
+      else if (c.gas < 0 && u <= 0.4) pull = u > -CAR.reverse ? c.gas * Math.min(3, grip * 0.5) - (u > -2 ? Math.max(0, -G * Math.sin(this.pitch)) : 0) : 0; // slowly it gets up any slope, or it would be stuck nose down against a wall
       if (brakes) { hold += c.handbrake && c.gas >= 0 ? grip * 0.55 : grip * 0.92; pull = 0; }
       if (c.boost && c.gas < 0) hold += u > 0.4 ? CAR.superBrake : 0;
       else if (c.boost && u < CAR.boostTop) { pull += CAR.boostAccel; hold = 0; }

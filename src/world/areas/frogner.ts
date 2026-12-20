@@ -74,7 +74,7 @@ export class Frogner implements Area {
     const panes = glass(); yield;
     this.mat = {
       ...this.square.mat, glass: rooms(make({ map: panes, roughness: 0.3 })),
-      decal: make({ map: decals(), transparent: true, alphaTest: 0.04, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
+      decal: make({ map: decals(), transparent: true, alphaTest: 0.04, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     }; yield;
     // Walls against a neighbour have no windows, whether the neighbour is modelled here or drawn by the map.
     const town: (Near & { x: number; z: number })[] = this.homes.map((q) => ({ x: q.l.p[0], z: q.l.p[1], outline: q.outline, top: q.l.y + eaves(q.h) }));

@@ -86,7 +86,7 @@ export class Sentrum implements Area {
     const panes = windows(); yield;
     this.mat = {
       ...this.square.mat, glass: rooms(make({ map: panes, roughness: 0.3 }), { pane: PANE, many: 0.62 }),
-      decal: make({ map: decals(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
+      decal: make({ map: decals(), transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     }; yield;
     const mine = this.lots.map((q) => q.outline), built: Built[][] = PIECES.map(() => []);
     for (let i = 0; i < PIECES.length; i++) {

@@ -1,3 +1,4 @@
+import { lamps } from '../../../shade/lamps';
 import { Works, face, type Plan } from '../karljohan/kit';
 import type { Cell, Face, Layer, Point } from '../../landmarks/builder';
 import type { Height } from './houses';
@@ -34,7 +35,7 @@ function lamp(b: Works, x: number, z: number, g: number, tx: number, tz: number)
   b.lathe('stone', [x, -z], [[0.26, g - 0.3], [0.26, g + 0.3], [0.17, g + 0.5], [0.15, g + 1.1], [0.09, g + 1.3], [0.065, g + 6.6]], IRON, 7);
   b.tube([{ p: p(0, 6.5), r: 0.06 }, { p: p(0.15, 7.3), r: 0.05 }, { p: p(0.6, 7.7), r: 0.045 }, { p: p(1.15, 7.5), r: 0.045 }, { p: p(1.3, 7.05), r: 0.04 }], IRON, 5);
   const [u, , v] = p(1.3, 0); b.lathe('stone', [u, v], [[0.05, g + 7.1], [0.3, g + 6.85], [0.34, g + 6.7]], IRON, 8); b.lathe('stone', [u, v], [[0.04, g + 6.35], [0.2, g + 6.45], [0.26, g + 6.72]], '#f6efda', 8);
-  b.block([x - 0.15, -z - 0.15, x + 0.15, -z + 0.15], g - 0.5, g + 5);
+  b.block([x - 0.15, -z - 0.15, x + 0.15, -z + 0.15], g - 0.5, g + 5); lamps.add(x + tx * 1.3, g + 6.5, z + tz * 1.3, { power: 1.15, reach: 1.6 });
 }
 
 /** A wide dark bowl: flowers in summer, heather in winter. */

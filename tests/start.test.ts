@@ -1,3 +1,4 @@
+import { driven } from '../src/world/street/roads';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Company } from '../src/car/company';
@@ -125,7 +126,7 @@ describe.skipIf(!hasMap)('starting in Oslo', () => {
     const chunks = new Map<string, ChunkData['roads']>(), size = net.chunkSize, ground = new CityGround(net, layout(net), () => 0);
     const streets = (x: number, z: number) => {
       const key = `${Math.floor(x / size)}_${Math.floor(z / size)}`, file = `public/map/chunks/${key}.json`;
-      if (!chunks.has(key)) chunks.set(key, existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as ChunkData).roads.filter((r) => r.t === 'r' && r.w >= 5.5 && r.p.length >= 4) : []); // as in chunk.worker.ts
+      if (!chunks.has(key)) chunks.set(key, existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as ChunkData).roads.filter(driven) : []); // as in chunk.worker.ts
       return chunks.get(key)!;
     };
     const away = net.stops.map((site) => {

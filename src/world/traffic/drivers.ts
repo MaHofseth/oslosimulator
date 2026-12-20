@@ -6,7 +6,7 @@
 import { HULL, type Car, type Contact } from '../../car/physics';
 import type { Rack, Stand, Stands } from '../../ride/stands';
 
-export interface Street { w: number; /** x, z, x, z... */ p: number[]; /** One way, in the order of the points. */ o?: 1 }
+export interface Street { w: number; /** x, z, x, z... */ p: number[]; /** One way, in the order of the points. */ o?: 1; /** In a cutting or a tunnel, under whatever else is there. */ low?: 1; /** The middles of its lanes, see src/map.ts. */ l?: number[][] }
 export interface Spot { x: number; y: number; z: number }
 export interface TramView {
   /** Along the middle of the tram, front first, about 1.5 m apart. */
@@ -23,11 +23,13 @@ export interface Surroundings {
   /** Of the ground, or of a bridge for somebody who is already about as high as y. */
   height(x: number, z: number, y?: number): number | undefined;
   /** Of the road, if the street that runs along (dx, dz) is on a bridge here. */
-  bridge?(x: number, z: number, dx: number, dz: number): number | undefined;
+  bridge?(x: number, z: number, dx: number, dz: number, low?: 1): number | undefined;
   /** A platform or the like: no place for a car. */
   blocked(x: number, z: number): boolean;
   /** Where bicycles stand in the map tile at a place. */
   bikes?(x: number, z: number): Stands | undefined;
+  /** Barriers that are down: the post on the right of the road, the way the traffic comes, and how far the arm reaches. */
+  barriers?: readonly { x: number; z: number; dx: number; dz: number; arm: number }[];
   /** Places on the rails where somebody may have left a scooter. */
   tracks: readonly Spot[];
 }
@@ -178,14 +180,15 @@ export class Drivers {
     const at = closest(streets, x, z, 70);
     if (!at) return;
     const { street, seg, t } = at, dir = street.o || this.random() < 0.5 ? 1 : -1;
+    if (street.low && small(kind)) return; // no place for them
     const m: Mover = {
-      kind, color: this.random(), x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, street, seg, t, dir, side: lane(kind, street), rolled: 0, steer: 0, city: kind === 'bike' && this.random() < 0.35, ex: 0, ez: 0, rx: 0, rz: 0, hx: 0, hz: 0, lx: 0, lz: 0,
+      kind, color: this.random(), x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, street, seg, t, dir, side: lane(kind, street, dir), rolled: 0, steer: 0, city: kind === 'bike' && this.random() < 0.35, ex: 0, ez: 0, rx: 0, rz: 0, hx: 0, hz: 0, lx: 0, lz: 0,
       v: 0, cruise: kind === 'bike' ? 4.2 + this.random() * 2.2 : kind === 'scooter' ? 3.5 + this.random() * 2 : 7.5 + this.random() * 4.5 + (street.w > 8 ? 1.5 : 0), careful: this.random() < (kind === 'scooter' ? 0.3 : kind === 'bike' ? 0.6 : 0.8), stuck: 0,
     };
     const p = this.place(m);
     if (this.env.blocked(p.x, p.z) || this.env.height(p.x, p.z) === undefined) return;
     if (this.movers.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 14) || [tram, ...this.others].some((t) => [...t.body, ...t.ahead].some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 9)) || (van && Math.hypot(van.x - p.x, van.z - p.z) < 18)) return;
-    m.y = this.env.bridge?.(p.x, p.z, p.dx, p.dz) ?? this.env.height(p.x, p.z)!;
+    m.y = this.env.bridge?.(p.x, p.z, p.dx, p.dz, street.low) ?? this.env.height(p.x, p.z)!;
     m.v = m.cruise; m.hx = p.dx; m.hz = p.dz; m.lx = p.x; m.lz = p.z; m.rx = p.x - p.dx * BASE; m.rz = p.z - p.dz * BASE;
     this.settle(m, p.x, p.z);
     this.movers.push(m);
@@ -199,7 +202,7 @@ export class Drivers {
     const bx = ax + dx * t - dz * side, bz = az + dz * t + dx * side;
     if (this.parked.some((q) => Math.hypot(q.x - bx, q.z - bz) < (q.kind === 'scooter' ? 25 : 3.5))) return 0;
     if (this.env.tracks.some((q) => Math.abs(q.x - bx) < 30 && Math.abs(q.z - bz) < 30 && Math.hypot(q.x - bx, q.z - bz) < 5)) return 0;
-    if (this.env.bridge?.(ax + dx * t, az + dz * t, dx, dz) !== undefined) return 0;
+    if (street.low || this.env.bridge?.(ax + dx * t, az + dz * t, dx, dz) !== undefined) return 0;
     const yaw = Math.atan2(dz, -dx), color = this.random();
     let put = 0;
     for (let i = 0; i < n; i++) {
@@ -318,8 +321,10 @@ export class Drivers {
       m.ex += before.x - after.x; m.ez += before.z - after.z;
     }
     // Keep right, but go round platforms.
-    const p = this.place(m), wish = lane(m.kind, m.street, m.color > 0.5), keep = small(m.kind) ? Math.min(wish, this.room(m, wish)) : wish;
+    const p = this.place(m), wish = lane(m.kind, m.street, m.dir, m.color), keep = small(m.kind) ? Math.min(wish, this.room(m, wish)) : wish;
     let side = m.aside === 'kerb' ? Math.max(keep, m.street.w / 2 - 1) : m.aside ? keep - 3.2 : keep;
+    const other = !m.aside && m.street.o && m.street.l?.[0]; // a platform in one lane: there are more
+    if (other && this.env.blocked(p.x + p.dx * 4 - p.dz * (side - m.side), p.z + p.dz * 4 + p.dx * (side - m.side))) side = other.find((s) => !this.env.blocked(p.x + p.dx * 4 - p.dz * (s - m.side), p.z + p.dz * 4 + p.dx * (s - m.side))) ?? side;
     while (side > -keep && this.env.blocked(p.x + p.dx * 4 - p.dz * (side - m.side), p.z + p.dz * 4 + p.dx * (side - m.side))) side -= 0.8;
     const swerve = step * (m.side > keep && keep < wish ? 0.8 : m.aside ? 0.6 : 0.25);
     m.side += Math.max(-swerve, Math.min(swerve, side - m.side));
@@ -374,7 +379,13 @@ export class Drivers {
       return f > 0 && f < reach && Math.abs(ox * m.hz - oz * m.hx) < wide ? f : Infinity;
     };
     const halt = (f: number, room: number) => { if (f < Infinity) want = Math.min(want, Math.max(0, (f - room) * 0.9)); };
-    if (m.stuck < 7) for (const o of this.movers) if (o !== m && Math.abs(o.y - m.y) < 2.5 && o.hx * m.hx + o.hz * m.hz > -0.5) halt(gap(o.x, o.z, 1.7, 8 + m.v * 1.6), 6.5);
+    const sees = 8 + m.v * 1.6, most = sees + 1.7; // most of them are nowhere near
+    let barred = false; // nobody loses patience in front of a barrier, nor in the queue behind it
+    for (const b of this.env.barriers ?? []) if (b.dx * m.hx + b.dz * m.hz > 0.5) {
+      const f = gap(b.x + (b.dz * b.arm) / 2, b.z - (b.dx * b.arm) / 2, b.arm / 2 + 1.5, 60);
+      if (f > 2.5 && f < Infinity) { barred = true; halt(f, 3.8); } // closer than that it is on its way over already
+    }
+    if (m.stuck < 7 || barred) for (const o of this.movers) if (Math.abs(o.x - m.x) < most && Math.abs(o.z - m.z) < most && o !== m && Math.abs(o.y - m.y) < 2.5 && o.hx * m.hx + o.hz * m.hz > -0.5) halt(gap(o.x, o.z, 1.7, sees), 6.5);
     m.aside = undefined;
     if (van && Math.abs(van.y - m.y) < 2.5) {
       const ox = van.x - m.x, oz = van.z - m.z, f = ox * m.hx + oz * m.hz, across = Math.abs(ox * m.hz - oz * m.hx), same = van.dx * m.hx + van.dz * m.hz;
@@ -404,12 +415,12 @@ export class Drivers {
     const found: { street: Street; seg: number; t: number; dir: 1 | -1; weight: number }[] = [];
     for (const street of this.env.streets(x, z)) {
       const c = closest([street], x, z, 2.5);
-      if (!c) continue;
+      if (!c || (street.low && small(m.kind))) continue;
       for (const dir of [1, -1] as const) {
         const [ax, az, dx, dz, length] = line(street, c.seg, dir), t = dir === 1 ? c.t : length - c.t, straight = dx * at.dx + dz * at.dz;
         const last = dir === 1 ? c.seg === street.p.length / 2 - 2 : c.seg === 0;
         if (straight < -0.7 || (dir < 0 && street.o) || (last && length - t < 3)) continue;
-        const sx = ax + dx * t, sz = az + dz * t, y = this.env.bridge?.(sx, sz, dx, dz) ?? this.env.height(sx, sz);
+        const sx = ax + dx * t, sz = az + dz * t, y = this.env.bridge?.(sx, sz, dx, dz, street.low) ?? this.env.height(sx, sz);
         if (y !== undefined && Math.abs(y - m.y) > 2.5) continue; // it passes over or under here
         found.push({ street, seg: c.seg, t, dir, weight: 0.4 + (straight + 0.7) ** 2 });
       }
@@ -509,8 +520,11 @@ export class Drivers {
   }
 }
 
-/** Keeps right, or to the middle of a one-way street. Scooters keep to the kerb, except the bold. */
-const lane = (kind: Kind, { w, o }: Street, bold = false): number => (small(kind) && !bold ? w / 2 - 0.6 : o ? 0 : w / 4);
+/** Keeps right, or to the middle of a one-way street; where there are more lanes everybody has one of their own. Scooters keep to the kerb, except the bold. `own` is the chance, 0 to 1, that tells them apart. */
+const lane = (kind: Kind, { w, o, l }: Street, dir: 1 | -1, own = 0): number => {
+  if (small(kind) && own <= 0.5) return w / 2 - 0.6;
+  const mine = l?.[dir === 1 ? 0 : 1]; return mine?.length ? mine[Math.floor(own * 97) % mine.length] : o ? 0 : w / 4;
+};
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 

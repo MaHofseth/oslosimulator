@@ -9,6 +9,7 @@
     "test": "vitest run",
     "map:fetch": "node tools/fetch.mjs routes && node tools/fetch.mjs osm && node tools/fetch.mjs areas && node tools/fetch.mjs elevation",
     "map:build": "node tools/build-map.mjs",
+    "map:backdrop": "node tools/backdrop.mjs",
     "timetable": "node tools/timetable.mjs",
     "voice": "node tools/voice.mjs"
   },

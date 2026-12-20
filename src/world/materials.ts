@@ -1,9 +1,12 @@
 import { FIELDS } from '../shade/chunks';
 import * as THREE from 'three';
+import { indexed } from '../lean';
 import type { Weather } from '../sim/tram';
 import { RIPPLES } from '../shade/air';
+import { PICTURES } from './houses/fronts';
 import { PALETTES } from './palette';
 import { Paving } from './sidewalks/look';
+import { Street } from './street/look';
 
 /** Seconds that the waves on all water have run, set by whoever draws the harbour. */
 export const waves = { value: 0 };
@@ -26,8 +29,15 @@ export class Materials {
   readonly sign: THREE.MeshStandardMaterial;
   private readonly paving: Paving;
   readonly walk: THREE.MeshStandardMaterial;
+  private readonly street = new Street();
+  /** Paint, patches, lids and the strips round the rails. */
+  readonly mark = this.street.marks;
   readonly facade: THREE.MeshStandardMaterial;
   readonly leaf = treeShape(new THREE.IcosahedronGeometry(2.3, 1).scale(1, 1.25, 1).translate(0, 5.4, 0), 3.4);
+  /** An apple tree, a birch still young: few corners, as there are many of them in the gardens. */
+  /** The round ones from far off, with a quarter of the sides and as wide. */
+  readonly leafFar = treeShape(new THREE.IcosahedronGeometry(2.48, 0).scale(1, 1.25, 1).translate(0, 5.4, 0), 3.4);
+  readonly small = treeShape(new THREE.IcosahedronGeometry(1.75, 0).scale(1, 0.95, 1).translate(0.35, 3.25, 0.1).toNonIndexed(), 2.3, new THREE.IcosahedronGeometry(1.35, 0).rotateY(0.6).translate(-0.75, 2.75, -0.3).toNonIndexed());
   readonly spruce = treeShape(new THREE.ConeGeometry(2, 5, 7).translate(0, 4.2, 0), 1.9, new THREE.ConeGeometry(1.35, 4.4, 7).translate(0, 7.4, 0));
 
   constructor(private readonly anisotropy: number) {
@@ -69,11 +79,12 @@ export class Materials {
 
   setWeather(w: Weather): void {
     this.sea.color.set(PALETTES[w].water);
-    this.paving.setWeather(w);
+    this.paving.setWeather(w); this.street.setWeather(w);
     // Roof colours are multiplied by this, so values above 1 lift dark roofs to snow white.
     if (w === 'snow') this.roofTint.value.setRGB(5.5, 6, 6.6); else this.roofTint.value.setRGB(1, 1, 1);
     const bark = new THREE.Color('#5a4a3c');
     paintTree(this.leaf, bark, new THREE.Color({ clear: '#6a8745', rain: '#50693a', snow: '#dde4ea' }[w]));
+    paintTree(this.small, bark, new THREE.Color({ clear: '#71903f', rain: '#567038', snow: '#dde4ea' }[w]));
     paintTree(this.spruce, bark, new THREE.Color({ clear: '#3f5f3a', rain: '#34502f', snow: '#b9c6c4' }[w]));
   }
 
@@ -105,8 +116,9 @@ export class Materials {
 
   /** All facades in one array texture, so a block of houses is a single draw call. */
   private facades(): THREE.MeshStandardMaterial {
-    const W = 1024, H = 256, data = new Uint8Array(W * H * 4 * 4).fill(255);
-    [home, office, shopfront].forEach((draw, layer) => {
+    const W = 1024, H = 256, pictures = [home, office, shopfront, undefined, ...PICTURES], data = new Uint8Array(W * H * 4 * pictures.length).fill(255);
+    pictures.forEach((draw, layer) => {
+      if (!draw) return; // bare walls
       const canvas = document.createElement('canvas');
       canvas.width = W; canvas.height = H;
       const c = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -117,7 +129,7 @@ export class Materials {
       for (let i = 0; i < img.length; i += 4) if (img[i + 2] - img[i] > 8 || (layer === 2 && isPane((i / 4) % W, Math.floor(i / 4 / W)))) img[i + 3] = 0;
       for (let y = 0; y < H; y++) data.set(img.subarray(y * W * 4, (y + 1) * W * 4), (layer * H + H - 1 - y) * W * 4); // bottom row first
     });
-    const tex = new THREE.DataArrayTexture(data, W, H, 4);
+    const tex = new THREE.DataArrayTexture(data, W, H, pictures.length);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -129,10 +141,12 @@ export class Materials {
       // The alpha of the vertex colour says which layer to use: see LAYER in buildings.ts.
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vBay; uniform sampler2DArray facades; uniform vec3 roofTint;')
         .replace('#include <color_fragment>', `float layer = floor(vColor.a * 255. + .5);
-          vec4 bay = texture(facades, vec3(vBay, min(layer, 3.)));
-          diffuseColor.rgb *= vColor.rgb * bay.rgb;
-          float pane = layer < 2.5 ? 1. - bay.a : 0.;
-          if (layer > 3.5) diffuseColor.rgb *= roofTint;
+          bool more = layer > 4.5; // one of houses/fronts.ts
+          vec4 bay = texture(facades, vec3(vBay, more ? layer - 1. : min(layer, 3.)));
+          diffuseColor.rgb *= more ? mix(vColor.rgb * bay.rgb, vec3(.8, .79, .75), clamp((bay.g - bay.r) * 3.2, 0., 1.) * bay.a) : vColor.rgb * bay.rgb; // greenish is the white of window frames
+          float pane = layer < 2.5 || more ? 1. - bay.a : 0.;
+          if (more) layer = layer > 5.5 && layer < 7.5 ? 1. : 0.; // bands and factories are lit like offices, the rest like homes
+          if (layer > 3.5) diffuseColor.rgb = roofTint.r > 1.5 ? roofTint * clamp(dot(diffuseColor.rgb, vec3(.3, .6, .1)), .125, .16) : diffuseColor.rgb * roofTint; // snow is as white on red tiles as on slate
           else if (layer < 2.5) diffuseColor.rgb *= 1. - .3 * exp(-4. * max(vBay.y, 0.)); // less light gets down to the pavement`)
         // Lamps are lit behind the panes one by one as it gets dark: in nearly every shop, in many homes and in a few offices.
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -164,7 +178,8 @@ function treeShape(crown: THREE.BufferGeometry, trunk: number, upper?: THREE.Buf
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.length), 3));
-  g.userData.trunk = all[0].attributes.position.count;
+  const bark = all[0].attributes.position.count; indexed(g); // there are thousands of them
+  g.userData.trunk = 1 + (g.index!.array as Uint16Array).subarray(0, bark).reduce((a, b) => Math.max(a, b), 0);
   return g;
 }
 function paintTree(g: THREE.BufferGeometry, bark: THREE.Color, crown: THREE.Color): void {

@@ -56,7 +56,7 @@ export class OsloS implements Area {
   constructor(private readonly net: NetworkData) {
     const net1 = canvas(64, 64, (c) => { c.clearRect(0, 0, 64, 64); c.fillStyle = 'rgba(150,158,160,.3)'; for (let i = 0; i < 64; i += 8) { c.fillRect(i, 0, 2, 64); c.fillRect(0, i, 64, 2); } c.fillStyle = 'rgba(120,128,130,.95)'; c.fillRect(0, 0, 3, 64); c.fillRect(0, 0, 64, 3); });
     net1.wrapS = THREE.RepeatWrapping;
-    this.mesh = new THREE.MeshStandardMaterial({ map: net1, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.6, vertexColors: true });
+    this.mesh = new THREE.MeshStandardMaterial({ map: net1, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, roughness: 0.6, vertexColors: true });
     this.walls();
   }
 

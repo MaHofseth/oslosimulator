@@ -1,3 +1,4 @@
+import { lamps } from '../../../shade/lamps';
 import type { Point } from '../../landmarks/builder';
 import { PLAIN, face, type Plan } from '../../jernbanetorget/kit';
 import { Model, type P2 } from './kit';
@@ -83,7 +84,7 @@ function bed(m: Model, x: number, z: number, w: number): void {
 /** Cast-iron standard with five globes. */
 function lamp(m: Model, u: number, v: number): void {
   m.tube([{ p: [u, G - 0.5, v], r: 0.2 }, { p: [u, G + 0.7, v], r: 0.17 }, { p: [u, G + 0.8, v], r: 0.09 }, { p: [u, G + 3.7, v], r: 0.06 }, { p: [u, G + 4.5, v], r: 0.05 }], IRON, 8);
-  m.egg([u, G + 4.75, v], [0.24, 0.24, 0.24], '#f4f1e6', 0, 10);
+  m.egg([u, G + 4.75, v], [0.24, 0.24, 0.24], '#f4f1e6', 0, 10); lamps.add(u + ORIGIN.x, G + 4.4, ORIGIN.z - v, { power: 1.1, reach: 1.25 });
   for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4, e: P2 = [u + Math.cos(a) * 0.62, v + Math.sin(a) * 0.62]; m.tube([{ p: [u, G + 3.45, v], r: 0.035 }, { p: [e[0], G + 3.55, e[1]], r: 0.035 }, { p: [e[0], G + 3.85, e[1]], r: 0.05 }], IRON, 4); m.egg([e[0], G + 4.1, e[1]], [0.22, 0.22, 0.22], '#f4f1e6', 0, 8); }
 }
 

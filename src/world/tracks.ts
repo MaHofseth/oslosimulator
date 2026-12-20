@@ -1,17 +1,22 @@
 import { suburban } from '../sim/rules';
+import { Kind } from '../shade/lamps';
 import type { EdgeData, NetworkData } from '../map';
 import { inside } from './index2d';
 import type { Platform } from './stops/layout';
 import { yard } from './areas/oslos/plan';
 import { inBox as sinsen } from './areas/sinsen/land';
+import { deckHeight } from './decks';
 import { buried, roof } from './land';
 import { Mesher, rgb, type Part, type RGB, type SignalPost, type Switch, type Vec } from './mesh';
 
 export const WIRE = 5.6, GAUGE = 1.435;
-/** How high the wire hangs over the rails, which climb `rise` a metre here: lower under low bridges and in tunnels, and gently down to them. */
+/** How high the wire hangs over the rails, which climb `rise` a metre here: lower under low bridges and in tunnels, and gently down to them, so that it starts to sink 16 m before. */
 export function wireOver(p: Pose, rise = 0): number {
   let low = WIRE;
-  for (let d = -16; d <= 16; d += 2) { const y = p.y + rise * d, r = roof(p.x + p.dx * d, p.z + p.dz * d, y + 2); if (r !== undefined) low = Math.min(low, r - y - 0.12 + Math.max(0, Math.abs(d) - 2) * 0.03); }
+  for (let d = -16; d <= 16; d += 2) {
+    const y = p.y + rise * d, r = roof(p.x + p.dx * d, p.z + p.dz * d, y + 2); if (r === undefined) continue;
+    const under = r - y - 0.12; low = Math.min(low, under + Math.max(0, Math.abs(d) - 2) * Math.max(0.03, (WIRE - under) / 14));
+  }
   return low;
 }
 /** Nothing may stand closer than this to the middle of any track. */
@@ -234,7 +239,7 @@ export class Tracks {
 
   /** A speed sign on its post: yellow and square on suburban track, a round road sign elsewhere. */
   private sign(props: Mesher, signs: Mesher, p: Pose, side: number, limit: number, near: Surroundings): void {
-    const [x, , z] = beside(p, side), foot = Math.min(p.y, near.height(x, z)) - 0.2, up = p.y + 2.5, h = 0.31;
+    const [x, , z] = beside(p, side), foot = Math.min(p.y, deckHeight(x, z, p.y) ?? near.height(x, z)) - 0.2, up = p.y + 2.5, h = 0.31;
     props.post(x + p.dx * 0.05, foot, z + p.dz * 0.05, 0.035, up + h - foot, STEEL);
     const at = (r: number, u: number): Vec => [x - p.dz * r, up + u, z + p.dx * r];
     const cellAt = Math.max(0, Math.min(15, Math.round(limit / 5) - 1)), u = (cellAt % 4) / 4, road = !suburban(p.x, p.z), v = 1 - (Math.floor(cellAt / 4) + (road ? 4 : 0)) / 8;
@@ -250,16 +255,18 @@ export class Tracks {
   build(key: string, x0: number, z0: number, near: Surroundings): {
     rails?: Part; props?: Part; signs?: Part; lights?: Part; wires?: Part; signals: SignalPost[];
     points?: { open: Part; closed: Float32Array; switches: Switch[] };
+    /** Lamps in its tunnels, as rows for src/shade/lamps.ts. */
+    lamps: number[];
   } {
-    const rails = new Mesher(x0, z0), props = new Mesher(x0, z0), signs = new Mesher(x0, z0, true), lights = new Mesher(x0, z0), wire: number[] = [];
+    const rails = new Mesher(x0, z0), props = new Mesher(x0, z0), signs = new Mesher(x0, z0, true), lights = new Mesher(x0, z0), wire: number[] = [], lamps: number[] = [];
     const line = (a: Vec, b: Vec) => wire.push(a[0] - x0, a[1], a[2] - z0, b[0] - x0, b[1], b[2] - z0);
     const runs = this.runs.get(key) ?? [];
     for (const r of runs) {
       const e = this.net.edges[r.edge];
       this.rail(rails, r);
       for (let i = r.from; i < r.to; i += 4) { const a = this.at(r.edge, i), b = this.at(r.edge, Math.min(r.to, i + 4)); line(beside(a, 0, wireOver(a, this.rise(r.edge, i))), beside(b, 0, wireOver(b, this.rise(r.edge, Math.min(r.to, i + 4))))); }
-      if (e.tunnel) { if (!sinsen(e.p[0], e.p[1])) this.tunnel(props, lights, r); } // those have a model of their own
-      else if (e.bridge) this.bridge(props, r, near);
+      if (e.tunnel) { if (!sinsen(e.p[0], e.p[1])) this.tunnel(props, lights, r, lamps); } // those have a model of their own
+      else if (e.bridge && deckHeight(e.p[0], e.p[1], e.y[0]) === undefined) this.bridge(props, r, near); // or on a road bridge: see decks.ts
     }
 
     /** Every post put up so far, the most important first. */
@@ -267,7 +274,7 @@ export class Tracks {
     for (const index of this.signals.get(key) ?? []) {
       const s = this.net.signals[index], own = this.pose(s.edge, s.s, s.dir);
       const { p, side } = this.spot(s.edge, s.s, s.dir, [2.15, 2.6, 3.2, 4, 5, 6, -2.15, -2.8, -3.6], near, taken, { shifts: [0, 1, 2, 4, 6] }) ?? { p: own, side: 2.15 };
-      const [x, , z] = beside(p, side), foot = Math.min(p.y, near.height(x, z)) - 0.2;
+      const [x, , z] = beside(p, side), foot = Math.min(p.y, deckHeight(x, z, p.y) ?? near.height(x, z)) - 0.2;
       props.post(x + p.dx * 0.12, foot, z + p.dz * 0.12, 0.05, p.y + 2.6 - foot, STEEL);
       props.box(x + p.dx * 0.1, p.y + 2.52, z + p.dz * 0.1, p.dx, p.dz, 0.42, 1.15, 0.2, DARK);
       signals.push({ index, x, y: p.y + 3.1, z, dx: p.dx, dz: p.dz });
@@ -297,7 +304,7 @@ export class Tracks {
       const [x, , z] = beside(p, side);
       if (standing.some((_, k) => k % 2 === 0 && Math.hypot(standing[k] - x, standing[k + 1] - z) < 8)) continue;
       standing.push(x, z);
-      const foot = Math.min(near.height(x, z), p.y) - 0.3;
+      const foot = Math.min(deckHeight(x, z, p.y) ?? near.height(x, z), p.y) - 0.3;
       props.post(x, foot, z, 0.11, p.y + 6.6 - foot, STEEL);
       // The arm runs from the pole to just past the wire; it is a box lying across the track.
       if (Math.abs(side) < 6) {
@@ -308,7 +315,7 @@ export class Tracks {
       line(beside(p, 0, 6), beside(p, 0, WIRE));
     }
 
-    return { rails: rails.part(), props: props.part(), signs: signs.part(), lights: lights.part(), signals, points: this.points(key, x0, z0),
+    return { rails: rails.part(), props: props.part(), signs: signs.part(), lights: lights.part(), signals, lamps, points: this.points(key, x0, z0),
       wires: wire.length ? { pos: new Float32Array(wire), sphere: [250, 60, 250, 450] } : undefined };
   }
 
@@ -404,7 +411,7 @@ export class Tracks {
     return out;
   }
 
-  private tunnel(out: Mesher, lights: Mesher, r: Run): void {
+  private tunnel(out: Mesher, lights: Mesher, r: Run, lamps: number[]): void {
     const e = this.net.edges[r.edge], sections = this.sections(r, 2.6), n = e.y.length - 1;
     for (let k = 1; k < sections.length; k++) {
       const a = sections[k - 1], b = sections[k];
@@ -419,7 +426,7 @@ export class Tracks {
       }
       if ((r.from + k) % 6 === 0) {
         const [x, y, z] = beside(b.p, b.right.end ? b.right.w - 0.5 : 0, CEILING - 0.12);
-        lights.box(x, y, z, b.p.dx, b.p.dz, 0.16, 0.08, 1.4, LAMP);
+        lights.box(x, y, z, b.p.dx, b.p.dz, 0.16, 0.08, 1.4, LAMP); lamps.push(x, y, z, b.p.dx, b.p.dz, Kind.tunnel, 0, 0);
       }
     }
     // Portal faces where the tunnel meets open track.

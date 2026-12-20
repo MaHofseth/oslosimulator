@@ -25,6 +25,26 @@ class Riding {
   }
 }
 
+/** Shapes by the section they ride on, in metres back from the nose. Indicators: left, right. */
+type Shapes = readonly (readonly [section: number, add: (m: Mesher) => void])[];
+export interface Lamps { low: Shapes; high: Shapes; brake: Shapes; turn: readonly [Shapes, Shapes] }
+
+const disc = (r: number, hex: string) => (m: Mesher) => { for (const s of [-0.8, 0.8]) m.add(new THREE.CircleGeometry(r, 22), hex, nose(s, 0.03)); };
+/** The outer half of the ring, seen from in front: to the left on the tram's right side. */
+const half = (s: number) => new THREE.RingGeometry(0.153, 0.178, 18, 1, s > 0 ? Math.PI / 2 : -Math.PI / 2, Math.PI);
+const turning = (side: number): Shapes => [
+  [0, (m) => { m.add(half(side), '#ffa21f', nose(side * 0.8, 0.03)); const v = skin(side * 2.2, 0.93, 0.012); m.box(0.02, 0.06, 0.13, '#ffa21f', v.x, v.y, v.z * K, 0, side * 0.1); }],
+  [4, (m) => { m.add(half(-side), '#ffa21f', BACK.clone().multiply(nose(-side * 0.8, 0.03))); const v = skin(-side * 2.2, 0.93, 0.012); m.add(new THREE.BoxGeometry(0.02, 0.06, 0.13), '#ffa21f', BACK.clone().multiply(at(v.x, v.y, v.z * K, 0, -side * 0.1))); }],
+  ...[1, 3].map((i) => [i, (m: Mesher) => void m.box(0.02, 0.06, 0.13, '#ffa21f', side * (HALF + 0.004), 0.93, SECTIONS[i].centre * K)] as const),
+];
+export const SL18_LAMPS: Lamps = {
+  low: [[0, disc(0.082, '#fff6dd')]], high: [[0, disc(0.114, '#ffffff')]], turn: [turning(-1), turning(1)],
+  brake: [[4, (m) => {
+    for (const s of [-0.8, 0.8]) m.add(half(s), '#ff2a18', BACK.clone().multiply(nose(s, 0.03))).add(new THREE.CircleGeometry(0.1, 20), '#ff3a22', BACK.clone().multiply(nose(s, 0.031)));
+    const v = skin(1e-6, 2.94, 0.02); m.add(new THREE.BoxGeometry(0.4, 0.045, 0.014), '#ff3a22', BACK.clone().multiply(at(v.x, v.y, v.z * K, 0.4)));
+  }]],
+};
+
 export class Lights {
   readonly group = new THREE.Group();
   private readonly low: THREE.SkinnedMesh;
@@ -33,22 +53,9 @@ export class Lights {
   /** Left, right. */
   private readonly turn: THREE.SkinnedMesh[];
 
-  constructor(skeleton: THREE.Skeleton) {
-    const disc = (r: number, hex: string) => (m: Mesher) => { for (const s of [-0.8, 0.8]) m.add(new THREE.CircleGeometry(r, 22), hex, nose(s, 0.03)); };
-    // The outer half of the ring, seen from in front: to the left on the tram's right side.
-    const half = (s: number) => new THREE.RingGeometry(0.153, 0.178, 18, 1, s > 0 ? Math.PI / 2 : -Math.PI / 2, Math.PI);
-    this.low = new Riding().on(0, disc(0.082, '#fff6dd')).build(skeleton);
-    this.high = new Riding().on(0, disc(0.114, '#ffffff')).build(skeleton);
-    this.brake = new Riding().on(4, (m) => {
-      for (const s of [-0.8, 0.8]) m.add(half(s), '#ff2a18', BACK.clone().multiply(nose(s, 0.03))).add(new THREE.CircleGeometry(0.1, 20), '#ff3a22', BACK.clone().multiply(nose(s, 0.031)));
-      const v = skin(1e-6, 2.94, 0.02); m.add(new THREE.BoxGeometry(0.4, 0.045, 0.014), '#ff3a22', BACK.clone().multiply(at(v.x, v.y, v.z * K, 0.4)));
-    }).build(skeleton);
-    this.turn = [-1, 1].map((side) => {
-      const r = new Riding().on(0, (m) => { m.add(half(side), '#ffa21f', nose(side * 0.8, 0.03)); const v = skin(side * 2.2, 0.93, 0.012); m.box(0.02, 0.06, 0.13, '#ffa21f', v.x, v.y, v.z * K, 0, side * 0.1); });
-      r.on(4, (m) => { m.add(half(-side), '#ffa21f', BACK.clone().multiply(nose(-side * 0.8, 0.03))); const v = skin(-side * 2.2, 0.93, 0.012); m.add(new THREE.BoxGeometry(0.02, 0.06, 0.13), '#ffa21f', BACK.clone().multiply(at(v.x, v.y, v.z * K, 0, -side * 0.1))); });
-      for (const i of [1, 3]) r.on(i, (m) => m.box(0.02, 0.06, 0.13, '#ffa21f', side * (HALF + 0.004), 0.93, SECTIONS[i].centre * K));
-      return r.build(skeleton);
-    });
+  constructor(skeleton: THREE.Skeleton, lamps: Lamps = SL18_LAMPS) {
+    const make = (shapes: Shapes) => { const r = new Riding(); for (const [section, add] of shapes) r.on(section, add); return r.build(skeleton); };
+    this.low = make(lamps.low); this.high = make(lamps.high); this.brake = make(lamps.brake); this.turn = lamps.turn.map(make);
     this.group.add(this.low, this.high, this.brake, ...this.turn);
   }
 

@@ -1,3 +1,4 @@
+import { rooms } from '../../../shade/rooms';
 import * as THREE from 'three';
 import type { Weather } from '../../../sim/tram';
 import { noise } from '../../landmarks/builder';
@@ -152,5 +153,5 @@ export function paint(o: THREE.MeshStandardMaterialParameters = {}, snowy = 1): 
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `paint${snowy}`;
-  return m;
+  return rooms(m, { pane: 'glass', many: 0.7, strength: 0.5 });
 }

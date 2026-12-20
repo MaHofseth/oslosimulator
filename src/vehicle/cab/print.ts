@@ -52,7 +52,7 @@ const SIGNS: Record<string, (c: C) => void> = {
 };
 
 /** A cap in its square: plastic when dark, glowing when lit. */
-function drawCap(c: C, [x, y, w]: Rect, colour: Colour, id: string, lit: boolean): void {
+export function drawCap(c: C, [x, y, w]: Rect, colour: Colour, id: string, lit: boolean, text?: string): void {
   c.save(); c.beginPath(); c.rect(x, y, w, w); c.clip(); c.translate(x + w / 2, y + w / 2); c.scale(w / 2, w / 2);
   const g = c.createRadialGradient(0, lit ? 0 : -0.35, 0.05, 0, 0, 1);
   if (lit) { g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, LIT[colour]); g.addColorStop(0.85, LIT[colour]); g.addColorStop(1, CAP[colour]); }
@@ -60,7 +60,7 @@ function drawCap(c: C, [x, y, w]: Rect, colour: Colour, id: string, lit: boolean
   c.fillStyle = g; c.fillRect(-1, -1, 2, 2);
   if (!lit) { c.fillStyle = 'rgb(0 0 0 / .18)'; c.fillRect(-1, -1, 2, 2); }
   c.fillStyle = c.strokeStyle = colour === 'white' ? '#33383a' : 'rgb(12 12 12 / .88)'; c.lineWidth = 0.09; c.lineJoin = 'round';
-  c.save(); c.scale(0.92, 0.92); SIGNS[id]?.(c); c.restore();
+  c.save(); c.scale(0.92, 0.92); if (text) word(c, text, text.length > 4 ? 0.42 : text.length > 2 ? 0.6 : 0.9); else SIGNS[id]?.(c); c.restore();
   c.restore();
 }
 

@@ -10,7 +10,7 @@ import { PLACES } from './bislett/places';
 import { Town, corners, drape, type Place, type Site, type Skin, type Work } from './bislett/kit';
 import { panes, signs } from './bislett/textures';
 import type { KarlJohan } from './karljohan';
-import { setts, windows } from './karljohansgate/textures';
+import { setts, SHOWN, windows } from './karljohansgate/textures';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, SMALL = 220;
 const LAYERS: Layer[] = ['brick', 'yellow', 'stone', 'glass', 'decal', 'top'];
@@ -65,8 +65,8 @@ export class Bislett implements Area {
     const make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
     const own = panes(); yield; const words = signs(); yield; const shared = windows(); yield; const sett = setts(); yield;
     this.mat ??= {
-      ...this.square.mat, glass: rooms(make({ map: own, roughness: 0.3 })), panes: rooms(make({ map: shared, roughness: 0.3 })),
-      decal: make({ map: words, transparent: true, alphaTest: 0.02, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
+      ...this.square.mat, glass: rooms(make({ map: own, roughness: 0.3 }), { shown: 'step(.25, vMapUv.x) * step(vMapUv.x, .75) * step(.28125, 1. - vMapUv.y) * step(1. - vMapUv.y, .4375)' }), panes: rooms(make({ map: shared, roughness: 0.3 }), { shown: SHOWN }),
+      decal: make({ map: words, transparent: true, alphaTest: 0.02, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
       sett: make({ map: sett, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
     };
     this.setWeather(this.weather);

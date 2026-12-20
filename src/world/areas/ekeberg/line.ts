@@ -56,6 +56,7 @@ export class Ground {
   private readonly stops: (readonly [x: number, z: number])[] = [];
   private readonly signals: [number, number][];
   private readonly homes: [number, number][] = [];
+  private readonly hedges = new Map<number, [number, number, number, number][]>();
 
   constructor(net: NetworkData, chunks: Iterable<ChunkData>, more: number[][] = []) {
     const add = <T>(m: Map<number, T[]>, x0: number, z0: number, x1: number, z1: number, v: T): void => { for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) { const k = x * 4096 + z, l = m.get(k); if (l) l.push(v); else m.set(k, [v]); } };
@@ -63,6 +64,7 @@ export class Ground {
     for (const c of chunks) {
       for (const r of c.roads) for (let i = 0; i + 3 < r.p.length; i += 2) { const [ax, az, bx, bz] = r.p.slice(i, i + 4), half = r.w / 2, e = half + 4; if (inside(ax, az)) add(this.roads, Math.min(ax, bx) - e, Math.min(az, bz) - e, Math.max(ax, bx) + e, Math.max(az, bz) + e, { ax, az, bx, bz, half, foot: r.t !== 'r' }); }
       for (const b of c.buildings) if (inside(b.p[0], b.p[1])) house(b.p);
+      for (const { p } of c.hedges ?? []) for (let i = 0; i + 3 < p.length; i += 2) { const [ax, az, bx, bz] = p.slice(i, i + 4); if (inside(ax, az)) add(this.hedges, Math.min(ax, bx) - 8, Math.min(az, bz) - 8, Math.max(ax, bx) + 8, Math.max(az, bz) + 8, [ax, az, bx, bz]); }
     }
     more.forEach(house);
     for (const e of net.edges) if (!e.tunnel) for (let i = 0; i < e.y.length; i++) { const x = e.p[2 * i], z = e.p[2 * i + 1]; if (inside(x, z)) add(this.rails, x - 8, z - 8, x + 8, z + 8, [x, z]); }
@@ -82,6 +84,8 @@ export class Ground {
   /** Is anybody at home within so many metres? */
   lived(x: number, z: number, r: number): boolean { return this.homes.some(([a, c]) => Math.abs(a - x) < r && Math.abs(c - z) < r); }
   house(x: number, z: number): number { let b = 3; for (const p of this.houses.get(key(x, z)) ?? []) b = Math.min(b, outline(p, x, z)); return b; }
+  /** Metres to the nearest hedge or fence that is measured and stands on the map, up to 8. */
+  hedge(x: number, z: number): number { let b = 8; for (const [ax, az, bx, bz] of this.hedges.get(key(x, z)) ?? []) b = Math.min(b, segment(x, z, ax, az, bx, bz)); return b; }
   /** Metres to the track beside the nearest platform. */
   stop(x: number, z: number): number { let b = 50; for (const [a, c] of this.stops) b = Math.min(b, Math.hypot(a - x, c - z)); return b; }
   signal(x: number, z: number): number { let b = 50; for (const [a, c] of this.signals) b = Math.min(b, Math.hypot(a - x, c - z)); return b; }

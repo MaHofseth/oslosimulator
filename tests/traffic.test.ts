@@ -1,3 +1,4 @@
+import { driven } from '../src/world/street/roads';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChunkData, NetworkData } from '../src/map';
@@ -9,7 +10,7 @@ import { Traffic } from '../src/world/traffic';
 import type { Street, TramView } from '../src/world/traffic/drivers';
 
 const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8')), network = new Network(net);
-const streets = new Map<string, Street[]>(net.chunks.map((k) => [k, (JSON.parse(readFileSync(`public/map/chunks/${k}.json`, 'utf8')) as ChunkData).roads.filter((r) => r.t === 'r' && r.w >= 5.5 && r.p.length >= 4)]));
+const streets = new Map<string, Street[]>(net.chunks.map((k) => [k, (JSON.parse(readFileSync(`public/map/chunks/${k}.json`, 'utf8')) as ChunkData).roads.filter(driven)]));
 /** Repeatable chance. */
 const dice = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 

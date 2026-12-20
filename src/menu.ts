@@ -9,14 +9,14 @@ import type { Weather } from './sim/tram';
 
 export { color, onColor, pairs } from './menumap';
 export type { CarShift } from './pick';
-export type Livery = 'standard' | 'christmas';
+export type Livery = 'standard' | 'sl95' | 'sl79' | 'christmas';
 const VAN = '#f0692b';
 const WEATHER: [Weather, string][] = [['clear', 'Dry'], ['rain', 'Rain'], ['snow', 'Snow']];
 /** How dark it is, as Sky.setTime wants it. */
 export const DARK = { day: 0, evening: 0.5, night: 1 } as const;
 export type Time = keyof typeof DARK;
 const TIMES: [Time, string][] = [['day', 'Day'], ['evening', 'Evening'], ['night', 'Night']];
-const TRAMS: [Livery, string][] = [['standard', 'SL18'], ['christmas', 'Juletrikken']];
+const TRAMS: [Livery, string][] = [['standard', 'SL18'], ['sl95', 'SL95'], ['sl79', 'SL79'], ['christmas', 'Juletrikken']];
 const FREE_NOTE = 'Any track in town, you set the points', VAN_NOTE = 'Your own van, and a tram to look after';
 /** Lines that do not run in real life. Their badge is an outline, as line 15 took over the colour of 11. */
 const CLOSED_NOTE = 'Closed in real life, open here';

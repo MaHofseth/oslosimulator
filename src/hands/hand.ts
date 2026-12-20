@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { ARM, BENDS, FINGERS, joints, LONG, type Motion } from './waves';
 
 type Ring = [x: number, y: number, z: number, across: number, up: number, color: string];
-const SKIN = '#d9a98a', CREASE = '#c08467', TIP = '#e0a084', NAIL = '#e9bda8', CLOTH = '#1c2533', FOLD = '#141b26', BRAID = '#94783c', SHIRT = '#dfe3e6';
+const SKIN = '#d9a98a', CREASE = '#c08467', TIP = '#e0a084', NAIL = '#e9bda8', CLOTH = '#1f2531', FOLD = '#151922', SHIRT = '#e9edf1';
 /** The skin over a bent joint, and in the fold of a straight one. */
 const KNUCKLE = '#d39e80', FOLDED = '#cb9274';
 const UP = new THREE.Vector3(0, 1, 0);
@@ -88,7 +88,6 @@ const START = [[0.4, -0.9], [0.8, -0.55]], END = [[0.8, 0.55], [0.4, 0.9], [0.12
 const SLEEVE: readonly (readonly (readonly [along: number, r: number, color: string])[])[] = [
   [[0, 0.033, SHIRT], [0.016, 0.0335, SHIRT]],
   [[0.01, 0.035, FOLD], [0.0105, 0.039, CLOTH], [0.048, 0.04, CLOTH], [0.05, 0.0375, FOLD], [0.07, 0.041, CLOTH], [0.095, 0.0415, FOLD], [0.12, 0.0445, CLOTH], [0.16, 0.0455, FOLD], [0.23, 0.05, CLOTH]],
-  [[0.035, 0.0405, BRAID], [0.039, 0.0406, BRAID]],
 ];
 
 /** Round the grip of a pistol that points ahead, with the forefinger on the guard. */

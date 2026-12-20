@@ -1,3 +1,4 @@
+import { lamps } from '../../../shade/lamps';
 import * as THREE from 'three';
 import { area, face, grow, walls } from '../../jernbanetorget/kit';
 import type { Cell, Face, Layer, Point } from '../../landmarks/builder';
@@ -86,7 +87,7 @@ export class Town extends Works {
     this.panel('decal', f, x - (high * wide) / 2, x + (high * wide) / 2, y, y + high, out, css, 1, cell); }
   /** A street lamp with one arm reaching dx, dz, or a globe on a post. */
   lamp(x: number, z: number, g: number, h: number, dx = 0, dz = 0, css = '#2c302f'): void {
-    const v = -z;
+    const v = -z; lamps.add(x + dx, g + h + 0.15, z + dz, { reach: h > 6 ? 1.35 : 1 });
     this.lathe('stone', [x, v], [[0.14, g - 0.3], [0.12, g + 1.2], [0.07, g + 1.3], [0.05, g + h]], css, 6);
     if (!dx && !dz) { this.egg([x, g + h + 0.2, v], [0.22, 0.24, 0.22], '#f4efdc', 0, 8); return; }
     this.tube([{ p: [x, g + h, v], r: 0.05 }, { p: [x + dx * 0.4, g + h + 0.5, v - dz * 0.4], r: 0.045 }, { p: [x + dx, g + h + 0.45, v - dz], r: 0.04 }], css, 5);

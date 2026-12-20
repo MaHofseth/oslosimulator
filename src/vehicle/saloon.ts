@@ -99,7 +99,7 @@ function section(i: 0 | 1 | 2): { lit: THREE.BufferGeometry; screens: THREE.Buff
 let parts: ReturnType<typeof section>[] | undefined;
 
 /** Which stops come next, on every screen on board. */
-class Display {
+export class Display {
   private readonly made = canvasTexture(512, 256);
   readonly texture = this.made.texture;
   private shown = '';

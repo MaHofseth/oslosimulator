@@ -1,4 +1,5 @@
 /** Sinsenkrysset: levels that fit together, room for the tram, and cars, van and walker on the right one. */
+import { driven } from '../src/world/street/roads';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CityGround } from '../src/car/ground';
@@ -70,6 +71,13 @@ describe('the ground there', () => {
       expect(Math.abs(next - q.y), `${d.plan.name} at ${s}`).toBeLessThan(0.45);
     }
   });
+  it('has no mound of land where Ring 3 comes off its viaduct', () => {
+    const d = decks.find((d) => d.plan.name.startsWith('Ring 3 over'))!, q = d.at(0);
+    for (let side = -q.l + 1; side < q.r - 1; side++) for (const on of [-6, -3, -1, 0.5, 2, 5]) {
+      const x = q.x - q.dx * on - q.dz * side, z = q.z - q.dz * on + q.dx * side;
+      expect(height(x, z) - (on < 0 ? deckHeight(x, z, 110.2) ?? 110 : q.y), `${on}, ${side}`).toBeLessThan(on < 0 ? 0 : 0.27);
+    }
+  });
   it('lets the bridges clear the roads under them', () => {
     for (const p of RING3.deck.stations) for (const o of [-8, -5, 5, 8]) { const [x, , z] = out(p, o), top = roof(x, z, p.y + 1); if (top !== undefined) expect(top - p.y).toBeGreaterThan(4.5); }
     for (const d of decks) for (const q of d.stations) if (q.s > 3 && q.s < d.length - 3) expect(q.y - height(q.x, q.z), `${d.plan.name} at ${q.s}`).toBeGreaterThan(0.05);
@@ -87,7 +95,7 @@ describe('whoever moves about there', () => {
     for (const d of decks) for (let s = 1; s < d.length - 1; s += 2) { const p = d.at(s); expect(g.height(p.x, p.z, p.y + 0.3)).toBeCloseTo(p.y, 0); }
   });
   it('drives cars, bicycles and scooters along the bridges at their height, and on Ring 3 below', () => {
-    const streets = (x: number, z: number): Street[] => chunk(x, z).roads.filter((r) => r.t === 'r' && r.w >= 5.5 && r.p.length >= 4);
+    const streets = (x: number, z: number): Street[] => chunk(x, z).roads.filter(driven);
     let seed = 1; const random = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     const d = new Drivers({ streets, height: (x, z, y) => (y === undefined ? undefined : deckHeight(x, z, y)) ?? height(x, z), bridge: streetHeight, blocked: () => false, tracks: [] }, random);
     const tram = { body: [{ x: 0, y: 0, z: 0 }], ahead: [], dx: 1, dz: 0, v: 0 }, last = new Map<unknown, number>(); let high = 0, low = 0; const kinds = new Set<string>();
@@ -102,6 +110,12 @@ describe('whoever moves about there', () => {
       }
     }
     expect(high).toBeGreaterThan(50); expect(low).toBeGreaterThan(50); expect(kinds.size).toBe(4);
+  });
+  it('lets a bicycle all the way round the roundabout, with no railing of the cutting across it', () => {
+    for (const d of decks.filter((d) => d.plan.name.startsWith('Roundabout'))) for (let s = -6; s <= d.length + 6; s += 0.5) for (const side of [-3, 0, 3]) {
+      const q = d.at(Math.max(0, Math.min(d.length, s))), on = s - q.s, x = q.x + q.dx * on - q.dz * side, z = q.z + q.dz * on + q.dx * side;
+      expect(walls.touch(x, z, 0.4, q.y + 0.4, q.y + 1.8), `${d.plan.name} at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeUndefined();
+    }
   });
   it('finds no street painted on the ground under a bridge', () => {
     const bridge = [3268.2, -2208.6, 3184.6, -2136.8, 3109.4, -2073, 3057.3, -2026.7]; expect(grounded(bridge).flat().length).toBeLessThan(12);

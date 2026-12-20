@@ -3,9 +3,8 @@ import * as THREE from 'three';
 import type { NetworkData } from '../map';
 import { TRAM } from '../sim/tram';
 import type { Platform } from '../world/stops/layout';
-import { CUTS } from '../world/areas/sinsen/cuts';
-import { surface } from '../world/areas/sinsen/land';
 import { DECKS } from '../world/decks';
+import { SITES, surface } from '../world/land';
 import { walks } from '../world/sidewalks/walks';
 import type { Street, TramView } from '../world/traffic/drivers';
 import { CityGround, KERBS } from './ground';
@@ -31,7 +30,7 @@ export class Around {
     this.ground = new CityGround(net, platforms, (x, z) => { const h = city.height(x, z); return h === undefined ? undefined : h + walks.rise(x, z, true); });
     // Parapets and columns of road bridges, and the walls of cuttings and tunnels, up to the railing on top.
     for (const d of DECKS) { const low = Math.min(...d.stations.map((q) => q.y)) - 14; d.walls(this.ground.walls, net, () => low); }
-    for (const c of CUTS) c.walls(this.ground.walls, net, (x, z, y) => surface(x, z, y));
+    for (const { cuts } of SITES) for (const c of cuts) c.walls(this.ground.walls, net, (x, z, y) => surface(x, z, y));
     for (const m of trams) {
       const corner = (x: number, z: number) => new THREE.Vector3(x, 0, z).applyMatrix4(m), ring = [corner(-HALF_TRAM, 0), corner(HALF_TRAM, 0), corner(HALF_TRAM, TRAM.length), corner(-HALF_TRAM, TRAM.length)];
       ring.forEach((a, i) => { const b = ring[(i + 1) % 4]; this.ground.walls.add(net, a.x, a.z, b.x, b.z, a.y, a.y + 3.5); });
@@ -58,7 +57,7 @@ export class Around {
     if (dt !== 'now' && (last.left -= dt) > 0 && Math.hypot(at.x - last.x, at.z - last.z) < LOOK) return;
     this.looked = { x: at.x, z: at.z, left: 1 };
     for (const o of walls.owners()) if (o instanceof THREE.Mesh && this.away(o, at) > WALLS * 2) walls.remove(o);
-    for (const chunk of this.city.group.children) for (const o of chunk.children) if (o instanceof THREE.InstancedMesh && !walls.has(o) && this.away(o, at) < TREES) {
+    for (const chunk of this.city.group.children) for (const o of chunk.children) if (o instanceof THREE.InstancedMesh && !o.userData.from && !walls.has(o) && this.away(o, at) < TREES) { // those with a `from` are the same trees once more, for far away
       o.updateWorldMatrix(true, false);
       const m = o.instanceMatrix.array, e = o.matrixWorld.elements;
       for (let i = 0; i < o.count * 16; i += 16) walls.addPost(o, m[i + 12] + e[12], m[i + 14] + e[14], m[i + 13] + e[13], m[i + 13] + e[13] + 3);

@@ -1,3 +1,4 @@
+import { lamps } from '../../../shade/lamps';
 import { walls } from '../../jernbanetorget/kit';
 import { figure, noise, type Builder, type Face, type Point } from '../../landmarks/builder';
 import { PLAIN, type Works } from '../karljohan/kit';
@@ -110,6 +111,7 @@ export function axis(b: Works, things: Works, y: Height): void {
 
 /** Square granite pillar with a tall iron lantern. */
 function lamp(b: Works, x: number, w: number, g: number): void {
+  lamps.add(x, g + 3.1, -w, { power: 0.7 });
   b.box('stone', [x - 0.6, w - 0.6, x + 0.6, w + 0.6], g - 1, g + 2.1, GRANITE); b.box('stone', [x - 0.72, w - 0.72, x + 0.72, w + 0.72], g + 2.1, g + 2.3, '#c4c1b9');
   for (const [du, dv] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) b.panel('decal', { u: x - du * 0.42 + dv * 0.42, v: w - dv * 0.42 - du * 0.42, du, dv, len: 0.84 }, 0, 0.84, g + 2.3, g + 3.9, 0, '#ffffff', 1, DECAL.lamp);
   b.box('stone', [x - 0.5, w - 0.5, x + 0.5, w + 0.5], g + 3.9, g + 4.05, IRON); b.lathe('stone', [x, w], [[0.5, g + 4.05], [0.02, g + 4.5]], IRON, 4);

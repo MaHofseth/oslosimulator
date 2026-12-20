@@ -5,6 +5,7 @@ import { autopilot } from '../src/sim/autopilot';
 import { clash, Fleet, inOslo, shapeOf, type Timetable } from '../src/sim/fleet';
 import { Network } from '../src/sim/network';
 import { Service } from '../src/sim/service';
+import { toStop } from '../src/sim/travel';
 
 describe.skipIf(!existsSync('public/map/timetable.json'))('other trams', () => {
   const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8')), table: Timetable = JSON.parse(readFileSync('public/map/timetable.json', 'utf8'));
@@ -51,6 +52,45 @@ describe.skipIf(!existsSync('public/map/timetable.json'))('other trams', () => {
     }
     const fleet = new Fleet(network, table, seeded()); fleet.begin(at(8), { line: '12', dir: 0 }, [0, 60]); expect(fleet.planned).toBeUndefined();
   }, 60000);
+  it('never hold the player up for long, whether they are early, waiting to leave or at the end of their trip', () => {
+    // Where the player once stood for a minute: behind trams with time to spare, and behind one that had arrived at the terminus.
+    const held: string[] = [];
+    for (const [line, dir, stop] of [['11', 1, 17], ['17', 1, 6], ['13', 0, 15], ['19', 1, 8], ['12', 0, 6], ['15', 1, 27], ['17', 1, 24], ['11', 0, 25]] as const) for (const hour of [8, 16]) {
+      const fleet = new Fleet(network, table, seeded()), me = new Service(network, { kind: 'line', line, dir }, 'clear', seeded());
+      me.toggleDoors();
+      fleet.begin(at(hour), { line, dir }, me.timetable);
+      let still = 0, most = 0;
+      for (let t = 0; t < 260 && !me.finished; t += 0.1) {
+        if (Math.abs(t - 20) < 0.05) { toStop(me, stop); fleet.makeRoom(me); }
+        autopilot(me, fleet.ahead(me)); me.step(0.1); fleet.step(0.1, me, me.path.pose(me.tram.s));
+        const signal = me.nextSignal, red = signal && signal.aspect !== 'go' && signal.s - me.tram.s < 6;
+        still = me.tram.v === 0 && !me.tram.doorsOpen && !red ? still + 0.1 : 0; most = Math.max(most, still);
+      }
+      if (most > 30) held.push(`${line}/${dir} from stop ${stop} at ${hour}: ${most.toFixed(0)} s`);
+    }
+    expect(held).toEqual([]);
+  }, 60000);
+  it('are met on the right track by one that roams, also after it has turned round at the buffers', () => {
+    const used = new Set(net.lines.flatMap((l) => l.dirs.flatMap((d) => d.path.map((p) => `${p.edge}/${p.dir}`)))), turned: string[] = [];
+    for (const name of ['Forskningsparken', 'Skøyen']) for (const site of net.stops.filter((q) => q.name === name)) {
+      const me = new Service(network, { kind: 'free', depot: 'holtet', site: site.id }, 'clear', seeded()); let wrong = 0, ends = 0;
+      const round = me.changeEnds.bind(me); me.changeEnds = () => { const ok = round(); ends += +ok; return ok; };
+      while (me.time < 2400) { autopilot(me); me.step(0.1); const { edge, dir } = me.path.locate(me.tram.s); if (!used.has(`${edge}/${dir}`) && used.has(`${edge}/${-dir}`)) wrong += me.tram.v * 0.1; }
+      if (ends) turned.push(name); expect(wrong, `${name}, metres against the traffic`).toBeLessThan(60);
+    }
+    expect(new Set(turned).size).toBe(2);
+  }, 60000);
+  it('do not stand nose to nose with the player for ever', () => {
+    const fleet = new Fleet(network, table, seeded()), me = new Service(network, { kind: 'line', line: '12', dir: 0 }), eye = () => me.path.pose(me.tram.s);
+    fleet.begin(at(15));
+    for (let i = 0; i < 50; i++) fleet.step(0.1, me, eye());
+    // On the track of an oncoming tram, 80 m before it.
+    const other = fleet.runners.find((r) => !r.over && r.service.tram.s > 300)!, { path, tram } = other.service, l = path.locate(tram.s + 80);
+    me.leaveLine(); me.relocate({ edge: l.edge, dir: -l.dir as 1 | -1 }, l.dir === 1 ? network.edge(l).length - l.s : l.s);
+    fleet.makeRoom(me);
+    const { key } = other.trip; let still = 0;
+    for (let i = 0; i < 3000; i++) { autopilot(me, fleet.ahead(me)); me.step(0.1); fleet.step(0.1, me, eye()); if (me.tram.v === 0 && !me.tram.doorsOpen) still += 0.1; else still = 0; expect(still, key).toBeLessThan(60); }
+  });
   it('knows the day and the hour in Oslo, summer and winter', () => {
     expect(inOslo(new Date('2027-01-12T11:00:00Z'))).toEqual({ day: 0, seconds: 12 * 3600 });
     expect(inOslo(new Date('2027-07-17T11:00:00Z'))).toEqual({ day: 1, seconds: 13 * 3600 });

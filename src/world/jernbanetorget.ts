@@ -52,7 +52,7 @@ export class Jernbanetorget {
     this.mat.set('glass', rooms(make({ map: windows(), roughness: 0.38 })));
     this.mat.set('decal', make({ map: words, emissiveMap: words, emissive: '#ffffff', emissiveIntensity: 0.3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));
     this.mat.set('top', make({ map: rock, side: THREE.DoubleSide }));
-    this.mat.set('brick', make({ color: '#b9dcd8', roughness: 0.2, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }));
+    this.mat.set('brick', make({ color: '#b9dcd8', roughness: 0.2, transparent: true, opacity: 0.24, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }));
     this.group.position.set(ORIGIN.x, 0, ORIGIN.z);
     for (const [part, material] of this.mat) {
       const mesh = new THREE.Mesh(k.geometry(part), material);

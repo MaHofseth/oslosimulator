@@ -1,3 +1,4 @@
+import { lamps } from '../../../shade/lamps';
 import { figure, type Point } from '../../landmarks/builder';
 import { PLAIN, face, type Plan, type Works } from '../karljohan/kit';
 import type { Height } from './houses';
@@ -135,7 +136,7 @@ function gardens(o: Sets, y: Height): void {
   for (const [x, z, r] of BEDS) { const g = y(x, z) + 0.16; b.lathe('stone', [x, -z], [[r + 0.18, g - 0.7], [r + 0.18, g + 0.06], [r, g + 0.06]], PALE, 16); disc(b, 'stone', x, -z, g + 0.01, r, SMOOTH, '#4a3b2c', 16); disc(o.warm, 'decal', x, -z, g + 0.08, r, DECAL.flowers, '#ffffff', 16); disc(o.winter, 'decal', x, -z, g + 0.08, r, DECAL.heather, '#ffffff', 16); }
   for (const [x, z, t] of BENCHES) bench(b, x, z, y(x, z), t, true);
   for (const [x, z] of [[600.5, 576.5], [603.5, 583.8], [606.8, 564.5], [611.4, 588.4], [615, 562.4], [619.8, 586.9], [624.3, 568.1], [626.2, 575.7]]) { // old lamps in a ring
-    const g = y(x, z); b.lathe('stone', [x, -z], [[0.2, g - 0.3], [0.2, g + 0.3], [0.08, g + 0.6], [0.055, g + 3.2]], IRON, 7); b.lathe('stone', [x, -z], [[0.08, g + 3.2], [0.2, g + 3.65]], '#f4efdc', 6); b.lathe('stone', [x, -z], [[0.26, g + 3.65], [0.1, g + 3.85], [0.02, g + 4.05]], IRON, 6);
+    const g = y(x, z); b.lathe('stone', [x, -z], [[0.2, g - 0.3], [0.2, g + 0.3], [0.08, g + 0.6], [0.055, g + 3.2]], IRON, 7); b.lathe('stone', [x, -z], [[0.08, g + 3.2], [0.2, g + 3.65]], '#f4efdc', 6); b.lathe('stone', [x, -z], [[0.26, g + 3.65], [0.1, g + 3.85], [0.02, g + 4.05]], IRON, 6); lamps.add(x, g + 3.45, z, { power: 0.6, reach: 0.8 });
   }
   // Pomona by the cathedral: a bowl with a figure.
   const [x, z] = [1083.6, 710.2], g = y(x, z); ring(b, x, -z, 1.6, g - 0.5, g + 0.45, GRANITE); disc(b, 'glass', x, -z, g + 0.3, 1.65, GLASS.water, '#ffffff', 20); b.lathe('stone', [x, -z], [[0.5, g], [0.35, g + 1.1]], GRANITE, 8); figure(b, [x, g + 1.1, -z], 1.6, BRONZE, 1);

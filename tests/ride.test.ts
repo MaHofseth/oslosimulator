@@ -66,6 +66,9 @@ describe('riding', () => {
     // But not up a wall, and not into the fjord.
     const wall = go(fresh('bike', { height: (_, z) => (z < -6 ? 1.8 : 1), touch: () => undefined }), GO, 6); expect(wall.z).toBeGreaterThan(-6); expect(wall.v).toBeLessThan(0.5);
     const shore = go(fresh('bike', { height: (_, z) => (z < -6 ? 0.1 : 1), touch: () => undefined }), GO, 6); expect(shore.z).toBeGreaterThan(-6); go(shore, STOP, 4); expect(shore.z).toBeGreaterThan(-4.5);
+    // Along the water on a slope it comes away again, whichever way it points.
+    const bank: Ground = { height: (x) => 0.2 + x * 0.3, touch: () => undefined };
+    for (const yaw of [0, 0.4, 1.5, 3.1]) for (const turn of [1, -1]) { const r = new Ride('bike', bank); r.place(0.2, 0.26, 0, yaw); go(r, { ...GO, go: -1, turn }, 4); go(r, { ...GO, turn }, 8); expect(Math.hypot(r.x - 0.2, r.z), `${yaw} ${turn}`).toBeGreaterThan(0.6); expect(r.x).toBeGreaterThan(0.3); }
   });
   it('never gets through a wall or stuck at one, at any angle and with a slow computer', () => {
     const walls = new Walls(), box = [[-8, -8], [8, -8], [8, 8], [-8, 8]]; box.forEach(([x, z], i) => { const [a, b] = box[(i + 1) % 4]; walls.add('box', x, z, a, b, 0, 5); });

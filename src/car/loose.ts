@@ -1,15 +1,16 @@
 /**
  * The tram off its rails. One end is driven like a car in an arcade game, the front when going ahead and the rear when
- * backing: quick, glued to the street and easy to drift. Nothing real about that, but the rest is: five stiff sections with hinges between them, wheels under three, and those only roll the way
- * they point. So it bends through corners, and never stretches or comes apart whatever it runs into. No graphics here.
+ * backing: quick, glued to the street and easy to drift. Nothing real about that, but the rest is: stiff sections with hinges between them, wheels under some, and those only roll the way they
+ * point. So it bends through corners, and never stretches or comes apart whatever it runs into. No graphics here.
  */
 import { TRAM, type Weather } from '../sim/tram';
 import type { Pose } from '../sim/types';
+import { SL18, type Plan } from '../vehicle/plan';
 import { type Contact, type Controls, type Ground } from './physics';
 
-const G = 9.81, STEP = 0.25, LENGTH = TRAM.length;
-/** Metres behind the nose: nose, hinges and tail, and the middle of each bogie. The same as in vehicle/sl18.ts. */
-export const JOINTS = [0, 7.595, 14.72, 19.446, 26.571, LENGTH], AXLES = [5.27, 17.083, 28.896];
+const G = 9.81, STEP = 0.25;
+/** Metres behind the nose: nose, hinges and tail of an SL18, and the middle of each bogie. */
+export const JOINTS = [0, ...SL18.pivots, SL18.length], AXLES = SL18.axles.map(([, d]) => d);
 export const LOOSE = { accel: 8, power: 160, top: 150 / 3.6, reverse: 50 / 3.6, brake: 15, /** Sideways in a bend, m/s2: about 2.4 g. */ side: 24, radius: 10, /** Most a hinge bends. */ hinge: 0.85 };
 /** What the weather leaves of that. Enough to notice, never enough to be stuck or helpless. */
 const HOLD: Record<Weather, number> = { clear: 1, rain: 0.88, snow: 0.72 };
@@ -17,10 +18,8 @@ const HALF = 1.3, NOSE = 1.2, SHORE = 0.25; // metres: half its width, how far i
 const HOP = 0.55; // seconds in the air on leaving the rails, one section after the other
 const turned = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v: number, most: number) => Math.max(-most, Math.min(most, v));
 const lean = (from: number, to: number) => from + clamp(turned(to - from), LOOSE.hinge);
-/** The directions of the five sections, rearwards, from their hinges and ends. */
-const turns = (x: readonly number[], z: readonly number[]) => [0, 1, 2, 3, 4].map((i) => Math.atan2(x[i + 1] - x[i], z[i + 1] - z[i]));
-/** How near a wall a hinge may come, and by how much it may lean on it. The ends are round, so there it is the middle of that round that counts: `f` of the way to the `next` hinge. */
-const corner = (i: number) => { const round = i === 0 || i === 5, next = i === 0 ? 1 : 4; return { next, f: round ? NOSE / Math.abs(JOINTS[i] - JOINTS[next]) : 0, r: round ? HALF - 0.1 : 0.6, slack: round ? 0.12 : 0.42 }; };
+/** The directions of the sections, rearwards, from their hinges and ends. */
+const turns = (x: readonly number[], z: readonly number[]) => x.slice(1).map((v, i) => Math.atan2(v - x[i], z[i + 1] - z[i]));
 interface Bogie { x: number; z: number; /** Of the section on it, forwards. */ yaw: number }
 
 export class Loose {
@@ -35,7 +34,11 @@ export class Loose {
   /** Ran into something, at so many m/s. */
   onBump: (speed: number) => void = () => {};
   private bogies: Bogie[];
-  /** At each of JOINTS. */
+  /** The nose, the hinges and the tail, and the last of them; the section each bogie carries; and the bogie under each section, or -1 where it hangs. */
+  private readonly joints: readonly number[]; private readonly tail: number;
+  private readonly axles: readonly number[]; private readonly under: readonly number[]; private readonly over: readonly number[];
+  private readonly length: number;
+  /** At each of the joints. */
   private x: number[]; private y: number[]; private z: number[];
   private age = 0;
   private steer = 0;
@@ -44,10 +47,12 @@ export class Loose {
   private hop?: { t: number; x: number; z: number; yaws: number[]; toX: number; toZ: number; yaw: number };
 
   /** `from` is the tram on its rails, by metres behind the nose. */
-  constructor(private readonly ground: Ground, from: (back: number) => Pose, v: number, public weather: Weather = 'clear') {
-    const at = JOINTS.map((d) => { const { x, y, z } = from(d); return { x, y, z }; });
+  constructor(private readonly ground: Ground, from: (back: number) => Pose, v: number, public weather: Weather = 'clear', plan: Plan = SL18) {
+    this.length = plan.length; this.joints = [0, ...plan.pivots, plan.length]; this.tail = plan.pivots.length + 1;
+    this.axles = plan.axles.map(([, d]) => d); this.under = plan.axles.map(([i]) => i); this.over = plan.sections.map((_, i) => this.under.indexOf(i));
+    const { joints: J, under } = this, at = J.map((d) => { const { x, y, z } = from(d); return { x, y, z }; });
     this.x = at.map((p) => p.x); this.y = at.map((p) => p.y); this.z = at.map((p) => p.z);
-    this.bogies = AXLES.map((d, i) => { const a = at[i * 2], b = at[i * 2 + 1], f = (d - JOINTS[i * 2]) / (JOINTS[i * 2 + 1] - JOINTS[i * 2]); return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, yaw: Math.atan2(b.x - a.x, b.z - a.z) }; });
+    this.bogies = this.axles.map((d, k) => { const i = under[k], a = at[i], b = at[i + 1], f = (d - J[i]) / (J[i + 1] - J[i]); return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, yaw: Math.atan2(b.x - a.x, b.z - a.z) }; });
     this.v = v;
     this.follow(1, 0); // in a curve the track is a little longer than the tram
     this.lie();
@@ -55,12 +60,18 @@ export class Loose {
 
   /** A place on the tram by metres behind its nose, or ahead of it if negative. */
   pose(back: number): Pose {
+    const { x, z, joints: J } = this;
     let i = 0;
-    while (i < 4 && back > JOINTS[i + 1]) i++;
-    const { x, z } = this, f = (back - JOINTS[i]) / (JOINTS[i + 1] - JOINTS[i]), dx = x[i] - x[i + 1], dz = z[i] - z[i + 1], l = Math.hypot(dx, dz) || 1, up = this.high(i);
+    while (i < this.tail - 1 && back > J[i + 1]) i++;
+    const f = (back - J[i]) / (J[i + 1] - J[i]), dx = x[i] - x[i + 1], dz = z[i] - z[i + 1], l = Math.hypot(dx, dz) || 1, up = this.high(i);
     return { x: x[i] - dx * f, y: up + (this.high(i + 1) - up) * f, z: z[i] - dz * f, dx: dx / l, dz: dz / l };
   }
-  private high(i: number): number { const t = (this.age - JOINTS[i] * 0.012) / HOP; return this.y[i] + (this.hop ? Math.sin(this.hop.t * Math.PI) * 3 : 0) + (t > 0 && t < 1 ? Math.sin(t * Math.PI) * 0.7 : 0); }
+  private high(i: number): number { const t = (this.age - this.joints[i] * 0.012) / HOP; return this.y[i] + (this.hop ? Math.sin(this.hop.t * Math.PI) * 3 : 0) + (t > 0 && t < 1 ? Math.sin(t * Math.PI) * 0.7 : 0); }
+
+  /** The joint nearest the middle. */
+  private get mid(): number { return this.tail >> 1; }
+  /** How near a wall a hinge may come, and by how much it may lean on it. The ends are round, so there it is the middle of that round that counts: `f` of the way to the `next` hinge. */
+  private corner(i: number) { const { joints: J, tail } = this, round = i === 0 || i === tail, next = i === 0 ? 1 : tail - 1; return { next, f: round ? NOSE / Math.abs(J[i] - J[next]) : 0, r: round ? HALF - 0.1 : 0.6, slack: round ? 0.12 : 0.42 }; }
 
   /** In the air, on its way out of a corner it was wedged in. */
   get hopping(): boolean { return !!this.hop; }
@@ -71,16 +82,16 @@ export class Loose {
     const { x, z } = this;
     const n = Math.max(1, Math.ceil(dt * 60), Math.ceil((Math.abs(this.v) * dt) / STEP));
     for (let i = 0; i < n; i++) this.move(dt / n, c);
-    this.wet = this.y[this.v < 0 ? 5 : 0] < SHORE ? this.wet + dt : 0;
+    this.wet = this.y[this.v < 0 ? this.tail : 0] < SHORE ? this.wet + dt : 0;
     // Folded up between two walls there may be no way out but up. Straight on against one, it can still back away.
-    this.idle = c.gas && Math.hypot(this.x[2] - x[2], this.z[2] - z[2]) < dt ? this.idle + dt : Math.max(0, this.idle - dt * 2);
+    this.idle = c.gas && Math.hypot(this.x[this.mid] - x[this.mid], this.z[this.mid] - z[this.mid]) < dt ? this.idle + dt : Math.max(0, this.idle - dt * 2);
     const yaws = turns(this.x, this.z);
     if (this.idle > (yaws.some((a, i) => i && Math.abs(turned(a - yaws[i - 1])) > 0.4) ? 1 : 3)) { this.idle = 0; this.free(yaws); }
   }
 
   /** Looks for the nearest place to lie stretched out, and hops there. */
   private free(yaws: number[]): void {
-    const { x, z, y } = this, mx = (x[2] + x[3]) / 2, mz = (z[2] + z[3]) / 2, along = Math.atan2(x[5] - x[0], z[5] - z[0]), h = y[2];
+    const { x, z, y, tail, mid, length: LENGTH } = this, mx = (x[mid] + x[tail - mid]) / 2, mz = (z[mid] + z[tail - mid]) / 2, along = Math.atan2(x[tail] - x[0], z[tail] - z[0]), h = y[mid];
     const open = (px: number, pz: number, r: number) => !this.ground.touch(px, pz, r, h + 0.6, h + 3.2) && this.ground.height(px, pz, h) !== undefined;
     for (let away = 0; away <= 16; away++) for (let k = 0; k < (away ? 12 : 1); k++) {
       const a = (k * Math.PI) / 6, cx = mx + Math.sin(a) * away, cz = mz + Math.cos(a) * away;
@@ -108,7 +119,7 @@ export class Loose {
   }
 
   private move(dt: number, c: Readonly<Controls>): void {
-    const { v, y } = this, hold = HOLD[this.weather], fast = Math.abs(v), slope = (y[0] - y[5]) / LENGTH;
+    const { v, y } = this, hold = HOLD[this.weather], fast = Math.abs(v), slope = (y[0] - y[this.tail]) / this.length;
     // With the wheels straight the handbrake stops it. In a turn it throws the tail out instead, and hardly costs any speed.
     this.steer = clamp(c.turn, 1);
     const drifts = c.handbrake && !!c.turn && fast > 4, brakes = (c.handbrake && !drifts) || (c.gas < 0 && v > 0.3) || (c.gas > 0 && v < -0.3);
@@ -132,7 +143,7 @@ export class Loose {
 
   /** Moves the driven end, and lets the rest follow. If that would put any of it in a wall, it goes less wildly, or not at all. */
   private drive(ds: number, dt: number): void {
-    const was = this.bogies, { x, z, v } = this, slip = this.slide * dt, end = ds < 0 ? 5 : 0;
+    const was = this.bogies, { x, z, v } = this, slip = this.slide * dt, end = ds < 0 ? this.tail : 0;
     for (const [bend, slide] of [[this.bend, slip], [this.bend, 0], [0, 0], [-this.bend, 0], [1 / LOOSE.radius, 0], [-1 / LOOSE.radius, 0]]) {
       this.bogies = was.map((b) => ({ ...b })); this.v = v;
       this.pull(ds, bend, slide);
@@ -150,7 +161,7 @@ export class Loose {
     if (Math.abs(v) > 1) this.onBump(Math.abs(v));
   }
   private pull(ds: number, bend: number, slip: number): void {
-    const way = ds < 0 ? -1 : 1, lead = this.bogies[way > 0 ? 0 : 2];
+    const way = ds < 0 ? -1 : 1, lead = this.bogies[way > 0 ? 0 : this.bogies.length - 1];
     lead.yaw -= bend * ds;
     lead.x -= Math.sin(lead.yaw) * ds; lead.z -= Math.cos(lead.yaw) * ds;
     this.steerClear(lead, way, Math.abs(ds));
@@ -159,25 +170,27 @@ export class Loose {
   }
   /** A small push from a wall can swing the far end of a section a long way. This does only a part of the turning, so that it takes a moment. */
   private ease(ds: number, part: number, wasX: readonly number[], wasZ: readonly number[]): void {
-    const now = turns(this.x, this.z), end = ds < 0 ? 5 : 0;
-    const yaws = turns(wasX, wasZ).map((a, i) => a + turned(now[i] - a) * part), b = this.bogies[ds < 0 ? 2 : 0], off = ds < 0 ? this.arm(2, -1) : -this.arm(0, 1);
-    const a = yaws[ds < 0 ? 4 : 0];
+    const now = turns(this.x, this.z), end = ds < 0 ? this.tail : 0, rear = this.bogies.length - 1;
+    const yaws = turns(wasX, wasZ).map((a, i) => a + turned(now[i] - a) * part), b = this.bogies[ds < 0 ? rear : 0], off = ds < 0 ? this.arm(rear, -1) : -this.arm(0, 1);
+    const a = yaws[ds < 0 ? this.tail - 1 : 0];
     this.lay(yaws, end, b.x + Math.sin(a) * off, b.z + Math.cos(a) * off); // the driven end stays where it got to
   }
-  /** Puts the stiff sections down one after the other from an end, 0 for the nose and 5 for the tail, each in its own direction. */
+  /** Puts the stiff sections down one after the other from an end, 0 for the nose or the last for the tail, each in its own direction. */
   private lay(yaws: number[], end: number, x: number, z: number): void {
-    for (const k of end ? [3, 2, 1, 0] : [1, 2, 3, 4]) yaws[k] = lean(yaws[end ? k + 1 : k - 1], yaws[k]);
-    const steps = yaws.map((a, i) => { const l = (JOINTS[i + 1] - JOINTS[i]) * this.flat(i); return { x: Math.sin(a) * l, z: Math.cos(a) * l }; });
+    const n = yaws.length, { joints: J } = this;
+    if (end) for (let k = n - 2; k >= 0; k--) yaws[k] = lean(yaws[k + 1], yaws[k]); else for (let k = 1; k < n; k++) yaws[k] = lean(yaws[k - 1], yaws[k]);
+    const steps = yaws.map((a, i) => { const l = (J[i + 1] - J[i]) * this.flat(i); return { x: Math.sin(a) * l, z: Math.cos(a) * l }; });
     if (end) for (const s of steps) { x -= s.x; z -= s.z; }
     yaws.forEach((yaw, i) => {
-      if (i % 2 === 0) { const front = this.arm(i / 2, 1); this.bogies[i / 2] = { x: x + Math.sin(yaw) * front, z: z + Math.cos(yaw) * front, yaw }; }
+      const k = this.over[i];
+      if (k >= 0) { const front = this.arm(k, 1); this.bogies[k] = { x: x + Math.sin(yaw) * front, z: z + Math.cos(yaw) * front, yaw }; }
       x += steps[i].x; z += steps[i].z;
     });
     this.lie();
   }
   /** Whether a hinge or an end is getting into a wall or through it. It may lean on one a little, or it would wedge itself, and coming out is always allowed. */
   private jammed(i: number, wasX: readonly number[], wasZ: readonly number[]): boolean {
-    const { f, r, slack, next } = corner(i), y = this.y[i];
+    const { f, r, slack, next } = this.corner(i), y = this.y[i];
     const ax = wasX[i] + (wasX[next] - wasX[i]) * f, az = wasZ[i] + (wasZ[next] - wasZ[i]) * f, dx = this.x[i] + (this.x[next] - this.x[i]) * f - ax, dz = this.z[i] + (this.z[next] - this.z[i]) * f - az;
     let before = Infinity;
     for (let k = 0, n = Math.ceil((Math.hypot(dx, dz) / r) * 4); k <= n; k++) {
@@ -189,26 +202,28 @@ export class Loose {
   }
 
   /** How long a piece of the tram is seen from above, on a hill. */
-  private flat(i: number): number { const l = JOINTS[i + 1] - JOINTS[i]; return Math.sqrt(Math.max(0.5, 1 - ((this.y[i] - this.y[i + 1]) / l) ** 2)); }
+  private flat(i: number): number { const l = this.joints[i + 1] - this.joints[i]; return Math.sqrt(Math.max(0.5, 1 - ((this.y[i] - this.y[i + 1]) / l) ** 2)); }
   /** From the middle of a bogie to its hinge, or its end: the front one, or the rear one. */
-  private arm(i: number, way: number): number { return (way > 0 ? AXLES[i] - JOINTS[i * 2] : JOINTS[i * 2 + 1] - AXLES[i]) * this.flat(i * 2); }
+  private arm(k: number, way: number): number { const { axles, joints: J } = this, i = this.under[k]; return (way > 0 ? axles[k] - J[i] : J[i + 1] - axles[k]) * this.flat(i); }
 
   /** Pulls the sections along by their hinges, from the driven end on. `slip` is how far the last one slides sideways. */
   private follow(way: 1 | -1, ds: number, slip = 0): void {
-    for (const i of way > 0 ? [1, 2] : [1, 0]) {
-      const ahead = this.bogies[i - way], b = this.bogies[i], back = this.arm(i - way, -way) * way, near = this.arm(i, way) * way, hung = (way > 0 ? i * 2 - 1 : i * 2 + 1), l = (JOINTS[hung + 1] - JOINTS[hung]) * this.flat(hung) * way;
+    const { joints: J, under } = this, n = this.bogies.length;
+    for (let i = way > 0 ? 1 : n - 2; i >= 0 && i < n; i += way) {
+      // Between two that have wheels there may hang one that has none, or they share a hinge.
+      const ahead = this.bogies[i - way], b = this.bogies[i], back = this.arm(i - way, -way) * way, near = this.arm(i, way) * way, hung = under[i] - way, l = this.over[hung] < 0 ? (J[hung + 1] - J[hung]) * this.flat(hung) * way : 0, middle = i > 0 && i < n - 1;
       const hx = ahead.x + Math.sin(ahead.yaw) * back, hz = ahead.z + Math.cos(ahead.yaw) * back;
       // The piece without wheels hangs between two hinges: it only needs to reach.
       let nx = b.x - Math.sin(b.yaw) * near, nz = b.z - Math.cos(b.yaw) * near;
-      const push = ds && this.wall((hx + nx) / 2, (hz + nz) / 2, i, ds);
+      const push = ds && l && this.wall((hx + nx) / 2, (hz + nz) / 2, i, ds);
       if (push) { nx += push.nx * push.depth * 2; nz += push.nz * push.depth * 2; }
-      const yaw = lean(ahead.yaw, Math.atan2((nx - hx) * way, (nz - hz) * way));
+      const yaw = l ? lean(ahead.yaw, Math.atan2((nx - hx) * way, (nz - hz) * way)) : ahead.yaw;
       nx = hx + Math.sin(yaw) * l; nz = hz + Math.cos(yaw) * l;
       // And the wheels roll towards where that hinge now is, if they do not slide.
-      const far = i === 1 ? 0.35 : 1;
+      const far = middle ? 0.35 : 1;
       let x = b.x + Math.cos(b.yaw) * slip * far, z = b.z - Math.sin(b.yaw) * slip * far;
       if (ds) for (const r of [0, 1]) { // its wheels, and its far end
-        const reach = r * (this.arm(i, -way) - (i === 1 ? 0 : NOSE)) * way, hit = this.wall(x + Math.sin(b.yaw) * reach, z + Math.cos(b.yaw) * reach, i, ds);
+        const reach = r * (this.arm(i, -way) - (middle ? 0 : NOSE)) * way, hit = this.wall(x + Math.sin(b.yaw) * reach, z + Math.cos(b.yaw) * reach, i, ds);
         if (hit) { x += hit.nx * hit.depth; z += hit.nz * hit.depth; }
       }
       b.yaw = lean(yaw, Math.atan2((x - nx) * way, (z - nz) * way));
@@ -217,18 +232,23 @@ export class Loose {
   }
   /** Where that puts the nose, the hinges and the tail. */
   private lie(): void {
-    const at = this.bogies.flatMap((b, i) => [this.arm(i, 1), -this.arm(i, -1)].map((d) => ({ x: b.x - Math.sin(b.yaw) * d, z: b.z - Math.cos(b.yaw) * d })));
-    this.x = at.map((p) => p.x); this.z = at.map((p) => p.z);
+    const x: number[] = [], z: number[] = [];
+    this.bogies.forEach((b, k) => {
+      const i = this.under[k], front = this.arm(k, 1), rear = -this.arm(k, -1);
+      x[i] = b.x - Math.sin(b.yaw) * front; z[i] = b.z - Math.cos(b.yaw) * front;
+      x[i + 1] = b.x - Math.sin(b.yaw) * rear; z[i + 1] = b.z - Math.cos(b.yaw) * rear;
+    });
+    this.x = x; this.z = z;
   }
 
   /** A wall beside one of the sections, and the way out: only little by little, or it would jump. */
   private wall(x: number, z: number, i: number, ds: number): Contact | undefined {
-    const y = (this.y[i * 2] + this.y[i * 2 + 1]) / 2, hit = this.ground.touch(x, z, HALF, y + 0.6, y + 3.2);
+    const k = this.under[i], y = (this.y[k] + this.y[k + 1]) / 2, hit = this.ground.touch(x, z, HALF, y + 0.6, y + 3.2);
     return hit && { ...hit, depth: Math.min(hit.depth + 1e-3, 0.05 + ds * 1.5) };
   }
   /** Walls stop the driven end head on, and turn it along them otherwise. */
   private steerClear(b: Bogie, way: 1 | -1, ds: number): void {
-    const i = way > 0 ? 0 : 2, reach = this.arm(i, way) - NOSE;
+    const i = way > 0 ? 0 : this.bogies.length - 1, reach = this.arm(i, way) - NOSE;
     for (const at of [reach, reach, 0]) {
       const hx = -Math.sin(b.yaw) * way, hz = -Math.cos(b.yaw) * way, hit = this.wall(b.x + hx * at, b.z + hz * at, i, ds);
       if (!hit) continue;

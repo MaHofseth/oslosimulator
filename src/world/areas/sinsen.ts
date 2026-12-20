@@ -8,6 +8,7 @@ import { CUTS } from './sinsen/cuts';
 import { BOX, surface, floor } from './sinsen/land';
 import { drawCut, lampsIn } from './sinsen/model';
 import { SINSEN } from './sinsen/plan';
+import { railway } from './sinsen/railway';
 
 const SIGHT: Record<Weather, number> = { clear: 950, rain: 500, snow: 350 }, MIDDLE = [3140, -2190] as const, SIZE = 230, MADE = 150;
 
@@ -40,6 +41,7 @@ export class Sinsen implements Area {
     const inner = new Mesher(...centre);
     let to = new Works(...centre);
     for (const cut of CUTS) { drawCut(to, inner, cut); lampsIn(to, cut); yield; }
+    yield* railway(to);
     this.group.add(...this.look.meshes(to)); yield;
     to = new Works(...centre);
     for (const d of DECKS) if (names.has(d.plan.name)) { drawDeck(to, d, ground); yield; }

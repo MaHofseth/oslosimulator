@@ -1,3 +1,4 @@
+import { lamps } from '../../../shade/lamps';
 import { noise, type Point } from '../../landmarks/builder';
 import { PLAIN, face, lantern } from '../karljohan/kit';
 import { GLASS } from '../karljohansgate/textures';
@@ -139,7 +140,7 @@ export function* things(): Generator<Fort> {
   yield b;
   // Lamps: tall masts by the shore, iron lanterns inside.
   b = new Fort(); n = 0;
-  for (const [x, z, dx, dz] of along(beside(STRAND, -4.7), 30)) { const y = at(x, z); b.lathe('stone', [x, -z], [[0.14, y - 0.3], [0.1, y + 3], [0.06, y + 9]], '#767b7d', 7); const e: Point = [x - dz * 1.6, y + 9.3, -(z + dx * 1.6)]; b.rod([x, y + 8.95, -z], e, 0.05, '#767b7d'); b.egg(e, [0.34, 0.09, 0.16], '#e9e6da', 0, 6); if (++n % 9 === 0) { yield b; b = new Fort(); } }
+  for (const [x, z, dx, dz] of along(beside(STRAND, -4.7), 30)) { const y = at(x, z); b.lathe('stone', [x, -z], [[0.14, y - 0.3], [0.1, y + 3], [0.06, y + 9]], '#767b7d', 7); const e: Point = [x - dz * 1.6, y + 9.3, -(z + dx * 1.6)]; b.rod([x, y + 8.95, -z], e, 0.05, '#767b7d'); b.egg(e, [0.34, 0.09, 0.16], '#e9e6da', 0, 6); lamps.add(e[0], e[1], -e[2], { power: 1.2, reach: 1.7 }); if (++n % 9 === 0) { yield b; b = new Fort(); } }
   for (const [x, z] of LAMPS) { lantern(b, x, -z, at(x, z), 3.6, 0); if (++n % 9 === 0) { yield b; b = new Fort(); } }
   yield b;
 }

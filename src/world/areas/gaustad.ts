@@ -59,7 +59,7 @@ export class Gaustad implements Area {
     };
     this.group.add(...this.look.meshes(works));
     add(grass.part(), this.grass); add(cobbles.part(), this.cobbles!);
-    add(fence.part(), plain({ color: '#7d8589', transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }));
+    add(fence.part(), plain({ color: '#7d8589', transparent: true, opacity: 0.2, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }));
     for (const m of this.group.children) { m.updateMatrix(); m.matrixAutoUpdate = false; m.updateMatrixWorld(true); }
     this.setWeather(this.weather);
   }

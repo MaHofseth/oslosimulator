@@ -52,6 +52,7 @@ a { color: inherit; }
 #menu .seg label:has(:checked) { background: #34495a; box-shadow: inset 0 0 0 1.5px var(--blue); color: var(--ink); font-weight: 600; }
 #menu .seg label:has(:checked) small { color: #d3dde3; }
 #menu .settings { display: grid; gap: 8px; }
+#menu .setting[aria-label='Tram'] { grid-column: 1 / -1; } #menu .setting[aria-label='Tram'] label { flex: 1 1 auto; padding-inline: 4px; } /* four of them, one with a long name */
 #menu .setting { display: grid; grid-template-columns: 68px minmax(0, 1fr); align-items: center; color: var(--dim); font-size: 15px; }
 
 #menu dl { display: none; grid-template-columns: auto 1fr; gap: 7px 18px; font-size: 14px; line-height: 1.35; }
@@ -71,6 +72,13 @@ a { color: inherit; }
 #menu .map svg { position: absolute; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; cursor: grab; } /* absolute, or its last size would hold the space open */
 #menu .map svg:active { cursor: grabbing; }
 #menu .map svg * { pointer-events: none; outline: none; } /* src/menumap.ts finds what is nearest to the pointer */
+/* Oslo behind the network: steps from the page so small that everything in front keeps its contrast (tests/backdrop.test.ts). */
+#menu .map .backdrop { --sea: #17303f; cursor: auto; pointer-events: none; opacity: 0; transition: opacity .6s; } #menu .map .backdrop.in { opacity: 1; }
+#menu .map .backdrop path { vector-effect: non-scaling-stroke; }
+#menu .map .backdrop .forest { fill: #14261f; } #menu .map .backdrop .park { fill: #182d25; } #menu .map .backdrop .water { fill: var(--sea); }
+#menu .map .backdrop .river { stroke: #1d3c4e; stroke-width: 1.6; }
+#menu .map .backdrop .road { stroke: #2a3a43; stroke-width: 1.6; } #menu .map .backdrop :is(.street, .lane) { stroke: #22313a; stroke-width: 1.1; }
+#menu .map .backdrop stop { stop-color: var(--solid); }
 #menu .map path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 #menu .map .base { stroke: #3d4e58; stroke-width: 2.5; }
 #menu .map .base.lit { stroke: #3f7197; stroke-width: 3.5; }
@@ -88,7 +96,8 @@ a { color: inherit; }
 #menu .map .main { font-size: 16px; font-weight: 700; fill: var(--ink); }
 #menu .map .stop { fill: #cdd7dc; }
 #menu .map .other { font-size: 12.5px; fill: #8fa0aa; }
-#menu .map .small text { font-size: 12px; } #menu .map .small .main { font-size: 14px; } #menu .map .small .other { font-size: 11px; }
+#menu .map :is(.sea, .land) { font-size: 12px; letter-spacing: .12em; stroke: none; fill: #869eaa; } #menu .map .sea { fill: #7a9db3; }
+#menu .map .small text { font-size: 12px; } #menu .map .small .main { font-size: 14px; } #menu .map .small .other { font-size: 11px; } #menu .map .small :is(.sea, .land) { font-size: 10.5px; }
 #menu .map .tip circle { fill: none; stroke: var(--ink); stroke-width: 2; }
 #menu .map .tip rect { fill: #2b3d48; stroke: #0e161b; }
 #menu .map .tip text { font-size: 15px; font-weight: 600; fill: var(--ink); stroke: none; } #menu .map .tip .lines { font-size: 13px; font-weight: 500; fill: #c3ced4; }
@@ -117,6 +126,7 @@ a { color: inherit; }
   #menu .seg label { min-height: 32px; } #menu .where label { min-height: 44px; }
   #menu .start { grid-area: 3 / 1; position: relative; bottom: auto; margin: 0; padding: 2px var(--pad) 16px; background: none; box-shadow: none; }
   #menu .map, #menu .help .map { display: block; grid-area: 1 / 2 / -1 / 2; margin-bottom: 34px; box-shadow: -1px 0 0 rgb(255 255 255 / .08); }
+  #menu .map .backdrop { height: calc(100% + 34px); } /* on under the credits, so that it has no edge there */
   #credits { position: absolute; left: var(--pick); right: 0; bottom: 0; padding: 0 16px 14px; background: none; text-align: left; }
 }
 @media (min-width: 1400px) and (min-height: 820px) { :root { --pick: 410px; } #menu { --pad: 26px; } #menu h1 { font-size: 25px; } }

@@ -1,0 +1,54 @@
+/**
+ * The floor plan of the SL79 (Oslo's 101-140, Duewag and Strømmen 1982-90, in traffic until September 2025) in plain numbers.
+ *
+ * Published: length 22.18, width 2.50, height 3.41, floor 0.88 m up three steps, bogies 7.70 m apart with the middle one under
+ * the joint, wheelbase 1.80. Doors and windows are measured off photographs, good to some 0.3 m. Seats are laid out as such
+ * trams had them, two and two facing forward; which row stands exactly where is guessed, and so is where the bogies sit under the body.
+ *
+ * It has one cab and doors on the right only, as it turned round in loops at the end of its lines.
+ */
+import { CAB_OF, rowsOf } from '../old/layout';
+import type { DoorPlan, Plan } from '../plan';
+
+export const LENGTH = 22.18, HALF = 1.25, FLOOR = 0.88, CEILING = 2.98, STEP = 0.34;
+export const SECTIONS = [{ from: 0, to: 10.75, centre: 7.25 }, { from: 11.45, to: LENGTH, centre: 14.95 }] as const;
+export const HINGE = 11.1, BOGIES = [3.4, HINGE, 18.8];
+/** The body leans in towards both ends: from its full width so far from the end, to half this. */
+export const TAPER = { from: 1.85, to: 0.2, half: 1.02 };
+/** How far out the side is, so many metres from the nearer end, and how much it is turned there. */
+export const sideAt = (e: number): number => TAPER.half + ((HALF - TAPER.half) * (Math.min(e, TAPER.from) - TAPER.to)) / (TAPER.from - TAPER.to);
+export const LEAN = Math.atan2(HALF - TAPER.half, TAPER.from - TAPER.to);
+
+export const DOORS: readonly DoorPlan[] = [
+  { section: 0, d: 1.075, leaf: 0.625, side: 1, skew: { x: sideAt(1.075), yaw: LEAN }, via: [[0.6, 1.5], [0.5, 2.3]] },
+  { section: 0, d: 6.75, leaf: 0.75, side: 1 }, { section: 1, d: 15.15, leaf: 0.75, side: 1 },
+  { section: 1, d: 21, leaf: 0.35, side: 1, single: 1, skew: { x: sideAt(LENGTH - 21), yaw: -LEAN }, via: [[0.5, 20.9], [0.35, 20.45]] },
+];
+/** The middle of the step well at a door is this far out, and the three treads go down from here. */
+export const TOP_STEP = 0.62, OUTER = 1.2;
+const rows = (section: number, x: number, ...at: number[]) => rowsOf(SECTIONS, section, [x * 0.5, x * 0.94], at.map((d) => [d, -1]));
+
+export const SL79: Plan = {
+  length: LENGTH, half: HALF, pivots: [HINGE], axles: [[0, 3.4], [1, 18.8]],
+  // Both halves lean on the bogie under the joint.
+  sections: [{ ...SECTIONS[0], rests: [BOGIES[0], HINGE], hangs: [false, false] }, { ...SECTIONS[1], rests: [HINGE, BOGIES[2]], hangs: [false, false] }],
+  doors: DOORS,
+  seats: [
+    ...rows(0, 1, 3.1, 3.9, 4.7, 5.45, 8.35, 9.05, 9.75, 10.45), ...rows(0, -1, 3.55, 4.35, 5.15, 5.95, 6.75, 7.55, 8.35, 9.15, 9.95),
+    ...rows(1, 1, 12.1, 12.85, 13.6, 16.7, 17.4, 18.1, 18.8), ...rows(1, -1, 12.1, 12.9, 13.7, 14.5, 15.3, 16.1, 16.9, 17.7, 18.5, 19.3),
+    ...rowsOf(SECTIONS, 1, [-0.7, -0.25, 0.2], [[21.66, -1]]),
+  ],
+  stands: [[0.62, HINGE], [-0.62, HINGE], [-0.78, 20.6], [0.1, 20.85]].map(([x, d]) => ({ x, d, yaw: d > 20.8 ? 0 : Math.sign(x) * (Math.PI / 2), hold: 0 })),
+  poles: [[0.6, 5.86], [0.6, 7.64], [0.6, 14.26], [0.6, 16.04], [0.6, 20.5], [0.6, 1.82]].map(([x, d]) => ({ section: d > HINGE ? 1 : 0, x, d })),
+  blocks: [
+    { x: -0.53, d: 1.07, wide: 1.32, long: 2.15 },
+    // The walls at either end of the steps, so that nobody walks over the edge.
+    ...DOORS.slice(1).flatMap(({ d, leaf }) => [-1, 1].map((e) => ({ x: 0.92, d: d + e * (leaf + 0.11), wide: 0.6, long: 0.04 }))), { x: 0.92, d: 1.82, wide: 0.6, long: 0.04 },
+  ],
+  first: 0.7, last: 21.45, up: [0, 2.65], cab: 2.15, eye: CAB_OF.sl79, inside: 0.55, oneWay: true,
+  floor(x, back) {
+    if (x <= TOP_STEP) return FLOOR;
+    for (const { d, leaf } of DOORS) if (Math.abs(back - d) < leaf + 0.09) return FLOOR + (STEP - FLOOR) * Math.min(1, (x - TOP_STEP) / (OUTER - TOP_STEP));
+    return FLOOR;
+  },
+};

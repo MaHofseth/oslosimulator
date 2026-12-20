@@ -17,7 +17,7 @@ import { boards, decals } from './briskeby/textures';
 import type { KarlJohan } from './karljohan';
 import { Leaves, Works, type Material, type Plan } from './karljohan/kit';
 import { corners, eaves, house } from './karljohansgate/houses';
-import { windows } from './karljohansgate/textures';
+import { SHOWN, windows } from './karljohansgate/textures';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, SMALL = 170;
 /** The line is cut into pieces, in metres along it, so that only those in view are drawn; beyond FAR they are drawn without depth. */
@@ -82,8 +82,8 @@ export class Briskeby implements Area {
     const y = (x: number, z: number): number => terrain.height(x, z) ?? 0, up = walked(y), make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
     const panes = windows(); yield;
     this.mat = {
-      ...this.square.mat, glass: rooms(make({ map: panes, roughness: 0.3 })),
-      decal: make({ map: decals(), transparent: true, alphaTest: 0.04, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
+      ...this.square.mat, glass: rooms(make({ map: panes, roughness: 0.3 }), { shown: SHOWN }),
+      decal: make({ map: decals(), transparent: true, alphaTest: 0.04, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
       wood: make({ map: boards(), side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }),
     }; this.setWeather(this.weather); yield;
     // Walls against a neighbour have no windows, whether the neighbour is modelled here or drawn by the map.

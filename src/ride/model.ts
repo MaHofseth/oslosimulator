@@ -3,6 +3,7 @@
  * are bent in the shader, by a few numbers for each copy, so a street full of them costs one draw call for each kind.
  */
 import * as THREE from 'three';
+import { around, indexed } from '../lean';
 import { MAKES, type Make } from './physics';
 
 type P3 = readonly [x: number, y: number, z: number];
@@ -51,7 +52,7 @@ class Works {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('aColor', new THREE.Float32BufferAttribute(this.col, 3)); g.setAttribute('aPart', new THREE.Float32BufferAttribute(this.part, 4));
-    return g;
+    return indexed(g);
   }
 }
 
@@ -243,8 +244,9 @@ export class Herd {
     if (at) docks = at;
     const base = shapes[kind] ??= { bike, scooter, rider: person, rack: () => rack(...docks) }[kind](), [seen, dark] = looks[kind] ??= look(kind), geo = new THREE.BufferGeometry();
     for (const name of ['position', 'normal', 'aColor', 'aPart']) geo.setAttribute(name, base.getAttribute(name));
+    geo.setIndex(base.index);
     for (const [name, size] of Object.entries(ROWS[kind])) { const a = new THREE.InstancedBufferAttribute(new Float32Array(most * size), size); a.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(name, a); this.rows.push(a); }
-    this.mesh = new THREE.InstancedMesh(geo, seen, most);
+    this.mesh = around(new THREE.InstancedMesh(geo, seen, most), 4);
     this.mesh.customDepthMaterial = dark; this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true;
   }
   begin(): void { this.n = 0; }

@@ -1,12 +1,12 @@
 import type { DepotData, Link, NetworkData } from '../../map';
 
-const CELL = 8;
+const CELL = 8, cell = (i: number, j: number) => i * 65536 + j; // a number, as it is asked for a hundred thousand times at the start
 interface Segment { ax: number; az: number; ay: number; bx: number; bz: number; by: number; edge: number; depot: boolean }
 export interface Sample { x: number; y: number; z: number; dx: number; dz: number; s: number }
 
 /** Where the tracks are around one depot: distances for keeping clear, and heights for the ground. */
 export class Rails {
-  private readonly grid = new Map<string, Segment[]>();
+  private readonly grid = new Map<number, Segment[]>();
   /** Depot edges a tram leaving from the start position can drive over. */
   readonly wayOut = new Set<number>();
   /** Points on every track where the body of the waiting tram may stand, behind its front. */
@@ -18,7 +18,7 @@ export class Rails {
       for (let i = 1; i < e.y.length; i++) {
         const [ax, az, bx, bz] = [e.p[i * 2 - 2], e.p[i * 2 - 1], e.p[i * 2], e.p[i * 2 + 1]];
         if (ax < box.x0 - 30 || ax > box.x1 + 30 || az < box.z0 - 30 || az > box.z1 + 30) continue;
-        const key = `${Math.floor((ax + bx) / 2 / CELL)},${Math.floor((az + bz) / 2 / CELL)}`, list = this.grid.get(key);
+        const key = cell(Math.floor((ax + bx) / 2 / CELL), Math.floor((az + bz) / 2 / CELL)), list = this.grid.get(key);
         const seg = { ax, az, ay: e.y[i - 1], bx, bz, by: e.y[i], edge, depot: !!e.depot };
         if (list) list.push(seg); else this.grid.set(key, [seg]);
       }
@@ -40,7 +40,7 @@ export class Rails {
 
   private near(x: number, z: number, reach: number, visit: (s: Segment, d: number, t: number) => void): void {
     const r = Math.ceil((reach + 2) / CELL), i = Math.floor(x / CELL), j = Math.floor(z / CELL);
-    for (let a = i - r; a <= i + r; a++) for (let b = j - r; b <= j + r; b++) for (const s of this.grid.get(`${a},${b}`) ?? []) {
+    for (let a = i - r; a <= i + r; a++) for (let b = j - r; b <= j + r; b++) for (const s of this.grid.get(cell(a, b)) ?? []) {
       const ux = s.bx - s.ax, uz = s.bz - s.az, t = Math.max(0, Math.min(1, ((x - s.ax) * ux + (z - s.az) * uz) / (ux * ux + uz * uz || 1)));
       visit(s, Math.hypot(s.ax + ux * t - x, s.az + uz * t - z), t);
     }

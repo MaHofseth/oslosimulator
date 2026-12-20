@@ -7,7 +7,7 @@ import { brick, yellowBrick } from '../landmarks/textures';
 import { frame } from '../landmarks/builder';
 import { ORIGIN as BAZAAR, basarene } from './stortorvet/basarene';
 import { borsen } from './stortorvet/borsen';
-import { gamlebyen, paulus } from './stortorvet/churches';
+import { gamlebyen, paulus, vestreAker } from './stortorvet/churches';
 import { domkirken } from './stortorvet/domkirken';
 import { ekeberg } from './stortorvet/ekeberg';
 import { glasmagasinet } from './stortorvet/glasmagasinet';
@@ -21,6 +21,7 @@ const SITES: { id: string; sight: number; parts: [id: string, bearing: number, m
   { id: 'borsen', sight: 450, parts: [['borsen', 30, borsen]] },
   { id: 'paulus-kirke', sight: 900, parts: [['paulus-kirke', 90, paulus]] },
   { id: 'gamlebyen-kirke', sight: 700, parts: [['gamlebyen-kirke', 95, gamlebyen]] },
+  { id: 'vestre-aker-kirke', sight: 900, parts: [['vestre-aker-kirke', 265, vestreAker]] },
   { id: 'ekebergrestauranten', sight: 900, parts: [['ekebergrestauranten', 15, ekeberg]] },
 ];
 /** Drawn in map directions around a point of their own, not from one footprint. */
@@ -43,8 +44,8 @@ export class Stortorvet implements Area {
     // Walls are drawn from both sides, as one looks into the arcades. Their far sides cast the shadows, so that sunlit fronts do not shade themselves in stripes.
     this.mat = {
       brick: make({ map: brick(), color: TINT.brick, side: DoubleSide, shadowSide: BackSide }), yellow: make({ map: yellowBrick(), side: DoubleSide, shadowSide: BackSide }), stone: make({ map: rock, side: DoubleSide, shadowSide: BackSide }),
-      glass: rooms(make({ map: windows(), roughness: 0.36 })),
-      decal: make({ map: decals(), side: DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
+      glass: rooms(make({ map: windows(), roughness: 0.36 }), { shown: 'step(.125, vMapUv.x) * step(vMapUv.x, .625) * step(.75, vMapUv.y)' }),
+      decal: make({ map: decals(), side: DoubleSide, transparent: true, depthWrite: false, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
       top: make({ map: rock, side: DoubleSide }), tiles: make({ map: pantiles(), side: DoubleSide, roughness: 0.6 }),
       snow: make({ vertexColors: false, color: '#eef2f6', side: DoubleSide }),
     };

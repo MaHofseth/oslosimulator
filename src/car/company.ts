@@ -3,7 +3,7 @@ import type { NetworkData } from '../map';
 import { autopilot, type Traffic } from '../sim/autopilot';
 import type { Network } from '../sim/network';
 import { Service } from '../sim/service';
-import type { Weather } from '../sim/tram';
+import type { Drive, Weather } from '../sim/tram';
 
 type Trip = { line: string; dir: 0 | 1 };
 interface Course extends Trip { /** s, x, z every few metres. */ at: number[] }
@@ -16,7 +16,7 @@ export class Company {
   private rest = 0;
 
   /** `runs` tells the lines that trams are out on from those that are closed. */
-  constructor(private readonly network: Network, at: { x: number; z: number }, private readonly weather: Weather, private readonly random: () => number = Math.random, runs: (line: string) => boolean = () => true) {
+  constructor(private readonly network: Network, at: { x: number; z: number }, private readonly weather: Weather, private readonly random: () => number = Math.random, runs: (line: string) => boolean = () => true, private readonly type?: Drive) {
     this.courses = network.data.lines.filter((l) => runs(l.id)).flatMap((l) => l.dirs.map((d, dir) => ({ line: l.id, dir: dir as 0 | 1, at: course(network.data, d.path) })));
     this.service = this.send(at);
   }
@@ -28,7 +28,7 @@ export class Company {
   }
 
   /** How far the middle of the tram is from a place. */
-  away(p: { x: number; z: number }): number { const m = this.service.path.pose(this.service.tram.s - 17); return Math.hypot(m.x - p.x, m.z - p.z); }
+  away(p: { x: number; z: number }): number { const m = this.service.path.pose(this.service.tram.s - this.service.tram.type.length / 2); return Math.hypot(m.x - p.x, m.z - p.z); }
 
   /** Drives the tram. Returns true when another one has taken its place. */
   step(dt: number, at: { x: number; z: number }, traffic?: Traffic): boolean {
@@ -53,7 +53,7 @@ export class Company {
   }
 
   private start({ line, dir }: Trip, s: number): Service {
-    const service = new Service(this.network, { kind: 'line', line, dir }, this.weather, this.random), { route, tram } = service;
+    const service = new Service(this.network, { kind: 'line', line, dir }, this.weather, this.random, this.type), { route, tram } = service;
     service.timetable = []; // nobody asks whether it is late, and working one out takes a while
     if (s > route[0].s + 60) {
       const path = this.network.data.lines.find((l) => l.id === line)!.dirs[dir].path;

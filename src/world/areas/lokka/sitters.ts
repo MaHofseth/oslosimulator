@@ -15,7 +15,7 @@ export class Sitters {
   constructor(tables: readonly Table[], y: (x: number, z: number) => number) {
     this.list = tables.flatMap((t, i) => seats(t).filter((_, k) => (i * 7 + k * 5) % 4 < 3).map((s) => ({ ...s, y: y(s.x, s.z) }))); // some chairs stay empty
     this.folk = new Folk(this.list.map(() => ({ sheltered: true })), 41); this.folk.dress('clear');
-    const { geometry: src, aboard } = wardrobe(), g = new THREE.BufferGeometry(); g.setIndex(src.index);
+    const { geometry: src, aboard } = wardrobe(), g = new THREE.BufferGeometry(); g.setIndex(src.index); g.setDrawRange(0, src.drawRange.count);
     for (const n of ['position', 'normal', 'part']) g.setAttribute(n, src.attributes[n]);
     const add = (name: string, k: number): THREE.InstancedBufferAttribute => { const a = new THREE.InstancedBufferAttribute(new Float32Array(ROOM * k), k); g.setAttribute(name, a); return a; };
     this.fields = FIELDS.map(([n, k]) => add(n, k));

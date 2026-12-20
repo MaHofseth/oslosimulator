@@ -1,3 +1,4 @@
+import { lamps } from '../../../shade/lamps';
 import type { Plan, Works } from '../karljohan/kit';
 import { inside } from '../karljohansgate/houses';
 import { nearest } from '../karljohansgate/line';
@@ -12,8 +13,8 @@ export const HANG = 8.6;
 const EVERY = 33;
 
 /** Lamps on wires from wall to wall along the streets, where there are high enough houses on both sides. */
-export function hung(plans: readonly { outline: Plan; high: number }[]): Hung[] {
-  return STREETS.slice(0, 3).flatMap((line) => {
+export function hung(plans: readonly { outline: Plan; high: number }[], lines: readonly (readonly (readonly [x: number, z: number])[])[] = STREETS.slice(0, 3)): Hung[] {
+  return lines.flatMap((line) => {
     const length = nearest(line, ...(line.at(-1) as [number, number])).s, out: Hung[] = [];
     for (let s = 14; s < length; s += EVERY) {
       const { x, z, dx, dz } = along(line, s), close = plans.filter((q) => q.outline.some(([u, v], i) => { const [p, r] = q.outline[(i + 1) % q.outline.length], l = Math.hypot(p - u, r - v) || 1, t = Math.max(0, Math.min(1, ((x - u) * (p - u) + (-z - v) * (r - v)) / (l * l))); return Math.hypot(u + (p - u) * t - x, v + (r - v) * t + z) < 18; })), wall = (side: number): readonly [number, number] | undefined => {
@@ -29,7 +30,7 @@ export function dressWires(b: Works, list: readonly Hung[], y: Height): void {
   for (const { x, z, a, c } of list) {
     const t = y(x, z) + HANG;
     for (const p of [a, c]) b.rod([p[0], t + 1, -p[1]], [x, t + 0.35, -z], 0.018, '#2b2e30');
-    b.lathe('stone', [x, -z], [[0.04, t + 0.4], [0.16, t + 0.3], [0.34, t + 0.12], [0.34, t + 0.02]], '#3c4144', 8); b.lathe('stone', [x, -z], [[0.02, t - 0.1], [0.22, t - 0.06], [0.32, t + 0.02]], '#f2ead2', 8);
+    b.lathe('stone', [x, -z], [[0.04, t + 0.4], [0.16, t + 0.3], [0.34, t + 0.12], [0.34, t + 0.02]], '#3c4144', 8); b.lathe('stone', [x, -z], [[0.02, t - 0.1], [0.22, t - 0.06], [0.32, t + 0.02]], '#f2ead2', 8); lamps.add(x, t - 0.1, z, { power: 1.2, reach: 1.7 });
   }
 }
 

@@ -7,6 +7,7 @@
  * Those measurements are in plan.ts. Heights other than those, the wheelbase, the wheels and all colours are judged from photographs.
  */
 import * as THREE from 'three';
+import { duskOn } from '../shade/dark';
 import { Mesher, at, cell, loft } from './mesh';
 import { cabShell } from './cab/model';
 import { CAB_END, CEILING, DOORS, EYE, FLOOR, HALF, HALF_WHEELBASE, K, PIVOTS, POLES, SEATS, SECTIONS, SEAT_DEPTH, TOTAL, WHEEL_BOX } from './plan';
@@ -305,12 +306,12 @@ function materials() {
   envMap.magFilter = envMap.minFilter = THREE.LinearFilter;
   envMap.needsUpdate = true;
   return {
-    paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.05, envMap, envMapIntensity: 0.2 }),
+    paint: duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.05, envMap, envMapIntensity: 0.2 })),
     bellows: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }),
     /** As the paint, but one of its own, as one material for both skinned and plain meshes would be set up anew at each change. */
-    arm: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.05, envMap, envMapIntensity: 0.2 }),
+    arm: duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.05, envMap, envMapIntensity: 0.2 })),
     trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }),
-    glass: new THREE.MeshStandardMaterial({ vertexColors: true, color: '#0d1418', roughness: 0.06, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false, envMap, envMapIntensity: 1.6 }),
+    glass: duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, color: '#0d1418', roughness: 0.06, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false, envMap, envMapIntensity: 1.6 }), 0.12),
     lit: new THREE.MeshBasicMaterial({ vertexColors: true }),
   };
 }

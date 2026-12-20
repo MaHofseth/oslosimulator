@@ -1,6 +1,6 @@
 import type { Network } from './network';
 import { Service, startOf } from './service';
-import { ADHESION, TRAM, traction, type Weather } from './tram';
+import { ADHESION, TRAM, traction, type Drive, type Weather } from './tram';
 import type { Mode } from './types';
 
 /** Acceleration and braking the autopilot aims for, m/s2. */
@@ -15,7 +15,7 @@ const FREE: Traffic = { room: Infinity, wait: false };
  * follows the points as they lie, calls at stops, and changes ends at the buffers.
  */
 export function autopilot(service: Service, traffic: Traffic = FREE): void {
-  const { tram, path } = service;
+  const { tram, path } = service, { type } = tram;
   if (tram.doorsOpen) {
     tram.setNotch(-5);
     if (service.boarding === 0 && !traffic.wait) service.toggleDoors();
@@ -23,13 +23,13 @@ export function autopilot(service: Service, traffic: Traffic = FREE): void {
   }
   // Already a little past the marker is as good as it gets, so serve the stop from there.
   if (service.atStop && service.toStop < 2.5) { service.toggleDoors(); return; }
-  const buffers = path.deadEnd && path.end - tram.s - 1; // stay a metre off them
-  if (buffers !== false && tram.v === 0 && buffers < 2.5 && service.changeEnds()) return;
+  const buffers = path.deadEnd && path.end - tram.s - 0.2; // close up to them: at Gaustadalléen the rear is only just off the points then
+  if (buffers !== false && tram.v === 0 && buffers < 2.5 && service.changeEnds()) return service.ownTrack();
 
   // Gentler than the tram can do, so that the timetable built from this leaves a person room. Downhill in snow
   // there is hardly any braking to spare, so look at the steepest part just ahead.
-  const down = 9.81 * Math.min(0, ...[-TRAM.length / 2, 0, 30, 60].map((d) => path.grade(tram.s + d)));
-  const brake = Math.max(0.1, Math.min(GENTLE, Math.min(0.85 * TRAM.maxBrake, 0.7 * ADHESION[tram.weather] * 9.81) + down));
+  const down = 9.81 * Math.min(0, ...[-type.length / 2, 0, 30, 60].map((d) => path.grade(tram.s + d)));
+  const brake = Math.max(0.1, Math.min(GENTLE, Math.min(0.85 * type.maxBrake, 0.7 * ADHESION[tram.weather] * 9.81) + down));
   /** Fastest speed now that still allows slowing to `v` in `d` metres. */
   const reach = (d: number, v: number) => Math.sqrt(v * v + 2 * brake * Math.max(0, d));
 
@@ -44,21 +44,21 @@ export function autopilot(service: Service, traffic: Traffic = FREE): void {
   for (const d of holds) target = Math.min(target, d > 0.4 ? Math.max(0.35, reach(d - 1, 0)) : 0);
 
   if (target === 0) { tram.setNotch(-5); return; }
-  const want = Math.max(-TRAM.maxBrake, Math.min(GENTLE, (target - tram.v) * 1.2)); // the tram sees to the slope itself
-  if (want < 0) tram.setNotch((want / TRAM.maxBrake) * 5);
-  else tram.setNotch(Math.min(Math.round((want / TRAM.maxAccel) * 5), Math.floor((traction(tram.weather, tram.v) / TRAM.maxAccel) * 5))); // no wheelspin
+  const want = Math.max(-type.maxBrake, Math.min(GENTLE, (target - tram.v) * 1.2)); // the tram sees to the slope itself
+  if (want < 0) tram.setNotch((want / type.maxBrake) * 5);
+  else tram.setNotch(Math.min(Math.round((want / type.maxAccel) * 5), Math.floor((traction(tram.weather, tram.v, type) / type.maxAccel) * 5))); // no wheelspin
 }
 
 const timetables = new WeakMap<Network, Map<string, number[]>>();
 
-/** An achievable timetable for a trip: the autopilot drives the whole line, with a little slack added. Kept per line and weather, whatever stop a trip starts at. */
-export function buildTimetable(network: Network, mode: Mode, weather: Weather = 'clear', slack = 1.04): number[] {
+/** An achievable timetable for a trip: the autopilot drives the whole line, with a little slack added. Kept per line, weather and type of tram, whatever stop a trip starts at. */
+export function buildTimetable(network: Network, mode: Mode, weather: Weather = 'clear', slack = 1.04, type: Drive = TRAM): number[] {
   if (mode.kind === 'free') return [];
   let known = timetables.get(network);
   if (!known) timetables.set(network, known = new Map());
-  const key = `${mode.line}/${mode.dir}/${weather}/${slack}`, times: number[] = known.get(key) ?? [], at = () => { const i = startOf(mode, times.length); return i ? times.slice(i).map((t) => t - times[i]) : times; };
+  const key = `${mode.line}/${mode.dir}/${weather}/${slack}/${type.length}`, times: number[] = known.get(key) ?? [], at = () => { const i = startOf(mode, times.length); return i ? times.slice(i).map((t) => t - times[i]) : times; };
   if (times.length) return at();
-  const service = new Service(network, { ...mode, from: 0 }, weather, () => 0.5);
+  const service = new Service(network, { ...mode, from: 0 }, weather, () => 0.5, type);
   service.timetable = [];
   service.onStop = (event, i) => { if (event === 'arrived') times[i] = Math.round(service.time * slack); };
   while (!service.finished && service.time < 3 * 3600) { autopilot(service); service.step(1 / 20); }

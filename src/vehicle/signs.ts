@@ -14,13 +14,17 @@ export function canvasTexture(w: number, h: number): { c: CanvasRenderingContext
   return { c: canvas.getContext('2d')!, texture };
 }
 
+/** The light of a display: its lamps alight, out, and the glass around them. */
+export interface Ink { on: string; off: string; back: string }
+export const GREEN: Ink = { on: '#8dffa6', off: '#11181a', back: '#07090a' }, AMBER: Ink = { on: '#ffb52e', off: '#191509', back: '#080806' }, WHITE: Ink = { on: '#f4f6ee', off: '#131517', back: '#07080a' };
+
 /** Destination displays (LED matrix) and the fleet number, all on one texture. */
 export class Signs {
   private readonly made = canvasTexture(1024, 512);
   readonly texture = this.made.texture;
   private shown = '';
 
-  constructor(private readonly fleet: number) { this.set('', 'Ikke i trafikk'); }
+  constructor(private readonly fleet: number, private readonly ink: Ink = GREEN) { this.set('', 'Ikke i trafikk'); }
 
   set(line: string, text: string): void {
     if (this.shown === `${line}|${text}`) return;
@@ -36,8 +40,8 @@ export class Signs {
 
   /** Renders the text tiny, then lights one round dot for each pixel it covers. */
   private matrix(x: number, y: number, w: number, h: number, cols: number, line: string, text: string): void {
-    const { c } = this.made, dot = w / cols, rows = Math.floor(h / dot), size = Math.min(rows - 2, 18);
-    c.fillStyle = '#07090a'; c.fillRect(x, y, w, h);
+    const { c } = this.made, { ink } = this, dot = w / cols, rows = Math.floor(h / dot), size = Math.min(rows - 2, 18);
+    c.fillStyle = ink.back; c.fillRect(x, y, w, h);
     const tiny = document.createElement('canvas');
     tiny.width = cols; tiny.height = rows;
     const t = tiny.getContext('2d', { willReadFrequently: true })!;
@@ -49,7 +53,7 @@ export class Signs {
     const lit = t.getImageData(0, 0, cols, rows).data;
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
       const on = lit[(j * cols + i) * 4 + 3] > 105;
-      c.fillStyle = on ? '#8dffa6' : '#11181a';
+      c.fillStyle = on ? ink.on : ink.off;
       c.beginPath(); c.arc(x + (i + 0.5) * dot, y + (j + 0.5) * dot, dot * (on ? 0.5 : 0.22), 0, 7); c.fill();
     }
   }

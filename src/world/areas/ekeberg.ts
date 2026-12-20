@@ -9,7 +9,7 @@ import { Terrain } from '../terrain';
 import type { KarlJohan } from './karljohan';
 import { corners, house } from './karljohansgate/houses';
 import { glass } from './karljohansgate/textures';
-import { GARDENS, fence, plots } from './ekeberg/gardens';
+import { GARDENS, fence, known, plots } from './ekeberg/gardens';
 import { CLIFFS, RAILS, cliff, guard } from './ekeberg/hill';
 import { greystone, hospital } from './ekeberg/hospital';
 import { STREET, alone, karlsborg, kiosk, steel, white } from './ekeberg/houses';
@@ -128,7 +128,7 @@ export class Ekeberg implements Area {
     }
     for (let from: number = GARDENS.from; from < GARDENS.to; from += 235) {
       const to = Math.min(GARDENS.to, from + 235);
-      stretch(from, to, SMALL, function* (y, ground) { const list = plots(line, ground(), from, to); for (let i = 0; i < list.length; i += 3) { const b = new Site(true); for (const p of list.slice(i, i + 3)) fence(b, line, p, y); yield [b]; } });
+      stretch(from, to, SMALL, function* (y, ground) { const g = ground(), list = plots(line, g, from, to).filter((p) => !known(line, g, p)); for (let i = 0; i < list.length; i += 3) { const b = new Site(true); for (const p of list.slice(i, i + 3)) fence(b, line, p, y); yield [b]; } });
     }
     const [x, z] = spot('kiosk'); add(x, z, 8, SMALL, [[x, z]], function* (at, y) { const k = at('kiosk'); if (k) { const b = new Site(true); kiosk(b, y(x, z)); yield [b, k]; } });
   }

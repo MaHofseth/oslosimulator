@@ -5,7 +5,7 @@ import { autopilot } from '../src/sim/autopilot';
 import { Network } from '../src/sim/network';
 import type { RailPath } from '../src/sim/railpath';
 import { Service } from '../src/sim/service';
-import type { Weather } from '../src/sim/tram';
+import { TRAM, type Drive, type Weather } from '../src/sim/tram';
 
 const REAL = 'public/map/network.json';
 export const hasMap = existsSync(REAL);
@@ -36,17 +36,17 @@ export function jumps(path: RailPath, from: number, to: number): string[] {
   return found;
 }
 
-/** Every line, both ways, in one kind of weather. One test file each, so that they run side by side. */
-export function testLines(weather: Weather): void {
-  describe.skipIf(!hasMap)(`all lines in ${weather} weather`, () => {
+/** Every line, both ways, in one kind of weather, with each type of tram. One test file each, so that they run side by side. */
+export function testLines(weather: Weather, types: Record<string, Drive> = { SL18: TRAM }): void {
+  for (const [name, type] of Object.entries(types)) describe.skipIf(!hasMap)(`all lines in ${weather} weather, ${name}`, () => {
     const network = hasMap ? loadMap() : undefined!;
     const routes = hasMap ? network.data.lines.flatMap((l) => ([0, 1] as const).map((dir) => ({ line: l.id, dir, to: l.dirs[dir].to }))) : [];
     it('has fourteen routes', () => expect(routes).toHaveLength(14));
     it.each(routes)('$line to $to', ({ line, dir }) => {
-      const service = new Service(network, { kind: 'line', line, dir }, weather, () => 0.5);
+      const service = new Service(network, { kind: 'line', line, dir }, weather, () => 0.5, type);
       const slips = drive(service, () => service.finished), best = (service.route.length - 1) * 100;
       const late = Math.max(...service.results.map((r) => r.late));
-      if (process.env.SIM_REPORT) console.log(`${weather} ${line}/${dir}: ${service.route.length} stops, ${(service.tram.s / 1000).toFixed(1)} km, ${(service.time / 60).toFixed(1)} min, ${service.score}/${best}, at most ${late.toFixed(0)} s late, ${slips.length} slips`);
+      if (process.env.SIM_REPORT) console.log(`${name} ${weather} ${line}/${dir}: ${service.route.length} stops, ${(service.tram.s / 1000).toFixed(1)} km, ${(service.time / 60).toFixed(1)} min, ${service.score}/${best}, at most ${late.toFixed(0)} s late, ${slips.length} slips`);
       expect(slips).toEqual([]);
       expect(service.finished).toBe(true);
       expect(service.results.every((r) => r.error !== null && Math.abs(r.error) < 2.5)).toBe(true);

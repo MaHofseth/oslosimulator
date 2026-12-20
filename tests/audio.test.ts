@@ -22,6 +22,8 @@ class FakeContext {
   currentTime = 0; sampleRate = 100; state = 'running'; destination = new FakeNode(); sources: FakeNode[] = [];
   createGain() { const n = new FakeNode(); n.amp = true; return n; }
   createBiquadFilter() { return new FakeNode(); }
+  delays: (FakeNode & { delayTime: Param })[] = [];
+  createDelay() { const n = Object.assign(new FakeNode(), { delayTime: new Param() }); this.delays.push(n); return n; }
   createOscillator() { const n = new FakeNode(); this.sources.push(n); return n; }
   createBufferSource() { return this.createOscillator(); }
   createBuffer(_: number, n: number) { return { getChannelData: () => new Float32Array(n) }; }
@@ -93,6 +95,16 @@ describe('sound', () => {
     expect([loud(), ctx.state]).toEqual([0, 'suspended']);
     play(1);
     expect(tones().some((on, i) => on && byCar[i])).toBe(false);
+  });
+  it('rings in a tunnel, and nowhere else', () => {
+    const walls = () => sound['echo'].gain.value, go = (within: number, quiet = false) => sound.update(tram, 0, false, quiet, false, within);
+    tram.v = 10;
+    go(0); expect(walls()).toBe(0);
+    go(1 / 3); const part = walls(); go(1);
+    expect(part).toBeGreaterThan(0); expect(walls()).toBeGreaterThan(part);
+    go(1, true); expect(walls()).toBe(0);
+    go(1); sound.walk(50, 'clear', false); expect(walls()).toBe(0);
+    expect(ctx.delays.every((d) => d.delayTime.value > 0.01 && d.delayTime.value < 0.1)).toBe(true);
   });
   it('starts the engine, changes up through the gears and back down, and never hunts between two', () => {
     const engine = new Engine(), seen: number[] = [];

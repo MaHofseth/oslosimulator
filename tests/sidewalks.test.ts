@@ -74,7 +74,7 @@ describe('sidewalks', () => {
     expect(steep).toBe(0); expect(low).toBeGreaterThan(2000); expect(full).toBeGreaterThan(low);
     // The zebra crossings of Olaf Ryes plass, at both ends.
     const at = (x: number, z: number): number => Math.min(...places.filter((p) => Math.hypot(p.x - x, p.z - z) < 1.2).map((p) => p.h));
-    for (const [x, z] of [[1738, -549.7], [1738, -542.7], [1753.4, -543.3]]) expect(at(x, z)).toBeCloseTo(LOW, 2);
+    for (const [x, z] of [[1738.1, -548.2], [1738.1, -544.2], [1753.4, -544.1]]) expect(at(x, z)).toBeCloseTo(LOW, 2);
   });
 
   it('are drawn facing up, and close to the ground all over', async () => {

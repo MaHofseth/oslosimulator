@@ -24,6 +24,8 @@ export const TRAM = {
   doorTime: 3, // seconds the doors take to open, and to close
   drivenShare: 2 / 3, // share of weight on powered wheels: 4 of 6 axles
 };
+/** The same numbers for any type of tram. The SL18 above is the one used when nothing else is said; the older ones are in drives.ts. */
+export type Drive = Readonly<typeof TRAM>;
 
 export type Weather = 'clear' | 'rain' | 'snow';
 /**
@@ -43,7 +45,7 @@ const NOTCHES = 5;
 const friction = (weather: Weather, v: number, sand: number): number =>
   ADHESION[weather] + (SANDED[weather] - ADHESION[weather]) * sand * (1 - 0.5 * Math.max(0, Math.min(1, (v - SETTLED) / (SCATTERED - SETTLED))));
 /** The most the driven wheels can pull with once sand is down, m/s2. */
-export const traction = (weather: Weather, v: number): number => friction(weather, v, 1) * G * TRAM.drivenShare;
+export const traction = (weather: Weather, v: number, type: Drive = TRAM): number => friction(weather, v, 1) * G * type.drivenShare;
 
 export class Tram {
   /** Front of the tram, metres on the odometer. */
@@ -76,9 +78,9 @@ export class Tram {
   private sandRest = 0;
   private overspeed = false;
 
-  constructor(readonly track: RailView, public weather: Weather = 'clear') {}
+  constructor(readonly track: RailView, public weather: Weather = 'clear', readonly type: Drive = TRAM) {}
 
-  get mass(): number { return TRAM.emptyMass + this.passengers * TRAM.paxMass; }
+  get mass(): number { return this.type.emptyMass + this.passengers * this.type.paxMass; }
   get kmh(): number { return this.v * 3.6; }
   /** At a standstill the holding brake comes on by itself, until there is power. */
   get holding(): boolean { return this.v === 0; }
@@ -105,31 +107,32 @@ export class Tram {
   }
 
   /** The doors take their time. */
-  moveDoors(dt: number): void { this.doors = this.doorsOpen ? Math.min(1, this.doors + dt / TRAM.doorTime) : Math.max(0, this.doors - dt / TRAM.doorTime); }
+  moveDoors(dt: number): void { this.doors = this.doorsOpen ? Math.min(1, this.doors + dt / this.type.doorTime) : Math.max(0, this.doors - dt / this.type.doorTime); }
 
   step(dt: number): void {
+    const { type } = this;
     this.moveDoors(dt);
     this.sandLeft = Math.max(0, this.sandLeft - dt);
     this.sandRest = Math.max(0, this.sandRest - dt);
     // Interlock: no traction until the doors are shut, and the brake is held on.
     const shut = !this.doorsOpen && this.doors === 0, danger = this.emergency || this.farebrems;
-    const boost = this.boost && !this.superbrake && shut && this.v < TRAM.boostTop;
-    this.overspeed = this.v > TRAM.topSpeed + (this.overspeed ? 0 : 1 / 3.6);
+    const boost = this.boost && !this.superbrake && shut && this.v < type.boostTop;
+    this.overspeed = this.v > type.topSpeed + (this.overspeed ? 0 : 1 / 3.6);
     const notch = !shut ? Math.min(this.notch, -2) : this.overspeed && !this.boost ? Math.min(this.notch, 0) : this.notch;
 
-    const mid = this.s - TRAM.length / 2, slope = -G * this.track.grade(mid);
+    const mid = this.s - type.length / 2, slope = -G * this.track.grade(mid);
     // The controller asks for an acceleration, and the wheels make up for the slope. In neutral the tram just rolls.
-    const ask = notch > 0 ? (notch / NOTCHES) * TRAM.maxAccel : (notch / NOTCHES) * TRAM.maxBrake;
+    const ask = notch > 0 ? (notch / NOTCHES) * type.maxAccel : (notch / NOTCHES) * type.maxBrake;
     let want = notch === 0 ? 0 : notch < 0 && this.v === 0 ? ask : ask - slope;
-    if (want > 0) want = Math.min(want, TRAM.maxPower / (this.mass * Math.max(this.v, 0.5)));
-    if (danger) want = this.farebrems ? -TRAM.farebremsWheel : -TRAM.emergencyWheel;
+    if (want > 0) want = Math.min(want, type.maxPower / (this.mass * Math.max(this.v, 0.5)));
+    if (danger) want = this.farebrems ? -type.farebremsWheel : -type.emergencyWheel;
 
-    const ramp = (danger ? 6 : TRAM.jerk) * dt;
+    const ramp = (danger ? 6 : type.jerk) * dt;
     this.effort += Math.max(-ramp, Math.min(ramp, want - this.effort));
 
     // The rail can only transmit so much; asking for more makes the wheels slip and lose grip. Sand helps, but not under
     // the mushroom, which works without the electronics. The slope's share alone never makes them slip.
-    const share = this.effort > 0 ? G * TRAM.drivenShare : G, turning = this.v > 0.3 || this.effort > 0;
+    const share = this.effort > 0 ? G * type.drivenShare : G, turning = this.v > 0.3 || this.effort > 0;
     const auto = this.farebrems ? this.v > 0 : !this.emergency && turning && Math.abs(this.effort) > 0.85 * friction(this.weather, this.v, 0) * share;
     this.sanding = auto || this.sandLeft > 0;
     this.sandLevel = Math.max(0, Math.min(1, this.sandLevel + (this.sanding ? dt : -dt) / SAND_RAMP));
@@ -139,8 +142,8 @@ export class Tram {
     const wheel = over ? Math.sign(this.effort) * grip * (this.slipping ? SLIP_LOSS : 1) : this.effort;
 
     const drag = 0.015 + 0.0006 * this.v + 0.00012 * this.v * this.v + 6 * Math.abs(this.track.curvature(mid)) * 0.1;
-    const brake = (wheel < 0 ? -wheel : 0) + (danger ? TRAM.magneticBrake : 0) + (this.superbrake ? TRAM.superBrake : 0) + drag;
-    const drive = Math.max(0, wheel) + slope + (boost ? TRAM.boostAccel : 0);
+    const brake = (wheel < 0 ? -wheel : 0) + (danger ? type.magneticBrake : 0) + (this.superbrake ? type.superBrake : 0) + drag;
+    const drive = Math.max(0, wheel) + slope + (boost ? type.boostAccel : 0);
 
     const before = this.v;
     if (this.v === 0 && (drive <= brake || !(boost || (notch > 0 && !danger)))) { // the holding brake

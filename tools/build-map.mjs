@@ -1,10 +1,21 @@
 // Bakes data/raw into public/map/network.json and public/map/chunks/*.json (formats: src/map.ts).
+import { mouths } from './mouths.mjs';
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { area, geometry, inside, loadOsm } from './osm.mjs';
 import { ahead, buildChains, buildGraph, smoothHeights, smoothPlan } from './track.mjs';
 import { DEPOT_WAYS, addLimits, buildDepots, buildSignals, buildStops, depotSites } from './railway.mjs';
+import { PLACES, rows } from './places.mjs';
 import { underBridges } from './underbridge.mjs';
 import { buildWorld, heightGrid, heightOf } from './world.mjs';
+import { roadways } from './widths.mjs';
+import { buildMarks } from './marks.mjs';
+import { LOW, STORO, hump, storo } from './storo.mjs';
+import { viaduct } from './saeter.mjs';
+import { NORTH, gardens, north, upland } from './north.mjs';
+import { EKLINE, ekebergline, ekgardens, ekland } from './ekebergline.mjs';
+import { intown, intowngardens } from './intown.mjs';
+import { tvgardens, tvparts, tveien } from './tveien.mjs';
+import { WEST, west, westgardens, westland } from './west.mjs';
 
 const t0 = Date.now();
 const log = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(5)} s `, ...a);
@@ -15,11 +26,16 @@ const save = async (file, data) => { // readers never see half a file
   return text.length;
 };
 
-const osm = await loadOsm(), geo = geometry(osm.index), heights = underBridges(heightGrid(JSON.parse(await readFile('data/raw/heights.json', 'utf8'))));
+const osm = await loadOsm(), geo = geometry(osm.index), measured = underBridges(heightGrid(JSON.parse(await readFile('data/raw/heights.json', 'utf8')))), heights = ekland(westland(upland(measured)));
 log(`${osm.tiles.length} tiles, ${osm.index.size} elements`);
 
 // The Briskeby line, line 11's own, is being rebuilt until 2027. Its missing middle is laid already here, or the track would end in the street.
 for (const w of osm.index.values()) if (w.tags?.railway === 'construction' && w.tags.construction === 'tram' && w.tags.name === 'Briskebylinjen') w.tags = { ...w.tags, railway: 'tram' };
+
+storo(osm.index);
+
+// Møllergata has had a stray point in the middle of the house at number 3 since it was mapped anew for the road works there.
+const stray = osm.index.get('way/539864795'); if (stray) stray.nodes = stray.nodes.filter((n) => n !== 13770178869);
 
 // Where the OSM route relations (March 2026) no longer match the service. A fresh fetch keeps these.
 const CORRECTIONS = [
@@ -46,7 +62,7 @@ osm.routes = osm.routes.map((route) => CORRECTIONS.filter((c) => c.routes.includ
 }, route));
 // Line 11 is there to be driven, though it does not run now and so has no timetable.
 // Line 15 runs in place of 11 while the Briskeby line is rebuilt (Ruter's timetable from 5 January 2026; SL18s may not use
-// the Briskeby line, D02421 part 8). OSM has no relation for it: it is line 12 with the stretch between two stops taken from 13.
+// the Briskeby line). OSM has no relation for it: it is line 12 with the stretch between two stops taken from 13.
 const splice = (base, via, id, [a, b]) => {
   const part = (route) => {
     const ways = route.members.filter((m) => m.type === 'way' && m.role === ''), rest = route.members.filter((m) => !ways.includes(m));
@@ -77,7 +93,7 @@ const LANDMARKS = [{ id: 'radhuset', way: 24900009, h: 66 }, { id: 'stortinget',
   // src/world/areas/bjorvika.ts
   { id: 'operahuset', way: 810259696, h: 32 }, { id: 'munch', way: 545260792, h: 58 }, { id: 'deichman', way: 621094378, h: 28 }, { id: 'oslo-atrium', way: 108228376, h: 31 }, { id: 'barcode-klp', way: 135175595, h: 67 }, { id: 'barcode-deg8', way: 131315901, h: 46 }, { id: 'barcode-deloitte', way: 273891730, h: 64 }, { id: 'barcode-deg16', way: 135175594, h: 71 }, { id: 'barcode-mad', way: 273891731, h: 51 }, { id: 'barcode-dnb-a', way: 141942216, h: 64 }, { id: 'barcode-dnb-b', way: 141942217, h: 56 }, { id: 'barcode-dnb-c', way: 135175593, h: 56 }, { id: 'plaza', way: 1509499373, h: 117 },
   // src/world/areas/stortorvet.ts
-  { id: 'domkirken', way: 33204291, h: 55 }, { id: 'basarene-1', way: 112087237, h: 10 }, { id: 'basarene-2', way: 112087239, h: 10 }, { id: 'basarene-3', way: 112087252, h: 10 }, { id: 'basarene-4', way: 112087259, h: 8 }, { id: 'glasmagasinet', way: 669529743, h: 24 }, { id: 'borsen', way: 4394538, h: 16 }, { id: 'paulus-kirke', way: 113067814, h: 55 }, { id: 'gamlebyen-kirke', way: 557799193, h: 30 }, { id: 'ekebergrestauranten', way: 115901265, h: 12 },
+  { id: 'domkirken', way: 33204291, h: 55 }, { id: 'basarene-1', way: 112087237, h: 10 }, { id: 'basarene-2', way: 112087239, h: 10 }, { id: 'basarene-3', way: 112087252, h: 10 }, { id: 'basarene-4', way: 112087259, h: 8 }, { id: 'glasmagasinet', way: 669529743, h: 24 }, { id: 'borsen', way: 4394538, h: 16 }, { id: 'paulus-kirke', way: 113067814, h: 55 }, { id: 'gamlebyen-kirke', way: 557799193, h: 30 }, { id: 'ekebergrestauranten', way: 115901265, h: 12 }, { id: 'vestre-aker-kirke', way: 114706150, h: 43 },
   // src/world/areas/bigdipper.ts: two houses in one outline, the record shop Big Dipper in the one to the south
   { id: 'mollergata-3', way: 107166460, h: 25 },
 ];
@@ -93,7 +109,7 @@ const PARTS = [1041933866, 129247130, 671348250, 15088321];
 // The same for Bogstadveien, Holtegata, Briskeby, Riddervolds gate and Inkognitogata, along line 11 (src/world/areas/briskeby/).
 const BRISKEBY = {
   way: [129148706, 129148703, 129148712, 129149048, 129149042, 129149791, 129149794, 129247154, 129247132, 129247145, 129247135, 129247161, 129247157, 129247315, 129247323, 116386886, 116386889, 116386916, 116268946, 116268940,
-    116315837, 116315829, 116315838, 116315851, 116315834, 415270740, 128799194, 128799190, 128799181, 128799179, 128824953, 128824994, 128824949, 128824948, 128824964, 128824947, 128825366, 671348254, 671348252, 671348242,
+    116315837, 116315829, 116315851, 116315834, 415270740, 128799194, 128799190, 128799181, 128799179, 128824953, 128824994, 128824949, 128824948, 128824964, 128824947, 128825366, 671348254, 671348252, 671348242,
     128825371, 128825375, 128825370, 128825349, 128825348, 128825593, 128846247, 116315314, 116315305, 116268942, 116268956, 116268949, 108570400, 108522799, 668983369, 108522794, 108570402, 108522801, 108570399, 108522800,
     108570411, 668983368, 116268955, 129367164, 129367182, 129367167, 129367177, 129367176, 129367162, 108570417, 129376652, 129376609, 129376631, 129376620, 129376623, 129376628, 129376625, 132876524, 669210853, 132876526,
     132846076, 132846075, 132846073, 132846080, 124456523, 132846038, 124456524, 124456521, 132841721, 668983397, 132690909, 132690915, 132841729, 132841743, 132691922, 132691934, 132841709, 132841716,
@@ -151,10 +167,34 @@ const SENTRUM = {
     1043827020, 112491968, 112491957, 112491964, 112491996, 669476299, 112195514, 112195503, 112507902, 1041933854, 112509668, 112509674, 1040907111, 112500577, 112500562, 112500585, 112495466, 112495461, 852399723],
   relation: [7076467, 9313155, 9313156, 9313163, 9313154, 9313164, 13923939, 9313158, 9313160, 1792521, 9312405, 9312406, 13931026, 13965034, 9312418, 9312419, 8596226, 9312411, 9312412, 13931024, 13931036, 7008087],
 };
-for (const [short, street] of Object.entries({ kj: STREET, br: BRISKEBY, fr: FROGNER, gl: LOKKA, bi: BISLETT, ek: EKEBERG, af: AKERSHUS, sg: STORGATA, os: OSLOS, se: SENTRUM })) for (const [type, list] of Object.entries(street)) for (const n of list) {
+// Josefines gate and Thereses gate, along lines 17 and 18 (src/world/areas/homansbyen/).
+const HOMANSBYEN = {
+  way: [
+    128846231, 128846229, 128846253, 128846238, 128846228, 128846237, 128846256, 128846257, 128846241, 128846234, 128846251, 128846240, 128846230, 120082985, 116970432, 116970439, 116970440, 116971011, 116971015, 116971010,
+    116971022, 116971029, 116971020, 116269534, 116269532, 116269530, 116269523, 116269537, 116269519, 116269517, 116315274, 668983386, 116269529, 116315365, 116315341, 116315332, 116315281, 116315328, 116315321, 116315269,
+    116315361, 116315298, 116315280, 116315347, 132690932, 668983378, 129376657, 129376627, 129376644, 129376611, 129376659, 129376622, 115015122, 115015116, 115015118, 115015123, 115015119, 115015117, 115013623, 115013644,
+    115013631, 1040313623, 115013619, 115013639, 115013634, 115013615, 115013616, 115013620, 115013617, 115001473, 115001449, 115001475, 115001455, 115001493, 115001464, 114997194, 114997181, 114997186, 114997209, 115281645,
+    672153450, 115281654, 115281641, 115281653, 115281651, 115300270, 115300360, 115300229, 672153428, 672153427, 115300392, 115300239, 672153452, 115300363, 115300267, 115300243, 1040313954, 1040313956, 115001486, 115013064,
+    115013070, 115013074, 115013061, 114997789, 114997806, 114997784, 114997804, 114895822, 959177408, 114895754, 115215134, 115215131, 1040313772],
+  relation: [1611580],
+};
+// Round the station at Majorstuen, and the roofs and sheds of the station itself (src/world/areas/majorstuen/).
+const MAJORSTUEN = {
+  way: [
+    128799197, 128799175, 128799196, 128799204, 115920949, 115920947, 115920948, 115920952, 115920943, 115920944, 108956001, 108955995, 108955991, 109816448, 116049684, 116049680, 116049685, 129247488, 129247501, 108955994,
+    115921925, 1580211263, 115921935, 1580211261, 1580211262, 108955997, 108955998, 115921014, 116315838,
+  ],
+};
+for (const [short, street] of Object.entries({ kj: STREET, br: BRISKEBY, fr: FROGNER, gl: LOKKA, bi: BISLETT, ek: EKEBERG, af: AKERSHUS, sg: STORGATA, os: OSLOS, se: SENTRUM, ho: HOMANSBYEN, st: STORO, mj: MAJORSTUEN, no: NORTH, ws: WEST, el: EKLINE })) for (const [type, list] of Object.entries(street)) for (const n of list) {
   const e = osm.index.get(`${type}/${n}`);
   LANDMARKS.push({ id: `${short}-${n}`, [type]: n, h: Math.round(heightOf(e, area(geo.polygons(e)[0].outer)) * 10) / 10 });
 }
+north(osm.index, geo, area, new Set([...DEPOT_WAYS, ...LANDMARKS.map((l) => l.relation ?? l.way)]));
+tveien(osm.index, new Set(LANDMARKS.map((l) => l.relation ?? l.way)));
+west(osm.index, geo, area, new Set([...DEPOT_WAYS, ...LANDMARKS.map((l) => l.relation ?? l.way)]));
+
+ekebergline(osm.index, geo, area, new Set([...DEPOT_WAYS, ...LANDMARKS.map((l) => l.relation ?? l.way)]));
+intown(osm.index, geo, area, new Set([...DEPOT_WAYS, ...LANDMARKS.map((l) => l.relation ?? l.way)]));
 
 // ---------- railway ----------
 const sites = depotSites(osm.index, geo);
@@ -162,7 +202,9 @@ const halls = sites.flatMap((d) => d.buildings.filter((b) => b.hall).map((b) => 
 const graph = buildGraph(osm, geo, (way) => sites.find((d) => d.owns(way))?.id, heights.covered);
 const { edges, paths, nodeIds } = graph;
 const plan = smoothPlan(edges, nodeIds.length);
-const nodeY = smoothHeights(edges, nodeIds.length, heights.at, heights.track, (x, z) => halls.some((h) => inside([x, z], h)));
+const nodeY = smoothHeights(edges, nodeIds.length, measured.at, measured.track, (x, z) => halls.some((h) => inside([x, z], h)));
+hump(edges);
+viaduct(edges, nodeY);
 for (const [i, e] of edges.entries()) { // normal direction: what the lines do, else what OSM says
   const dirs = new Set(paths.flatMap((p) => p.filter((l) => l.edge === i).map((l) => l.dir)));
   const tags = new Set(e.segs.map(({ way, d }) => ({ forward: d, backward: -d })[way.tags['railway:preferred_direction']] ?? 0));
@@ -180,7 +222,14 @@ log(`track solved, ${edges.length} edges, moved at most ${plan.moved.toFixed(2)}
 const landmarks = LANDMARKS.map((l) => ({ ...l, shape: geo.polygons(osm.index.get(l.relation ? `relation/${l.relation}` : `way/${l.way}`))[0] }));
 // Big Dipper's floor as a fine net of points, in the frame of src/world/areas/bigdipper/place.ts.
 const shopFloor = Array.from({ length: 11 * 20 }, (_, i) => { const u = i % 11, v = Math.floor(i / 11); return [969.2 + 0.6273 * u - 0.7788 * v, 538.6 - 0.7788 * u - 0.6273 * v]; });
-const world = buildWorld({ osm, geo, edges, heights, skip: new Set([...DEPOT_WAYS, ...PARTS, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }] });
+const ways = roadways({ index: osm.index, geo });
+const world = buildWorld({ osm, geo, edges, heights, ways, low: LOW, skip: new Set([...DEPOT_WAYS, ...PARTS, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }] });
+gardens(world.chunks, world.chunkSize);
+westgardens(world.chunks, world.chunkSize);
+ekgardens(world.chunks, world.chunkSize);
+intowngardens(world.chunks, world.chunkSize);
+tvgardens(world.chunks, world.chunkSize);
+tvparts(world.chunks, world.chunkSize);
 const round = (v) => Math.round(v * 10) / 10, ring = (r) => r.slice(0, -1).flatMap(([x, z]) => [round(x), round(z)]);
 
 const link = ({ edge, dir }) => ({ edge, dir });
@@ -193,7 +242,11 @@ const network = {
   stops, lines, depots, signals,
   landmarks: landmarks.map(({ id, h, shape }) => ({ id, p: ring(shape.outer), o: shape.holes.map(ring), h, y: round(world.groundUnder(shape.outer)) })),
   chunks: [...world.chunks.keys()], chunkSize: world.chunkSize,
+  mouths: mouths({ index: osm.index, geo, chunks: world.chunks, size: world.chunkSize, roadways: ways, skip: LOW }),
+  places: [...PLACES, ...rows()].map(({ reach, p, all }) => ({ reach, p: p.flat(), all })),
 };
+const painted = buildMarks({ osm, geo, chunks: world.chunks, size: world.chunkSize, ways });
+log(`on the streets: ${painted.dashes} pieces of line, ${painted.arrows} arrows, ${painted.stops} stop lines`);
 await mkdir('public/map/chunks', { recursive: true });
 let bytes = 0, largest = 0;
 for (const [key, chunk] of world.chunks) { const n = await save(`public/map/chunks/${key}.json`, chunk); bytes += n; largest = Math.max(largest, n); }

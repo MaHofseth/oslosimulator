@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { around } from '../lean';
+import { moving } from '../shade/lamps';
 import { streetHeight } from './decks';
-import { support } from './land';
+import { bottom, support } from './land';
 import { walks } from './sidewalks/walks';
+import { shut } from './west/crossings';
 import type { NetworkData } from '../map';
 import { Herd, seat, sit, stand } from '../ride/model';
 import { DOCKS, PITCH, type Stands } from '../ride/stands';
@@ -53,10 +56,10 @@ export class Traffic {
         for (let o = 1.5; o <= 4.5; o += 0.5) platforms.add(cell(e.p[i] + ux * f - (uz / l) * o * k, e.p[i + 1] + uz * f + (ux / l) * o * k));
       }
     }
-    this.drivers = new Drivers({ streets: (x, z) => city.streets(x, z), height: (x, z, y) => { const land = city.height(x, z), h = land === undefined || y === undefined ? land : support(x, y, z, land); return h === undefined ? undefined : h + walks.rise(x, z); }, bridge: streetHeight, blocked: (x, z) => platforms.has(cell(x, z)), bikes: city.bikes && ((x, z) => city.bikes!(x, z)), tracks });
+    this.drivers = new Drivers({ streets: (x, z) => city.streets(x, z), height: (x, z, y) => { const land = city.height(x, z), h = land === undefined || y === undefined ? land : support(x, y, z, land); return h === undefined ? undefined : h === land ? h + walks.rise(x, z) : h; }, bridge: (x, z, dx, dz, low) => (low ? bottom(x, z) : streetHeight(x, z, dx, dz)), blocked: (x, z) => platforms.has(cell(x, z)), bikes: city.bikes && ((x, z) => city.bikes!(x, z)), barriers: shut, tracks });
     const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1 }), trim = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
     const make = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number, shadow = true) => {
-      const m = new THREE.InstancedMesh(geo, mat, n);
+      const m = new THREE.InstancedMesh(geo, mat, n); if (shadow) around(m, 6); // smoke and fire are of any size
       m.count = 0; m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = shadow;
       this.group.add(m);
       return m;
@@ -91,7 +94,7 @@ export class Traffic {
       for (const m of list) m.setMatrixAt(i, at);
       list[0].setColorAt(i, o.wet ? mixed.copy(colorOf(o)).multiplyScalar(1 - 0.45 * o.wet) : colorOf(o));
     };
-    for (const o of movers) put(o, 0);
+    for (const o of movers) { put(o, 0); if (moving.dark) { const dx = -Math.sin(o.yaw), dz = -Math.cos(o.yaw); if (small(o.kind)) moving.bike(o.x, o.y, o.z, dx, dz); else moving.car(o.x, o.y, o.z, dx, dz, o.kind === 'van' ? 5.2 : 4.2, 0.68); } }
     for (const o of parked) put(o, 0);
     for (const o of wrecks) put(o, o.rests ? 0 : small(o.kind) ? 0.5 : 0.7);
     for (const r of this.drivers.racks) if (!this.faint(r)) herds.rack.add(at.makeRotationY(Math.atan2(-r.dz, r.dx)).setPosition(r.x, r.y, r.z), NONE, WHITE);
@@ -196,7 +199,7 @@ export class Traffic {
 const at = new THREE.Matrix4(), down = new THREE.Matrix4(), turn = new THREE.Euler(), stretch = new THREE.Vector3(), white = new THREE.Color('#ffffff'), mixed = new THREE.Color();
 const PAINTED = [1, 1, 1], POSE = [0, 0, 0, 0], TINT = [1, 1, 1], WHITE = [1, 1, 1], NONE = [0, 0, 0, 0], SEAT = seat();
 /** The player's jacket, as the sleeves before their own eyes. */
-export const UNIFORM: readonly number[] = new THREE.Color('#2b3c58').toArray();
+export const UNIFORM: readonly number[] = new THREE.Color('#1f2531').toArray();
 const spread = (v: number) => (Math.random() - 0.5) * 2 * v;
 const pick = (list: THREE.Color[], v: number) => list[Math.min(list.length - 1, Math.floor(v * list.length))];
 const colorOf = (o: Thing) => (o.kind === 'scooter' ? pick(RENTAL, o.color) : o.kind === 'van' && o.color < 0.7 ? PAINTS[0] : pick(PAINTS, o.color));

@@ -46,6 +46,12 @@ function shape(): THREE.BufferGeometry {
   return made;
 }
 
+/** The section it stands on, how far behind that one's middle its own middle is, whether its elbow points forward, and the metres from the nose of the tram back to the head. */
+export interface ArmPlace { section: number; z: number; turned: boolean; head: number }
+export const SL18_ARM: ArmPlace = { section: 2, z: 0, turned: false, head: HEAD_AT };
+/** For another tram, with the head so far behind the nose and the elbow towards the front. */
+export const armOver = (section: number, centre: number, head: number): ArmPlace => ({ section, z: head - centre + HEAD.z, turned: true, head });
+
 export class Pantograph {
   readonly mesh: THREE.SkinnedMesh;
   /** Height of the strips over the rails. */
@@ -55,11 +61,13 @@ export class Pantograph {
   private z = Infinity;
 
   /** `roof` is the section it stands on. */
-  constructor(roof: THREE.Object3D, material: THREE.Material) {
+  constructor(roof: THREE.Object3D, material: THREE.Material, { z: back, turned }: ArmPlace = SL18_ARM) {
     this.mesh = new THREE.SkinnedMesh(shape(), material);
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false; // its bounds would be those of wherever it was first drawn
-    roof.add(...this.bones);
+    const foot = back || turned ? new THREE.Object3D() : roof;
+    if (foot !== roof) { foot.position.z = back; foot.rotation.y = turned ? Math.PI : 0; roof.add(foot); }
+    foot.add(...this.bones);
     this.mesh.bind(new THREE.Skeleton(this.bones, [FOOT, ELBOW, HEAD].map((p) => at(0, -p.y, -p.z))), new THREE.Matrix4());
   }
 

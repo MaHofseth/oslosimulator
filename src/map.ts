@@ -19,6 +19,10 @@ export interface NetworkData {
   /** 500 m world chunks that exist, as "i_j" keys. */
   chunks: string[];
   chunkSize: number;
+  /** Wide streets besides the tracks (PLACES in tools/places.mjs): the line of each, and how many metres to each side the town is mapped. */
+  places?: { reach: number; p: number[]; /** One of the lines that cover a part of town that is there all over, and no street. */ all?: 1 }[];
+  /** Where wide streets go down into tunnels, six numbers each: see tools/mouths.mjs and src/world/mouths.ts. */
+  mouths?: number[];
 }
 
 /** A piece of track between two nodes. `dir` 1 means travel from a to b, -1 from b to a. */
@@ -92,12 +96,43 @@ export interface ChunkData {
   /** Heights in cm on a (n+1) x (n+1) grid covering the chunk edge to edge, row by row (z outer, x inner). */
   terrain: { n: number; h: number[] };
   /** Whole buildings, in the chunk of their first point. k: 0 home, 1 office/public, 2 shed. */
-  buildings: { p: number[]; o: number[][]; h: number; k: number; c?: string }[];
+  buildings: {
+    p: number[]; o: number[][]; h: number; k: number; c?: string;
+    /** Kind of front, see FRONTS in src/world/houses/fronts.ts; without it as size and `k` suggest. */
+    f?: number;
+    /** Ground floor: 1 without shops, 2 with, else by the place; `gc` is its colour. */
+    g?: 1 | 2; gc?: string;
+    /** Metres the roof rises over the eaves at `h`, sloping on all sides or (`rs`) with a ridge along the house (1) or across it (2), and its colour. */
+    r?: number; rs?: 1 | 2; rc?: string;
+    /** Balconies at every nth bay, their colour, and the compass bearing of the walls that have them. */
+    b?: [number, string, number?];
+    /** What stands on the roof: 1 dome, 2 spire, 3 box such as a chimney, 4 gable with steps; then place, width, height, colour, the compass bearing it faces, and metres from the eaves up to its foot. */
+    t?: [number, number, number, number, number, string, number?, number?][];
+  }[];
   /** Roads, areas and water that touch the chunk (repeated in every chunk they touch). x = zebra crossing. */
-  roads: { t: 'r' | 'f' | 'x'; w: number; p: number[]; /** One way, in the order of the points. */ o?: 1 }[];
+  roads: { t: 'r' | 'f' | 'x'; w: number; p: number[]; /** One way, in the order of the points. */ o?: 1; /** A crossing without stripes. */ u?: 1; /** A street with kerbs all the same, though it is narrower than 5.5 m. */ k?: 1; /** Where the lanes are if not as usual: metres to the right of the middle for those who drive along the points, and for those who come towards them. */ l?: number[][]; /** Of stone setts. */ q?: 1 }[];
+  /** Streets in a cutting or a tunnel below those of `roads`: for traffic only, as their cutting is drawn by hand. */
+  low?: { t: 'r'; w: number; p: number[]; o?: 1 }[];
+  /** Paint on the streets, as far as the lanes are mapped. Each piece is in the one chunk its middle lies in. */
+  marks?: {
+    /** Lines between lanes and between directions: both ends of each stroke. */
+    white?: number[]; yellow?: number[];
+    /** Stop lines at traffic lights, from end to end. */
+    stops?: number[];
+    /** Lines between a bike lane and the rest of the street: both ends, how wide the lane is, below nought without red asphalt, and 1 if it lies to the right of the line, else -1. */
+    bikes?: number[];
+    /** Place, direction of driving, and where it points: 1 left, 2 ahead, 4 right, added up. */
+    arrows?: number[];
+  };
   /** w water, g grass or park, f forest, s sports or play, p paved. */
   areas: { t: 'w' | 'g' | 'f' | 's' | 'p'; p: number[]; o: number[][] }[];
   /** Sea polygons clipped to the chunk. */
   sea: number[][];
   trees: number[];
+  /** Trees in gardens, three numbers each: the place, and how high it is in metres, below nought for a spruce. Where there are any, none are made up. */
+  garden?: number[];
+  /** 1: the trees of the woods within 60 m of the tracks are in `garden`, too. */
+  groves?: 1;
+  /** Hedges between a street and the gardens beside it, so many metres high; or (`k`) 1 a wall, 2 a picket fence, 3 a fence of boards, and what colour it has. */
+  hedges?: { p: number[]; h: number; k?: 1 | 2 | 3; c?: string }[];
 }

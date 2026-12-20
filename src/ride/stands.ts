@@ -17,6 +17,8 @@ export const DOCKS = 6, PITCH = 0.72, LONG = 1.9, WIDE = 0.62;
 /** Metres: to the middle of a track at least, between racks near stops and elsewhere, between the private ones, and from a stop to its rack. */
 export const CLEAR = 3.6;
 const APART = { stop: 90, rack: 320, own: 52 }, NEAR = 95;
+/** Where a wall stands that is not on the map: beside the bridge at Gaustadalléen, and by the fjord at Aker brygge. */
+const WALLED = [[-359, -2801], [555, 1209]];
 const KERB = 0.55; // between the street and the first wheel: the kerb stone, and room to open a car door
 const hash = (a: number, b: number) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
 
@@ -38,6 +40,7 @@ export function stands(data: Pick<ChunkData, 'roads' | 'trees' | 'areas' | 'sea'
   const free = ({ x, z, dx, dz, nx, nz, by }: Try, long: number, depth: number): boolean => {
     const at = (t: number, d: number) => [x + dx * t + nx * (by + d), z + dz * t + nz * (by + d)] as const, n = Math.ceil(long / 1.1);
     const [mx, mz] = at(0, depth / 2), reach = long / 2 + 1;
+    if (WALLED.some(([wx, wz]) => Math.hypot(wx - mx, wz - mz) < 4)) return false;
     for (let i = 0; i + 1 < data.trees.length; i += 2) if (Math.abs(data.trees[i] - mx) < reach + 1 && Math.abs(data.trees[i + 1] - mz) < reach + 1) { const ox = data.trees[i] - x, oz = data.trees[i + 1] - z, t = ox * dx + oz * dz, d = ox * nx + oz * nz - by; if (Math.abs(t) < long / 2 + 0.7 && d > -0.7 && d < depth + 0.7) return false; }
     for (const r of data.roads) if (r.t === 'x') for (let i = 2; i < r.p.length; i += 2) { const s = Math.max(0, Math.min(1, ((mx - r.p[i - 2]) * (r.p[i] - r.p[i - 2]) + (mz - r.p[i - 1]) * (r.p[i + 1] - r.p[i - 1])) / ((r.p[i] - r.p[i - 2]) ** 2 + (r.p[i + 1] - r.p[i - 1]) ** 2 || 1))); if (Math.hypot(r.p[i - 2] + (r.p[i] - r.p[i - 2]) * s - mx, r.p[i - 1] + (r.p[i + 1] - r.p[i - 1]) * s - mz) < long / 2 + 3) return false; } // people cross here
     for (let i = 0; i <= n; i++) for (const d of [0, depth / 2, depth]) {

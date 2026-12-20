@@ -42,7 +42,7 @@ export function bones(): { root: THREE.Bone; all: THREE.Bone[] } {
   return { root, all };
 }
 
-const NAVY = '#222c3f', DARK = '#1b2230', TROUSERS = '#1d222b', GLOW = '#c8f01e', GREY = '#c9d0d3', SHIRT = '#b9cbdc', BLACK = '#141518';
+const NAVY = '#1f2531', DARK = '#1b2230', TROUSERS = '#1b1f27', GREY = '#c9d0d3', SHIRT = '#e9edf1', TIE = '#4f6977', TIE_DOT = '#a9bcc4', BADGE = '#2f9fb0', MARK = '#f08a24', BLACK = '#141518';
 type Paint = THREE.Color | ((s: number, t: number, p: THREE.Vector3, out: THREE.Color) => void);
 const hue = (hex: string, k = 1) => new THREE.Color(hex).multiplyScalar(k);
 const TURN = Math.PI * 2;
@@ -92,28 +92,39 @@ export function* making(who: Person): Generator<void, THREE.BufferGeometry> {
     const n = 2 / 2.5; // a rounded box rather than an ellipse
     return out.set(Math.sign(x) * Math.abs(x) ** n * w, y, Math.sign(z) * Math.abs(z) ** n * (d * lerp(1, broad, 0.5) + off) - 0.004);
   };
-  const cloth = who.wear === 'vest' ? hue(DARK) : hue(NAVY);
-  parts.push(surface(16, 22, (s, t, out) => { trunk(lerp(2.1, 1.49, s), t * TURN, 0, out); }, {
-    closed: true, weight: trunkW, color: (_s, t, p, c) => {
-      const v = Math.abs(p.x) < Math.min(0.036, (p.y - 1.95) * 0.5) && p.y > 1.965 && p.z > 0; // the neck of the shirt
-      c.copy(v ? hue(SHIRT) : cloth).multiplyScalar(0.84 + 0.16 * smooth(p.y, 1.5, 1.95) - (v ? 0.1 : 0) + Math.sin(t * 40 + p.y * 30) * 0.02);
-    },
-  }));
-  /** A sheet that lies on the trunk: between two heights, from one angle round to another. */
-  const patch = (y0: number, y1: number, a0: number, a1: number, off: number, color: Paint, rows = 2, cols = 12) =>
-    parts.push(surface(rows, cols, (s, t, out) => { trunk(lerp(y1, y0, s), lerp(a0, a1, t), off, out); }, { weight: trunkW, color }));
-  const glow = hue(GLOW), grey = hue(GREY), dark = hue(BLACK);
-  if (who.wear === 'vest') {
-    for (const s of [1, -1]) { const a = s > 0 ? 0.16 : -TURN / 2, b = s > 0 ? TURN / 2 : -0.16; patch(1.56, 2.066, a, b, 0.007, (u, _t, p, c) => { c.copy(glow).multiplyScalar(0.88 + 0.12 * u + Math.sin(p.y * 60 + p.x * 50) * 0.02); }, 10, 12); patch(1.7, 1.745, a, b, 0.011, grey); patch(1.84, 1.885, a, b, 0.011, grey); }
-  } else {
-    patch(1.5, 1.965, -0.03, 0.03, 0.004, dark, 8, 2); // the zip
-    if (who.wear === 'jacket') { patch(1.93, 2.066, 0.3, TURN - 0.3, 0.005, glow, 5, 20); patch(1.912, 1.933, 0.1, TURN - 0.1, 0.006, grey, 1, 22); }
-    else { patch(1.85, 1.885, 0.06, TURN - 0.06, 0.005, glow, 1, 22); patch(1.858, 1.877, 0.06, TURN - 0.06, 0.0065, grey, 1, 22); }
+  const cloth = hue(NAVY), white = hue(SHIRT), dark = hue(BLACK), bare = who.wear === 'shirt';
+  const weave = (base: THREE.Color): Paint => (_s, t, p, c) => { c.copy(base).multiplyScalar(0.84 + 0.16 * smooth(p.y, 1.5, 1.95) + Math.sin(t * 40 + p.y * 30) * 0.02); };
+  parts.push(surface(16, 22, (s, t, out) => { trunk(lerp(2.1, 1.49, s), t * TURN, 0, out); }, { closed: true, weight: trunkW, color: weave(white) }));
+  /** A sheet that lies on the trunk: between two heights, from one angle round to another, which may differ with the height. */
+  const patch = (y0: number, y1: number, a0: (y: number) => number, a1: (y: number) => number, off: number, color: Paint, rows = 2, cols = 12) =>
+    parts.push(surface(rows, cols, (s, t, out) => { const y = lerp(y1, y0, s); trunk(y, lerp(a0(y), a1(y), t), off, out); }, { weight: trunkW, color }));
+  // The tie: grey blue with small light dots, narrow at the knot and widest low down.
+  const half = (y: number) => 0.048 + 0.075 * smooth(2.04 - y, 0, 0.36);
+  patch(who.wear === 'closed' ? 1.965 : 1.6, 2.045, (y) => -half(y), half, 0.004, (s, t, _p, c) => { c.set(Math.round(s * 24) % 3 === 0 && Math.round(t * 6) % 3 === (Math.round(s * 8) % 2 ? 1 : 2) ? TIE_DOT : TIE); }, 24, 6);
+  blob(0, 2.05, 0.077, 0.0165, 0.019, 0.011, hue(TIE, 0.9), BONE.chest, 5, 8);
+  /** A collar folded down: up from the neck, over, and out on to the shoulders. It leaves a gap of `gap` to each side of the middle. */
+  const collar = (gap: number, out: number, color: THREE.Color) => parts.push(surface(5, 22, (s, t, o) => {
+    const a = lerp(gap, TURN - gap, t), k = Math.max(0, (s - 0.3) / 0.7), tip = Math.max(0, Math.cos(a)) * 0.012; // a little longer in front
+    const y = s < 0.3 ? lerp(2.092, 2.13, s / 0.3) : lerp(2.13, 2.062 - tip, k);
+    o.set(Math.sin(a) * (0.069 + (0.052 + out) * k ** 1.3), y, Math.cos(a) * (0.067 + (0.024 + out) * k) - 0.006);
+  }, { weight: on(BONE.chest), color }));
+  // Trousers and belt over the hem of the shirt.
+  patch(1.485, 1.585, () => 0, () => TURN, 0.006, hue(TROUSERS), 2, 22); patch(1.568, 1.592, () => 0, () => TURN, 0.008, dark, 1, 22);
+  const shut = who.wear === 'closed';
+  if (bare) collar(0.16, 0, white);
+  else {
+    tube(2, 14, (s, o) => { o.x = 0; o.y = lerp(2.126, 2.075, s); o.z = -0.006; o.a = lerp(0.063, 0.076, s); o.b = lerp(0.062, 0.073, s); }, white, on(BONE.chest));
+    // Closed up to the top of the chest, or hanging open, further apart towards the hem.
+    const edge = (y: number) => (shut ? 0.002 + 0.3 * smooth(y, 1.955, 2.05) : 0.36 + 0.3 * smooth(1.95 - y, 0, 0.42));
+    patch(1.492, 2.068, edge, (y) => TURN - edge(y), 0.0095, weave(cloth), 10, 24);
+    for (const s of shut ? [1] : [1, -1]) patch(1.5, shut ? 1.955 : 2.03, (y) => s * edge(y) - 0.016, (y) => s * edge(y) + 0.016, 0.0115, dark, 10, 1); // the zip
+    collar(shut ? 0.3 : 0.5, 0.013, cloth.clone().multiplyScalar(1.22));
   }
-  // Collar, with the neck in it, and a badge without a name.
-  tube(3, 14, (s, o) => { const k = Math.sin(s * Math.PI); o.x = 0; o.y = lerp(2.128, 2.07, s); o.z = -0.006; o.a = lerp(0.066, 0.084, s) + k * 0.004; o.b = lerp(0.064, 0.074, s); }, who.wear === 'vest' ? hue(SHIRT) : cloth.clone().multiplyScalar(1.25), on(BONE.chest));
+  // On the left of the chest the mark on the jacket, and a badge without a name below it.
+  const tag = (w: number, h: number, y: number, a: number, off: number, color: THREE.Color) => solid(new THREE.BoxGeometry(w, h, 0.003), color, BONE.chest, new THREE.Matrix4().makeRotationY(a * 0.72).setPosition(trunk(y, a, off, V())));
+  if (!bare) { tag(0.012, 0.018, 1.925, 0.6, 0.0115, hue(MARK)); tag(0.04, 0.007, 1.925, 0.83, 0.0125, hue(GREY)); }
+  tag(0.062, 0.018, 1.885, 0.7, bare ? 0.004 : 0.0125, hue('#e7e9e6')); tag(0.056, 0.012, 1.885, 0.7, bare ? 0.0055 : 0.014, hue(BADGE));
   tube(4, 12, (s, o) => { o.x = 0; o.y = lerp(2.2, 2.06, s); o.z = lerp(-0.004, -0.008, s); o.a = lerp(0.049, 0.054, s) * (woman ? 0.9 : lerp(1, broad, 0.8)); o.b = o.a * 1.02; }, skin.clone().multiplyScalar(0.8), (p) => [BONE.chest, BONE.head, smooth(p.y, 2.06, 2.15)]);
-  if (who.wear !== 'vest') { const at = trunk(1.79, 0.62, 0.008, V()); solid(new THREE.BoxGeometry(0.06, 0.036, 0.003), hue('#e7e9e6'), BONE.chest, new THREE.Matrix4().makeRotationY(0.45).setPosition(at)); }
 
   yield;
   // ---- Arms and hands. The right arm is at -x ----
@@ -123,11 +134,21 @@ export function* making(who: Person): Generator<void, THREE.BufferGeometry> {
     const thick = (y: number) => (y > elbow ? lerp(0.047, 0.057, (y - elbow) / UP) : lerp(0.034, 0.047, (y - wrist) / LOW)) * k;
     tube(17, 12, (u, o) => {
       o.y = lerp(top + 0.05, wrist - 0.004, u); o.x = x; o.z = SHOULDER.z; o.a = o.b = o.y > top ? Math.sqrt(Math.max(0, 1 - ((o.y - top) / 0.05) ** 2)) * 0.057 * k : thick(o.y);
-    }, (_u, t, p, c) => { c.copy(cloth).multiplyScalar((p.y > top - 0.06 ? 1 : 0.94) + Math.sin(p.y * 90 + t * 9) * 0.045); }, sleeve);
+    }, (_u, t, p, c) => { c.copy(bare ? (p.y > elbow + 0.08 ? white : skin) : cloth).multiplyScalar((p.y > top - 0.06 ? 1 : 0.94) + Math.sin(p.y * 90 + t * 9) * (bare ? 0.015 : 0.045)); }, sleeve);
     const cuff = (y0: number, y1: number, off: number, color: Paint) => tube(1, 12, (u, o) => { o.y = lerp(y1, y0, u); o.x = x; o.z = SHOULDER.z; o.a = o.b = thick(o.y) + off; }, color, sleeve);
-    if (who.wear === 'bands') { cuff(top - 0.16, top - 0.11, 0.003, glow); cuff(top - 0.146, top - 0.124, 0.0045, grey); cuff(wrist + 0.07, wrist + 0.11, 0.003, glow); }
-    if (who.wear === 'jacket') { cuff(wrist + 0.05, wrist + 0.085, 0.003, grey); tube(5, 12, (u, o) => { o.y = lerp(top + 0.053, top - 0.035, u); o.x = x; o.z = SHOULDER.z; o.a = o.b = o.y > top ? Math.sqrt(Math.max(0, 1 - ((o.y - top) / 0.053) ** 2)) * 0.06 * k : thick(o.y) + 0.003; }, glow, on(A + UPPER)); }
-    cuff(wrist - 0.008, wrist + 0.012, 0.0025, cloth.clone().multiplyScalar(0.7));
+    blob(x, wrist, SHOULDER.z, 0.0315 * k, 0.03, 0.0315 * k, skin, A + FORE, 5, 10); // the wrist, seen when the hand is bent
+    if (bare) {
+      // A short, wide sleeve with its hem, a dark badge with two light stripes on the outside of it, and a watch on the left.
+      tube(7, 12, (u, o) => { o.y = lerp(top + 0.053, elbow + 0.065, u); o.x = x; o.z = SHOULDER.z; o.a = o.b = o.y > top ? Math.sqrt(Math.max(0, 1 - ((o.y - top) / 0.053) ** 2)) * 0.06 * k : thick(o.y) + lerp(0.003, 0.012, u); }, weave(white), sleeve);
+      cuff(elbow + 0.065, elbow + 0.083, 0.0135, white.clone().multiplyScalar(0.9));
+      const stripe = (y0: number, y1: number, off: number, color: THREE.Color) => parts.push(surface(1, 6, (u, t, o) => { const y = lerp(y1, y0, u), a = s * Math.PI / 2 + lerp(-0.55, 0.55, t), w = thick(y) + off; o.set(x + Math.sin(a) * w, y, SHOULDER.z + Math.cos(a) * w); }, { weight: sleeve, color }));
+      stripe(top - 0.155, top - 0.11, 0.0115, cloth); for (const y of [top - 0.145, top - 0.128]) stripe(y, y + 0.007, 0.0125, white);
+      cuff(wrist - 0.008, wrist + 0.012, 0.0025, skin);
+      if (s > 0) cuff(wrist + 0.016, wrist + 0.036, 0.0035, dark);
+    } else {
+      cuff(wrist - 0.014, wrist + 0.004, 0.0035, white); // a little of the shirt
+      cuff(wrist, wrist + 0.055, 0.0065, cloth.clone().multiplyScalar(1.22)); // turned up
+    }
     yield;
     const g = woman ? 0.9 : 1, palmSkin = skin.clone().lerp(hue('#e9b49c'), who.age && skin.r < 0.35 ? 0.35 : 0.08);
     // The palm: flat, wider at the knuckles, lighter inside than on the back.
@@ -234,7 +255,7 @@ export function* making(who: Person): Generator<void, THREE.BufferGeometry> {
   }
   if (cap) {
     shell(8, 26, 0.5, (_l, y) => smooth(y, 0.155, 0.16), 0.017, hue(DARK), 0);
-    tube(1, 26, (s, o) => { o.x = 0; o.y = CHIN.y + lerp(0.181, 0.163, s) * size; o.z = CHIN.z - 0.013; o.a = 0.0895 * size; o.b = 0.107 * size; }, hue(GLOW, 0.95), on(BONE.head));
+    tube(1, 26, (s, o) => { o.x = 0; o.y = CHIN.y + lerp(0.181, 0.163, s) * size; o.z = CHIN.z - 0.013; o.a = 0.0895 * size; o.b = 0.107 * size; }, hue(NAVY, 1.3), on(BONE.head));
     for (const flip of [false, true]) parts.push(surface(4, 14, (s, t, out) => { const a = lerp(-1.02, 1.02, t), b = s * 0.072 * Math.cos(a * 0.8) ** 0.6; out.set(Math.sin(a) * (0.086 + b * 0.25), 0.166 - s * 0.018 - Math.abs(Math.sin(a)) * 0.01, Math.cos(a) * 0.094 - 0.012 + b); put(out); }, { flip, color: hue(DARK, flip ? 0.6 : 1.1), weight: on(BONE.head) }));
   }
   yield;

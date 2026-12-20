@@ -2,7 +2,6 @@ import type { DepotData, EdgeData, Link, StopSite } from '../map';
 import type { Network } from './network';
 import { RailPath } from './railpath';
 import { STOP_MARGIN, type Service } from './service';
-import { TRAM } from './tram';
 import type { Street } from '../world/traffic/drivers';
 
 /** A place and the way to face there. */
@@ -81,14 +80,14 @@ const OVER = 2.5;
  * Away from any, a tram on a line goes to the nearest place along it, and one that roams to the nearest track.
  */
 export function toTrack(service: Service, pose: (back: number) => Spot): void {
-  const { mode, network, route, results } = service, to = pose(0);
+  const { mode, network, route, results } = service, to = pose(0), { length } = service.tram.type;
   const path = mode.kind === 'line' ? network.data.lines.find((l) => l.id === mode.line)!.dirs[mode.dir].path : [];
   const first = route[0]?.s ?? 0, last = route.at(-1)?.s ?? 0;
 
   // Any part of the tram may be over the rails, but the nose counts most: halfway over to the next track, that is the one meant.
   // Rails that run its way come before those it only lies across.
   const under = { own: { cost: Infinity, link: path[0], at: 0 }, any: { cost: Infinity, link: path[0], at: 0 } };
-  for (let back = 0; back <= TRAM.length; back += 2) {
+  for (let back = 0; back <= length; back += 2) {
     const from = pose(back);
     const look = (l: Link, start: number, best: { cost: number; link: Link; at: number }, oneWay: boolean) => {
       const hit = nearest(network, l.edge, from);
@@ -103,16 +102,16 @@ export function toTrack(service: Service, pose: (back: number) => Spot): void {
     let start = 0;
     for (const l of path) { look(l, start, under.own, true); start += network.edge(l).length; }
   }
-  const { own, any } = under, onLine = own.cost < Infinity && own.cost <= any.cost + 0.7 && own.at > first - TRAM.length && own.at < last + TRAM.length;
+  const { own, any } = under, onLine = own.cost < Infinity && own.cost <= any.cost + 0.7 && own.at > first - length && own.at < last + length;
   if (mode.kind === 'line' && (onLine || any.cost === Infinity)) {
     let at = own.at;
     if (!onLine) {
       let best = Infinity, start = 0;
       for (const l of path) {
         // Only the part of it between the first stop and the last, which may begin or end halfway along it.
-        const { length } = network.edge(l), a = first - start, b = last - start, { off, s } = l.dir === 1 ? nearest(network, l.edge, to, a, b) : nearest(network, l.edge, to, length - b, length - a);
-        if (off < best) { best = off; at = start + (l.dir === 1 ? s : length - s); }
-        start += length;
+        const whole = network.edge(l).length, a = first - start, b = last - start, { off, s } = l.dir === 1 ? nearest(network, l.edge, to, a, b) : nearest(network, l.edge, to, whole - b, whole - a);
+        if (off < best) { best = off; at = start + (l.dir === 1 ? s : whole - s); }
+        start += whole;
       }
     }
     at = Math.max(first, Math.min(last, at));
@@ -161,7 +160,7 @@ type Level = (at: Spot) => number | undefined;
 const climb = (to: Spot, at: Spot, level?: Level): number => { const y = to.y === undefined ? undefined : level?.(at); return y === undefined ? 0 : Math.max(0, Math.abs(y - to.y!) - 2) * 15; };
 function streetsNear(streets: Streets, to: { x: number; z: number }): Set<Street> {
   const near = new Set<Street>();
-  for (const x of [-200, 0, 200]) for (const z of [-200, 0, 200]) for (const street of streets(to.x + x, to.z + z)) near.add(street); // it may be in the next tile
+  for (const x of [-200, 0, 200]) for (const z of [-200, 0, 200]) for (const street of streets(to.x + x, to.z + z)) if (!street.low) near.add(street); // it may be in the next tile
   return near;
 }
 

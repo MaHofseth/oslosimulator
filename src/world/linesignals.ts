@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Link } from '../map';
 import { flip, type Network } from '../sim/network';
 import { onPlatform, placePointSignals, toTrack } from './pointsignals';
+import { closed } from './west/crossings';
 
 export type LineAspect = 'stop' | 'caution' | 'clear' | 'pass';
 type Place = { link: Link; s: number };
@@ -22,7 +23,7 @@ export interface LineSignal {
 
 /**
  * Block signals for trams towards the city between Jomfrubråten and Oslo Hospital, in driving order. Names from
- * Sporveien's route descriptions, D02421 p. 38 to 40; places from the signals OpenStreetMap has on that track, whose
+ * Sporveien's route descriptions; places from the signals OpenStreetMap has on that track, whose
  * distances agree with the names (GL199 to GL169 is 300 m). Local metres, on the track.
  */
 const BLOCK = [
@@ -36,7 +37,7 @@ const BLOCK_END = { x: 2211.1, z: 1802.9 };
 const V_SIGNAL = { n: 'GL612', x: 4032.5, z: 6872.2, area: 210 };
 
 /**
- * Crossing signals for the normal direction at secured level crossings: numbers from the plans in D02421, crossings from
+ * Crossing signals for the normal direction at secured level crossings: numbers from Sporveien's plans, crossings from
  * OpenStreetMap. The distance from signal to crossing is an estimate: 12 m, or just past the stop when one is closer.
  * `over` is the way from the signal to the far side.
  */
@@ -160,7 +161,7 @@ export function lineAspect(signal: LineSignal, tram: Place[]): LineAspect {
 
 /**
  * Signals along the reserved track: main signals, the V signal before Ljabru and level crossing signals, drawn as in
- * Sporveien's signal rules, D02418 part B 2.1.5, 2.2 and 2.3. For looks only; nothing obeys them.
+ * Sporveien's signal rules. For looks only; nothing obeys them.
  */
 export class LineSignals {
   readonly group = new THREE.Group();
@@ -210,6 +211,7 @@ export class LineSignals {
     let rounds = 0, bars = 0;
     for (const i of this.near) {
       const s = this.signals[i], aspect = lineAspect(s, tram), row = s.lamps.length - 1 - s.lamps.indexOf(aspect);
+      if (s.letter === 'P') closed.set(s.name, aspect === 'pass');
       at.makeTranslation(0, FOOT + (row + 0.5) * STEP, 0.112).premultiply(this.matrices[i]);
       if (aspect === 'pass') this.bars.setMatrixAt(bars++, at);
       else { this.round.setMatrixAt(rounds, at); this.round.setColorAt(rounds++, COLOR[aspect]); }

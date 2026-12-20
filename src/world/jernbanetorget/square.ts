@@ -1,3 +1,4 @@
+import { lamps as light } from '../../shade/lamps';
 import type { Point } from '../landmarks/builder';
 import { PLAIN, area, at, face, walls, type Kit, type Plan } from './kit';
 import { SIGN, WINDOW } from './textures';
@@ -197,7 +198,7 @@ export function furniture(k: Kit, masts: Spot[], planters: Spot[], benches: (Spo
   for (const { x, z, y } of lamps) {
     const [u, v] = at(x, z);
     k.post(u, v, y - 0.3, y + 4.4, 0.08, POST);
-    k.tube([{ p: [u, y + 4.4, v], r: 0.1 }, { p: [u, y + 4.5, v], r: 0.36 }, { p: [u, y + 4.62, v], r: 0.3 }], '#d9dcda', 8);
+    k.tube([{ p: [u, y + 4.4, v], r: 0.1 }, { p: [u, y + 4.5, v], r: 0.36 }, { p: [u, y + 4.62, v], r: 0.3 }], '#d9dcda', 8); light.add(x, y + 4.5, z, { reach: 1.2 });
   }
 }
 

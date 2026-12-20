@@ -1,3 +1,4 @@
+import { Backdrop } from './backdrop';
 import type { Base } from './car/bases';
 import type { Link, NetworkData } from './map';
 import { along, lineOf, nearest, siteOf, step, type CarShift } from './pick';
@@ -30,6 +31,8 @@ export class NetworkMap {
   onDepot: (id: string) => void = () => {};
 
   private readonly svg: SVGSVGElement;
+  /** The fjord, the forest and the streets, under everything else. */
+  private readonly land: Backdrop;
   private readonly world: SVGGElement;
   /** The name of the stop pointed at, above everything else. */
   private readonly tip: SVGGElement;
@@ -60,6 +63,7 @@ export class NetworkMap {
     this.svg = root.querySelector('svg')!;
     [this.world, this.tip] = this.svg.querySelectorAll('g');
     this.zooms = [...root.querySelectorAll('button')];
+    this.land = new Backdrop(root, (text, font) => { this.text.font = `${font} "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif`; return this.text.measureText(text).width; }, () => this.draw());
     this.lines = stops.map((p) => [...new Set(p.platforms.flatMap((f) => f.lines))].sort());
     this.base = net.edges.filter((e) => !e.depot).map((e) => simplify(pairs(e.p), 8));
     const all = [...this.base.flat(), ...net.depots.map((d) => this.at(d.start, d.start.s))], xs = all.map((p) => p[0]), zs = all.map((p) => p[1]);
@@ -195,6 +199,7 @@ export class NetworkMap {
     this.middle = [within(this.middle[0], x0, x1), within(this.middle[1], z0, z1)];
     const ox = w / 2 - (this.middle[0] - x0) * k, oy = h / 2 - (this.middle[1] - z0) * k;
     this.scale = k;
+    this.land.draw(k, ox - x0 * k, oy - z0 * k);
     const px = ([x, z]: Point): Point => [ox + (x - x0) * k, oy + (z - z0) * k];
     const path = (line: Point[]) => line.map((p, i) => `${i ? 'L' : 'M'}${px(p).map((v) => v.toFixed(1)).join(' ')}`).join('');
     const inside = (x: number, y: number) => x > -10 && x < w + 10 && y > -10 && y < h + 10;
@@ -300,6 +305,9 @@ export class NetworkMap {
     const rest = order.filter((i) => i !== this.chosen && i !== last).sort((a, b) => Number(onRoute.has(b)) - Number(onRoute.has(a)) || weight(b) - weight(a));
     for (const i of rest) name(this.stops[i].name, this.spots[i], dir && !onRoute.has(i) ? 'other' : 'stop', 9, dir ? 0.9 : 1.5);
 
+    // Last of all the words of the land behind, where nothing at all is in their way.
+    out.push(this.land.words(px, small ? 10.5 : 12, (b) => b[0] > 6 && b[2] < w - 6 && b[1] > 6 && b[3] < h - 6 && !taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1])
+      && ![...rails, ...marks].some(([x, y]) => x > b[0] - 6 && x < b[2] + 6 && y > b[1] - 6 && y < b[3] + 6)));
     out.push(`<g class="scale" transform="translate(16 ${h - 14})"><path d="M0-4V0H${bar.toFixed(1)}V-4"/><text x="${(bar + 8).toFixed(1)}">${km < 1 ? `${km * 1000} m` : `${km} km`}</text></g>`);
     const focus = this.world.contains(document.activeElement) ? document.activeElement!.getAttribute('data-at') : null;
     this.svg.setAttribute('class', `${small ? 'small ' : ''}${mode.kind}`);

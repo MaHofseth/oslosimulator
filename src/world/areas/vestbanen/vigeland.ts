@@ -1,3 +1,4 @@
+import { lamps } from '../../../shade/lamps';
 import type { Face } from '../../landmarks/builder';
 import { grow, PLAIN, walls, type Plan } from '../../jernbanetorget/kit';
 import { between, corners, facing, Model, type Placed } from './model';
@@ -22,6 +23,7 @@ export function gate(): Placed {
   iron(-2.05, 2.05, 0.05, 5.5, DECAL.leaf); iron(-2.05, 2.05, 5.6, 7, DECAL.crown);
   for (const y of [5.5, 7]) b.box('stone', [-2.05, -0.08, 2.05, 0.08], ground(0) + y, ground(0) + y + 0.12, IRON);
   for (let i = -2; i <= 2; i++) { iron(i * 0.84 - 0.36, i * 0.84 + 0.36, 7.1, 9.25, DECAL.scroll); lantern(b, i * 0.84, 0, ground(0) + 9.2, 0.36, 1); }
+  lamps.add(AXIS.x, ground(0) + 9.6, AXIS.z, { reach: 1.5 });
   for (const s of [-1, 1]) {
     const g = (u: number) => ground(s * u), w = (u: number) => s * u;
     pillar(b, w(2.78), g(2.78), 0.72, 6.7); pillar(b, w(5.5), g(5.5), 0.62, 4.4); pillar(b, w(8.8), g(8.8), 0.6, 4.3); pillar(b, w(15.2), g(15.2), 0.6, 4.3); pillar(b, w(18.3), g(18.3), 0.6, 4.3); pillar(b, w(22.6), g(22.6), 0.55, 3.9);

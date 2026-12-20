@@ -126,6 +126,8 @@ export const decals = (): THREE.CanvasTexture => canvas(SIZE, SIZE, (c) => {
 
 let panes: THREE.CanvasTexture | undefined;
 /** The windows once for all streets that use them. */
+/** Shader code for rooms(): the part of this picture with things on show. */
+export const SHOWN = 'step(.21875, 1. - vMapUv.y) * step(1. - vMapUv.y, mix(.46875, .71875, step(vMapUv.x, .5)))';
 export const windows = (): THREE.CanvasTexture => (panes ??= glass());
 
 /** Granite slabs in rows across the street, 6 m square, for where one walks. */

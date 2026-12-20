@@ -1,3 +1,4 @@
+import { lamps } from '../../../shade/lamps';
 import { drum, faces, noise, turned, type Cell, type Face, type Point, type Rect } from '../../landmarks/builder';
 import { grow, walls } from '../../jernbanetorget/kit';
 import { face, PLAIN, rect, type Hole, type Plan } from '../karljohan/kit';
@@ -76,7 +77,7 @@ export function north(b: Fort): void {
 }
 /** Iron lantern on a bracket, `s` metres out from a wall that looks north or south. */
 function lamp(b: Fort, u: number, v: number, y: number, s: number): void {
-  b.rod([u, y, v], [u, y + 0.1, v + s * 0.5], 0.03, IRON); b.lathe('stone', [u, v + s * 0.5], [[0.05, y - 0.55], [0.15, y - 0.15]], '#f6e7bb', 6); b.lathe('stone', [u, v + s * 0.5], [[0.19, y - 0.15], [0.04, y + 0.08]], IRON, 6);
+  b.rod([u, y, v], [u, y + 0.1, v + s * 0.5], 0.03, IRON); b.lathe('stone', [u, v + s * 0.5], [[0.05, y - 0.55], [0.15, y - 0.15]], '#f6e7bb', 6); b.lathe('stone', [u, v + s * 0.5], [[0.19, y - 0.15], [0.04, y + 0.08]], IRON, 6); lamps.add(u, y - 0.35, -v - s * 0.5, { power: 0.6, reach: 0.7 });
 }
 
 /** The long western wing, and the writing room south of it with its turret. */

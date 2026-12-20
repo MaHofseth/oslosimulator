@@ -1,3 +1,4 @@
+import { Kind, lamps } from '../../../shade/lamps';
 import type { NetworkData } from '../../../map';
 import { Deck, out, type Station } from '../../decks';
 import { drawDeck, lamp, Works } from '../../decks/model';
@@ -110,7 +111,7 @@ export function* build(net: NetworkData, ground: (x: number, z: number) => numbe
   // Lamps under the slab over the street and the platforms, and what the wires hang from.
   for (const v of [-0.5, 4.75, 13]) {
     const [a, b] = covered(v), count = Math.round((b - a) / 8);
-    for (let i = 0; i < count; i++) { const u = a + ((i + 0.5) * (b - a)) / count, [x, z] = fromStreet(u, v), [nx, nz] = fromStreet(u + 1, v), y = slab(x, z)!, f = Math.hypot(nx - x, nz - z); w.steel.box(x, y - 0.1, z, (nx - x) / f, (nz - z) / f, 0.3, 0.12, 1.1, STEEL); w.lamp.box(x, y - 0.12, z, (nx - x) / f, (nz - z) / f, 0.2, 0.03, 1, WHITE); }
+    for (let i = 0; i < count; i++) { const u = a + ((i + 0.5) * (b - a)) / count, [x, z] = fromStreet(u, v), [nx, nz] = fromStreet(u + 1, v), y = slab(x, z)!, f = Math.hypot(nx - x, nz - z); w.steel.box(x, y - 0.1, z, (nx - x) / f, (nz - z) / f, 0.3, 0.12, 1.1, STEEL); w.lamp.box(x, y - 0.12, z, (nx - x) / f, (nz - z) / f, 0.2, 0.03, 1, WHITE); lamps.add(x, y - 0.15, z, { kind: Kind.tunnel, power: 1.2 }); }
   }
   for (const id of [14, 171]) {
     const p = net.edges[id].p;

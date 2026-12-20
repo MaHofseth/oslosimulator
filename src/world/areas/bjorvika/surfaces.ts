@@ -1,3 +1,6 @@
+import { atDusk } from '../../../shade/dark';
+import { flood } from '../../../shade/flood';
+import { rooms } from '../../../shade/rooms';
 import * as THREE from 'three';
 import type { Weather } from '../../../sim/tram';
 
@@ -339,10 +342,11 @@ export class Finishes {
       return m;
     };
     // Only the far sides of walls cast shadows, so that sunlit fronts do not shade themselves in stripes.
-    this.wall = make({ shadowSide: THREE.BackSide }, true);
+    this.wall = flood(rooms(make({ shadowSide: THREE.BackSide }, true), { pane: 'shine', many: 0.5, strength: 0.5 }), 'opera');
     this.roof = make({ shadowSide: THREE.DoubleSide }, true);
-    this.clear = make({ transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }, false);
+    this.clear = make({ transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }, false);
     this.sign = new THREE.MeshStandardMaterial({ map: letters, emissiveMap: letters, emissive: '#ffffff', emissiveIntensity: 0.25, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+    atDusk((dark) => { this.sign.emissiveIntensity = 0.25 + 0.5 * dark; });
   }
 
   setWeather(w: Weather): void {

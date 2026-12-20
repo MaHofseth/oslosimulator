@@ -4,6 +4,8 @@ import type { Height, Site } from './kit';
 import { SIGN } from './textures';
 import type { Course, Ground } from './line';
 
+import { aloft } from '../saeter/plan';
+
 export type Fence = 'hedge' | 'picket' | 'boards' | 'wire';
 /** The edge of one garden along the line. `d` is metres from the nearest track. */
 export interface Plot { side: 'left' | 'right'; from: number; to: number; d: number; kind: Fence; tone: number }
@@ -35,6 +37,12 @@ export function plots(line: Course, ground: Ground, first: number = GARDENS.from
     }
   }
   return out;
+}
+
+/** Whether the map has a hedge or a fence that was measured where this one would be. */
+export function known(line: Course, ground: Ground, p: Plot): boolean {
+  if ([0, 0.25, 0.5, 0.75, 1].some((t) => aloft(...line[p.side](p.from + (p.to - p.from) * t, p.d)))) return true; // up on the viaduct at Sæter
+  return [0.1, 0.3, 0.5, 0.7, 0.9].filter((t) => ground.hedge(...line[p.side](p.from + (p.to - p.from) * t, p.d)) < 6.5).length > 1;
 }
 
 const GREEN = ['#5d7d38', '#6b873e', '#4f7039', '#768a45'], WOOD = ['#7c4a34', '#8d8a80', '#5c4a3c', '#b9b2a0'], WHITE = ['#ffffff', '#f0ece0', '#d9cdb4', '#ffffff'];

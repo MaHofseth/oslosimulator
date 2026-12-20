@@ -1,3 +1,4 @@
+import { lamps as light } from '../../../shade/lamps';
 import type { Height, Site } from './kit';
 import type { Ground } from './line';
 
@@ -29,6 +30,6 @@ export const LAMPS: readonly (readonly [number, number])[] = [[2081, 1571], [208
 export function lamps(b: Site, ground: Ground, y: Height): void {
   for (const [x, z] of LAMPS) {
     if (ground.road(x, z) < 0.25 || ground.rail(x, z) < 4 || ground.house(x, z) < 0.6) continue;
-    const g = y(x, z); b.post(x, -z, g - 0.3, g + 4.1, 0.055, '#2b2f31', 6); b.lathe('stone', [x, -z], [[0.09, g + 3.9], [0.1, g + 4.12], [0.42, g + 4.2], [0.42, g + 4.28], [0.06, g + 4.42], [0.01, g + 4.44]], '#2b2f31', 10); b.lathe('stone', [x, -z], [[0.02, g + 4.1], [0.34, g + 4.17]], '#f3ecd2', 10);
+    const g = y(x, z); b.post(x, -z, g - 0.3, g + 4.1, 0.055, '#2b2f31', 6); b.lathe('stone', [x, -z], [[0.09, g + 3.9], [0.1, g + 4.12], [0.42, g + 4.2], [0.42, g + 4.28], [0.06, g + 4.42], [0.01, g + 4.44]], '#2b2f31', 10); b.lathe('stone', [x, -z], [[0.02, g + 4.1], [0.34, g + 4.17]], '#f3ecd2', 10); light.add(x, g + 4.05, z);
   }
 }

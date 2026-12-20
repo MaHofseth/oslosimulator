@@ -1,6 +1,6 @@
 # Oslo simulator
 
-Drive an SL18 through Oslo in the browser, on real track geometry, terrain and buildings. Pick a line (11, 12, 13, 15, 17, 18 or 19, either way) or roam the whole network, and pick any stop on the map to start there. Points can be moved everywhere; taking another way than your line turns the trip into free roam. Or drive the fagleder's van around the city.
+Drive an SL18, an SL95 or an SL79 (or Juletrikken) through Oslo in the browser, on real track geometry, terrain and buildings. Pick a line (11, 12, 13, 15, 17, 18 or 19, either way) or roam the whole network, and pick any stop on the map to start there. Points can be moved everywhere; taking another way than your line turns the trip into free roam. Or drive the fagleder's van around the city.
 
 | Key | Does |
 |---|---|
@@ -21,7 +21,9 @@ Drive an SL18 through Oslo in the browser, on real track geometry, terrain and b
 
 There are two ways of looking. In first person the mouse looks around and a click uses what is in the middle; hold the button down on the controller to pull it. In mouse mode the cursor is free: click the buttons in the cab, drag the controller, and drag anywhere else to look around. N switches, and the choice is remembered. Esc gives the cursor back and pauses; P or a click carries on. The controller past full brake is farebrems.
 
-The other trams follow the real timetable, by the time and day it is in Oslo. On a line you take over its nearest departure. At night, when hardly any are out, it is noon instead. They are solid: keep your distance. Their drivers wave when you pass, each in their own way, and answer if you wave to them.
+The older trams have their own cabs with gauges and mirrors, their own saloons, driving and sound, and bring other old trams out into traffic. The SL79 has one cab and doors on the right only: changing ends while roaming turns it round.
+
+The other trams follow the real timetable, by the time and day it is in Oslo. On a line you take over its nearest departure. At night, when hardly any are out, it is noon instead. They are solid: keep your distance. Their drivers wear the uniform, with the jacket open or closed or in shirt sleeves, and wave when you pass, each in their own way, and answer if you wave to them.
 
 A line started from a stop in the middle runs from there to its end, and only those stops count. Line 11 is closed in real life and has no timetable, so nobody else drives it: you start where there is room between the others, and your times allow for the trams ahead.
 
@@ -43,6 +45,20 @@ Karl Johans gate is modelled from the university to Jernbanetorget: Grand Hotel,
 - Aker brygge with its harbour: ferries, sailing ships and a marina rocking at the quays, a ferry that comes and goes, and granite paving and boardwalks you can walk on, right out on the jetties.
 - Oslo S with its platforms, railway yard and trains, and with Posthuset, Nylandsbrua, Akrobaten and Nordenga bru. Platforms 13–19 can be visited on foot.
 - Grensen, Storgata and Prinsens gate with their own houses, from Stortorvets Gjæstgiveri and the round corner towers to Gassverket and Postgården, and shops that light up at night.
+- Josefines gate and Thereses gate, along lines 17 and 18: the villas of Homansbyen behind their gardens, and the apartment houses and shops up to Adamstuen.
+- Majorstuen: the squares before Majorstuhuset and Vinkelgården, Valkyrie plass with its lindens, Bjørnefontenen, and the open underground station behind with platforms, trains and a footbridge.
+- Forskningsparken: the underground station on its bridge over the tram street, with stairs, platforms and trains.
+- Storo: Ring 3 runs in a tunnel under the crossroads, the trams stop on Storo bru, and stairs lead down to the underground station, where trains come and go.
+- Kirkeveien all the way from Majorstuen to Ullevål sykehus, past Marienlyst and Vestre Aker kirke. Other wide streets that cross the tram lines also go on further than the tracks.
+- All of Oslo inside Ring 2, with its real streets, blocks, parks and squares, and E18 along Frognerkilen.
+- Line 13 west of Solli: the embassies of Skarpsno, the Thune works, the towers of Skøyen, the old factory at Hoff, gardens and hedges to Øraker, and level crossings whose barriers come down for your tram.
+- North of Birkelunden: Marcus Thranes hus, Sandaker senter with the old fire station and the mill, Grefsen stasjon, the villas and gardens of Disen and Grefsen, and Trikkehallen at Kjelsås, with Grefsenkollen behind.
+- Trondheimsveien, along line 17 from Nybrua to Sinsen: Schous bryggeri, Lakkegata skole, the brick blocks of Sofienberg and Sinsen, and Carl Berners plass.
+- Kirkeveien past Vigelandsparken and Sognsveien up to John Colletts plass have their rails in grass with tall trees between them, and Pilestredet, Welhavens gate, Ruseløkka and Ullevål have their own houses, roofs and colours.
+- Lines 13 and 19 over Ekeberg: the wooded hillside with the view over the fjord and its islands, Holtet with its shops and new blocks, the villas, gardens and hedges from Sørli to Ljabru, and the tram's viaduct over Nordstrandveien at Sæter.
+- Streets are as wide as their lanes, bike lanes and parking make them, with islands, stop lines and setts where the real ones are.
+- Streets with grainy asphalt, wheel tracks, patches, manhole covers and drains, and rails in their own strip with grooves. Zebra crossings, lane lines, stop lines and arrows are sharp up close, worn by traffic and half hidden in snow; lines and arrows come from the lane tags of OpenStreetMap.
+- A start page with the tram network on a simple map of Oslo: fjord, lakes, forest, parks and main streets. `npm run map:backdrop` makes that map anew.
 - Gunerius, Oslo City, Folketeaterbygningen and Clarion Hotel The Hub, between Jernbanetorget and Brugata.
 - Akershus festning on its rock by the fjord: drive the van over the bridge and into the castle courtyard, or walk the ramparts, Munks tårn and Prins Carls bastion.
 - Gaustadalléen, where lines 17 and 18 turn: Ring 3 crosses over the stop on its bridge, with cars above, and tram, street and passengers below.
@@ -50,7 +66,7 @@ Karl Johans gate is modelled from the university to Jernbanetorget: Grand Hotel,
 
 Streets in town have raised sidewalks with granite kerbs, lowered at crossings.
 
-The sky has drifting clouds whose shadows pass over the town, windows and water mirror the sky, and rain leaves puddles in the streets. Small or slow devices get a simpler version by themselves. Pick day, evening or night on the start page: in the dark the windows light up and the headlights show the way.
+The sky has drifting clouds whose shadows pass over the town, windows and water mirror the sky, and rain leaves puddles in the streets. Small or slow devices get a simpler version by themselves. Pick day, evening or night on the start page: in the dark the windows light up and the headlights show the way. After dark there are street lamps, lit stops, shops and landmarks, lights on everything that drives, and wet streets that mirror them.
 
 The stops on the Ekeberg line have their red wooden waiting houses, each placed and sized as in reality, and you can walk into them.
 
@@ -86,7 +102,7 @@ In dev mode, `__sim` in the console holds the running game: `__sim.begin({ kind:
 
 ## What is real and what is not
 
-Real: track, stop positions, terrain heights, building outlines, street layout, individual trees, traffic signal locations, the other trams' departures and passing times (Entur), the stops and termini of 2026, points numbers and points signals (Sporveien's D02418 and D02421).
+Real: track, stop positions, terrain heights, building outlines, street layout, individual trees, traffic signal locations, the other trams' departures and passing times (Entur), the stops and termini of 2026, points numbers and points signals (Sporveien).
 Invented: the cars, the scooters, the look of the fagleder's van, and what happens when you hit them.
 Invented: every record, artist and sleeve in the shop, its prices, its music, its assistant, its boss and his lasskjørerdram.
 

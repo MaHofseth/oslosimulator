@@ -2,7 +2,7 @@ import type { Link, StopSite } from '../map';
 import { buildTimetable } from './autopilot';
 import { same, type Network } from './network';
 import { RailPath, type Facing } from './railpath';
-import { TRAM, Tram, type Weather } from './tram';
+import { Tram, TRAM, type Drive, type Weather } from './tram';
 import type { Mode, PointsAhead, Pose, StopAhead } from './types';
 
 /** Signal 1088: S, S with a dash (go is next), a bar, and a dash alone (stop is next: pass only if too close to stop). */
@@ -91,7 +91,7 @@ export class Service {
   /** The stop last served, for opening the doors there again: where the tram stood, and the seconds of boarding that were left. */
   private halt?: { stop: StopAhead; index: number; at: number; boarding: number };
 
-  constructor(readonly network: Network, public mode: Mode, weather: Weather = 'clear', private readonly random: () => number = Math.random) {
+  constructor(readonly network: Network, public mode: Mode, weather: Weather = 'clear', private readonly random: () => number = Math.random, type: Drive = TRAM) {
     const { data } = network;
     let start: Link & { s: number }, route: Link[] | undefined, sites: StopSite[] = [], from = 0;
     if (mode.kind === 'line') {
@@ -117,16 +117,16 @@ export class Service {
       this.route.push(along[k++]);
     }
     this.route.splice(0, from); // what lies before was never part of this trip
-    this.tram = new Tram(this.path, weather);
+    this.tram = new Tram(this.path, weather, type);
     this.tram.s = route ? this.route[0].s : front;
     if (!route) this.doneTo = front - 1; // a stop just behind is not the one it stands at
     // Whoever is on board by now: people have got on and off at every stop before, as they will from here on.
-    for (let i = 0; i < from; i++) this.tram.passengers = Math.min(TRAM.capacity, Math.round(this.tram.passengers * (1 - this.whoGetsOff().share)) + this.crowd());
+    for (let i = 0; i < from; i++) this.tram.passengers = Math.min(type.capacity, Math.round(this.tram.passengers * (1 - this.whoGetsOff().share)) + this.crowd());
     this.alighting = this.whoGetsOff();
   }
 
   /** Scheduled arrival at each stop of the route, seconds from the start. Worked out when first asked for, for the weather then. */
-  get timetable(): number[] { return this.schedule ??= buildTimetable(this.network, this.mode, this.tram.weather); }
+  get timetable(): number[] { return this.schedule ??= buildTimetable(this.network, this.mode, this.tram.weather, undefined, this.tram.type); }
   set timetable(times: number[]) { this.schedule = times; }
 
   get current(): StopAhead | undefined {
@@ -138,7 +138,7 @@ export class Service {
   }
   /** Positive = the marker is still ahead. With no stop ahead, the distance to the end of the path. */
   get toStop(): number { return (this.current?.s ?? this.path.end) - this.tram.s; }
-  get limit(): number { return this.path.limitOver(this.tram.s - TRAM.length, this.tram.s); }
+  get limit(): number { return this.path.limitOver(this.tram.s - this.tram.type.length, this.tram.s); }
   /** Seconds behind (+) or ahead (-) of the timetable, judged at the next stop. */
   get delay(): number {
     const due = this.mode.kind === 'line' ? this.timetable[this.next] : undefined;
@@ -208,7 +208,7 @@ export class Service {
   /** What the signal before a set of points shows a tram coming along `approach`. */
   pointsState(approach: Link): { right: boolean; locked: boolean } {
     const { path, tram } = this;
-    const f = path.facing.find((x) => x.s > tram.s - TRAM.length && same(path.arriving(x), approach));
+    const f = path.facing.find((x) => x.s > tram.s - tram.type.length && same(path.arriving(x), approach));
     return f ? { right: path.chosen(f) > 0, locked: this.locks(f) } : { right: path.lie(approach) > 0, locked: false };
   }
   nudgePoints(by: -1 | 1): void {
@@ -222,12 +222,15 @@ export class Service {
     if (tram.v > 0 || this.mode.kind === 'line') return false;
     if (tram.doorsOpen) this.toggleDoors();
     this.halt = undefined;
-    this.path.reverse(tram.s, TRAM.length);
+    this.path.reverse(tram.s, tram.type.length);
     tram.setNotch(-5);
     this.called.clear();
     this.doneTo = -Infinity;
     return true;
   }
+
+  /** For after changing ends: the track it came along belongs to those that come the other way, so the points ahead are set for its own. */
+  ownTrack(): void { const f = this.facing; if (f) this.setPoints(this.network.prefer(this.path.arriving(f))); }
 
   /** Fast travel (travel.ts): the tram now stands with its front at `front` on a path laid out afresh, doors shut. */
   relocate(start: Link, front: number, route?: Link[]): void {
@@ -328,7 +331,7 @@ export class Service {
   }
   /** Lets on everyone waiting whom there is room for. */
   private board(site: number): number {
-    const { tram } = this, waiting = this.waiting(site), on = Math.min(waiting, TRAM.capacity - tram.passengers);
+    const { tram } = this, waiting = this.waiting(site), on = Math.min(waiting, tram.type.capacity - tram.passengers);
     tram.passengers += on; this.flow.on += on;
     Object.assign(this.crowds.get(site)!, { since: this.time, left: waiting - on });
     return on;
@@ -373,7 +376,7 @@ export class Service {
     this.boarding = tram.doorsOpen ? Math.max(0, this.boarding - dt) : 0;
     tram.step(dt);
     path.advance(tram.s);
-    path.release(from - TRAM.length, tram.s - TRAM.length, tram.s);
+    path.release(from - tram.type.length, tram.s - tram.type.length, tram.s);
     if (path.detour && tram.s > path.detour.s) this.leaveLine();
     this.stepSignals(dt, from);
 
@@ -407,7 +410,7 @@ export class Service {
     // Standing passengers feel forward/backward force and cornering together. Gravity does part of the
     // braking uphill, but it pulls on them as much as on the tram, so they do not feel that part.
     // Downhill the brakes work harder for the same stop, which the driver can do nothing about, so the lesser one counts.
-    const side = tram.v * tram.v * path.curvature(tram.s), felt = tram.a + 9.81 * path.grade(tram.s - TRAM.length / 2);
+    const side = tram.v * tram.v * path.curvature(tram.s), felt = tram.a + 9.81 * path.grade(tram.s - tram.type.length / 2);
     if (Math.hypot(Math.min(Math.abs(felt), Math.abs(tram.a)), side) > ROUGH && this.roughCooldown <= 0) {
       this.rough++;
       this.roughCooldown = 5;

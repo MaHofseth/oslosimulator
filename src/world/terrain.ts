@@ -1,5 +1,6 @@
 import type { ChunkData, NetworkData } from '../map';
 import { carve } from './areas/akershus/ground';
+import { shelve } from './areas/forskningsparken/plan';
 import { level } from './areas/oslos/plan';
 import { settle } from './areas/vestbanen/plan';
 
@@ -66,6 +67,7 @@ export class Terrain {
     const data: ChunkData = await res.json(), [i, j] = key.split('_').map(Number);
     const h = Float32Array.from(data.terrain.h, (v) => v / 100);
     settle(h, data.terrain.n, i * this.size, j * this.size, this.size);
+    shelve(h, data.terrain.n, i * this.size, j * this.size, this.size); // the underground past Forskningsparken
     level(h, data.terrain.n, i * this.size, j * this.size, this.size); // the railway yard of Oslo S
     carve(i, j, data.terrain.n, this.size, h, true); // the rock of Akershus is steeper than the map knows
     return { key, i, j, n: data.terrain.n, h, data };

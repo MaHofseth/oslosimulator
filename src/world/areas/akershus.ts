@@ -1,3 +1,4 @@
+import { flood } from '../../shade/flood';
 import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -12,6 +13,7 @@ import { FLAGS, POND } from './akershus/works';
 import { boards, leaves, rock, rubble, signs } from './ekeberg/textures';
 import type { KarlJohan } from './karljohan';
 import { noise } from '../landmarks/builder';
+import { street } from '../street/look';
 import { canvas, red } from './karljohan/textures';
 import { glass, setts } from './karljohansgate/textures';
 import { pantiles } from './stortorvet/textures';
@@ -70,7 +72,7 @@ export class Akershus implements Area {
     this.frost.map = leaf;
     this.mat = {
       plaster, stone, top, floor: make({ map: ground, roughness: 1 }), path: make({ map: ground, roughness: 1, ...over(2) }), setts: make({ map: cobbles, roughness: 0.95, ...over(1) }), glass: rooms(make({ map: panes, roughness: 0.3 })), decal: make({ map: letters, alphaTest: 0.35, side: DoubleSide, ...over(1) }),
-      rubble: make({ map: stones, side: DoubleSide, shadowSide: DoubleSide }), red: make({ map: brick }), asphalt: make({ map: tar(), roughness: 1, ...over(2) }), boards: make({ map: wood, side: DoubleSide, shadowSide: DoubleSide }), tiles: make({ map: tiles, side: DoubleSide, roughness: 0.6 }), lead: make({ roughness: 0.5, side: DoubleSide }), leaf: make({ map: leaf, roughness: 1, side: DoubleSide }), rock: make({ map: cliffs, side: DoubleSide }), crown: new THREE.MeshStandardMaterial({ color: '#6a8745', roughness: 1, flatShading: true }),
+      rubble: flood(make({ map: stones, side: DoubleSide, shadowSide: DoubleSide }), 'akershus'), red: flood(make({ map: brick }), 'akershus'), asphalt: street(make({ map: tar(), roughness: 1, ...over(2) }), true), boards: make({ map: wood, side: DoubleSide, shadowSide: DoubleSide }), tiles: make({ map: tiles, side: DoubleSide, roughness: 0.6 }), lead: make({ roughness: 0.5, side: DoubleSide }), leaf: make({ map: leaf, roughness: 1, side: DoubleSide }), rock: make({ map: cliffs, side: DoubleSide }), crown: new THREE.MeshStandardMaterial({ color: '#6a8745', roughness: 1, flatShading: true }),
     };
     for (const s of Object.keys(LIFT) as Skin[]) this.mat[s].color.setScalar(LIFT[s]!);
   }

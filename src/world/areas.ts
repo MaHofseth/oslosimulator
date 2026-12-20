@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { idle } from '../lean';
 import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
 import { Akershus } from './areas/akershus';
@@ -7,18 +8,28 @@ import { Bislett } from './areas/bislett';
 import { Bjorvika } from './areas/bjorvika';
 import { Briskeby } from './areas/briskeby';
 import { Ekeberg } from './areas/ekeberg';
+import { Forskningsparken } from './areas/forskningsparken';
 import { Frogner } from './areas/frogner';
 import { Gaustad } from './areas/gaustad';
+import { Homansbyen } from './areas/homansbyen';
+import { InTown } from './areas/intown';
 import { KarlJohan } from './areas/karljohan';
 import { KarlJohansGate } from './areas/karljohansgate';
 import type { Passing } from './areas/karljohansgate/crowd';
 import { Lokka } from './areas/lokka';
+import { Majorstuen } from './areas/majorstuen';
+import { North } from './areas/north';
 import { OsloS } from './areas/oslos';
 import { Sentrum } from './areas/sentrum';
 import { Sinsen } from './areas/sinsen';
 import { Storgata } from './areas/storgata';
+import { Storo } from './areas/storo';
 import { Stortorvet } from './areas/stortorvet';
+import { Trondheimsveien } from './areas/trondheimsveien';
 import { Vestbanen } from './areas/vestbanen';
+import { Crossings } from './west/crossings';
+import { Saeter } from './areas/saeter';
+import { Vista } from './ekebergline/vista';
 
 /** A part of town with models of its own. The buildings it draws are listed in LANDMARKS in tools/build-map.mjs. */
 export interface Area {
@@ -31,7 +42,7 @@ export interface Area {
 }
 
 export class Areas implements Area {
-  readonly group = new THREE.Group();
+  readonly group = idle(new THREE.Group());
   readonly solids: THREE.Object3D[];
   /** The record shop that can be walked into. */
   readonly dipper: BigDipper;
@@ -40,7 +51,7 @@ export class Areas implements Area {
   constructor(net: NetworkData) {
     this.dipper = new BigDipper(net);
     const square = new KarlJohan(net);
-    this.all = [this.dipper, square, new KarlJohansGate(net, square), new Lokka(net, square), new Frogner(net, square), new Vestbanen(net), new Bjorvika(net), new Stortorvet(net), new Briskeby(net, square), new Bislett(net, square), new Gaustad(net), new Ekeberg(net, square), new Akershus(net, square), new Sinsen(), new OsloS(net), new Storgata(net, square), new Sentrum(net, square)];
+    this.all = [this.dipper, square, new KarlJohansGate(net, square), new Lokka(net, square), new Frogner(net, square), new Vestbanen(net), new Bjorvika(net), new Stortorvet(net), new Briskeby(net, square), new Bislett(net, square), new Gaustad(net), new Forskningsparken(net), new Ekeberg(net, square), new Akershus(net, square), new Sinsen(), new Storo(net), new OsloS(net), new Storgata(net, square), new Sentrum(net, square), new Homansbyen(net, square), new Majorstuen(net, square), new North(net, square), new Trondheimsveien(net), new InTown(net), new Crossings(net), new Vista(), new Saeter()];
     this.solids = this.all.flatMap((a) => a.solids);
     this.group.add(...this.all.map((a) => a.group));
   }

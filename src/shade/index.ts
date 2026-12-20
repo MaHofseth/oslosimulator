@@ -2,22 +2,29 @@ import * as THREE from 'three';
 import type { Weather } from '../sim/tram';
 import { airAt, CLOUDS, isSmall, Pace, RIPPLES, ROUND, WIND, within } from './air';
 import { DOME, FIELDS, patch } from './chunks';
+import { atDusk, dark, darken } from './dark';
 import { SIZE, weatherMap } from './noise';
+import { Glows } from './glows';
+import { GLOW, LAMP, lamps, moving, POOL, Rows } from './lamps';
+import { ACROSS, Pools } from './pools';
+import { Posts } from './posts';
+import { Roofs, SPAN } from './roofs';
 
 /** The numbers every shader reads: one array for all materials, as three.js copies colours and vectors for each material but not this. */
 const air = new Float32Array(FIELDS * 4), map = new THREE.DataTexture(weatherMap(), SIZE, SIZE);
 map.wrapS = map.wrapT = THREE.RepeatWrapping; map.magFilter = THREE.LinearFilter; map.minFilter = THREE.LinearMipmapLinearFilter;
 map.generateMipmaps = true; map.needsUpdate = true;
 map.clone = () => map; // the same for everybody, too
-const uniforms = { air: { value: air }, airMap: { value: map } };
+const pools = new Pools(), roofs = new Roofs(), uniforms = { air: { value: air }, airMap: { value: map }, airPools: { value: pools.target.texture }, airRoofs: { value: roofs.texture } };
 const missed = patch(THREE.ShaderChunk as unknown as Record<string, string>);
 if (missed.length) console.warn('Air and light stay plain, as three.js has changed:', missed);
 for (const { uniforms: own } of Object.values(THREE.ShaderLib)) if ('fogColor' in own) Object.assign(own, uniforms);
 Object.assign(THREE.UniformsLib.fog, uniforms); // for shaders written from scratch
 
-/** 0 by day, 0.5 in the evening, 1 at night: for lamps and windows. A uniform as it is, and `airNight` in every shader with fog. Set it through Sky.setTime. */
-export const dark = { value: 0 };
+export { atDusk, dark };
 
+/** How bright the ground is right under a street lamp. */
+const POWER = 6;
 const dye = new THREE.Color();
 /** A colour as on the screen, into three numbers. */
 function put(at: number, color: string): void { dye.set(color).getRGB(dye, THREE.SRGBColorSpace); air[at] = dye.r; air[at + 1] = dye.g; air[at + 2] = dye.b; }
@@ -37,6 +44,11 @@ export class Sky {
   private weather: Weather = 'clear'; private exposure = 1;
   private readonly lamp = new THREE.Vector3(); private power = 0;
   private time = 0; private readonly drift = [0, 0];
+  /** All lamps but the headlights of what the player drives: what they throw, how they look, and their posts. */
+  private readonly glows = new Glows(); private readonly posts = new Posts();
+  private readonly near = { pools: new Rows(POOL, 1024), glows: new Rows(GLOW, 1024), posts: new Rows(LAMP, 256), hung: new Rows(LAMP, 256) };
+  private readonly gathered = new THREE.Vector3(Infinity, 0, 0); private version = -1; private wait = 0;
+  private readonly eye = new THREE.Vector3(); private fresh = false;
 
   constructor(scene: THREE.Scene) {
     const { sun, dome } = { sun: this.sun, dome: new THREE.Mesh(new THREE.SphereGeometry(2000, 24, 12), new THREE.ShaderMaterial({
@@ -49,16 +61,19 @@ export class Sky {
     Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 10, far: 420 });
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
     scene.fog = this.fog;
-    scene.add(dome, this.fill, sun, sun.target);
+    scene.add(dome, this.fill, sun, sun.target, this.glows.group, this.posts.group);
     this.simple = isSmall(innerWidth, innerHeight, matchMedia('(pointer: coarse)').matches);
     const eye = new THREE.Vector3();
     // Whoever looks, the window or a mirror: what depends on where they are is worked out just before.
     scene.onBeforeRender = (renderer, _scene, camera, target) => {
       renderer.toneMappingExposure = this.exposure;
+      if (this.fresh) { this.fresh = false; pools.render(renderer, this.eye, dark.value, moving.pools); moving.clear(); }
       eye.setFromMatrixPosition(camera.matrixWorld);
       air[3] = target ? 1 : 0;
       air[20] = within(eye.x - this.drift[0], CLOUDS); air[21] = within(eye.z - this.drift[1], CLOUDS);
       air[32] = this.lamp.x - eye.x; air[33] = this.lamp.y - eye.y; air[34] = this.lamp.z - eye.z; air[35] = this.power;
+      air[40] = (eye.x - pools.middle.x) / ACROSS + 0.5; air[41] = (eye.z - pools.middle.z) / ACROSS + 0.5; air[42] = pools.middle.y - eye.y;
+      air[44] = within(eye.x, SPAN); air[45] = within(eye.z, SPAN); air[46] = eye.y;
       air[22] = within(eye.x, RIPPLES); air[23] = within(eye.z, RIPPLES);
     };
   }
@@ -69,7 +84,7 @@ export class Sky {
 
   setWeather(w: Weather): void { this.weather = w; this.light(); }
   /** The time of day, from 0 by day over 0.5 in the evening to 1 at night. May change all the time. */
-  setTime(to: number): void { dark.value = Math.min(1, Math.max(0, to)); this.light(); }
+  setTime(to: number): void { darken(moving.dark = Math.min(1, Math.max(0, to))); this.light(); }
 
   /** Headlights: the middle of the front at street level, which way it faces, and how strong, 0 for off. They only show in the dark. */
   beam(at: { x: number; y: number; z: number; dx: number; dz: number }, strength: number): void {
@@ -103,10 +118,43 @@ export class Sky {
     air[24] = this.time; air[26] = inside;
     if (!this.simple && this.pace.tick(took)) this.simple = true;
     this.dome.position.copy(camera);
+    this.lamplight(camera);
+    if (this.weather !== 'clear') roofs.update(camera.x, camera.z);
+    air[47] = this.weather === 'clear' || !roofs.any ? 0 : this.weather === 'rain' ? 1 : 2;
     // Snap the shadow area to whole metres so shadow edges do not shimmer as it follows the tram.
     this.sun.target.position.set(Math.round(at.x), Math.round(at.y), Math.round(at.z));
     this.sun.position.copy(this.sun.target.position).add(this.from);
   }
+
+  /** Lamps near and far, once a picture. By day there is nothing to do. */
+  private lamplight(eye: THREE.Vector3): void {
+    const on = dark.value > 0.02; this.eye.copy(eye); this.posts.group.visible = dark.value > 0.05;
+    this.fresh = on && !this.simple; air[43] = this.fresh ? POWER * Math.min(1, dark.value * 1.6) : 0;
+    this.wait--;
+    const moved = this.gathered.distanceTo(eye);
+    if (on && (moved > 150 || (this.wait < 0 && (moved > 35 || this.version !== lamps.version)))) {
+      this.wait = 20; this.gathered.copy(eye); this.version = lamps.version;
+      lamps.gather(eye.x, eye.z, ACROSS * 0.47 + 36, this.fog.far, 260, this.near);
+      pools.set(this.near.pools); this.glows.set(this.near.glows); this.posts.set(this.near.posts, this.near.hung);
+    }
+    this.glows.update(dark.value, this.fog.far, this.weather === 'clear' ? 0 : 1, moving.glows);
+    if (!this.fresh) moving.clear();
+  }
+}
+/** Rain and snow: after dark they are seen where lamps and headlights shine on them, and hardly anywhere else. */
+export function falling<M extends THREE.Material>(m: M): M {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.fallAir = uniforms.air; s.uniforms.fallPools = uniforms.airPools;
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nuniform vec4 fallAir[${FIELDS}]; uniform sampler2D fallPools; varying float vFall;`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+      vec3 fallAt = (modelMatrix * vec4(transformed, 1.)).xyz - cameraPosition, fallTo = fallAt - fallAir[8].xyz; float fallOff = length(fallTo);
+      float fallLit = .1 + .5 * smoothstep(.8, .98, dot(fallTo, fallAir[9].xyz) / fallOff) * min(fallAir[8].w, 5.) / (1. + fallOff * fallOff * .02);
+      if (fallAir[10].w > 0.) fallLit += .7 * min(texture2D(fallPools, fallAt.xz * ${(1 / ACROSS).toFixed(6)} + fallAir[10].xy).r, 1.2);
+      vFall = mix(1., min(fallLit, 1.2), fallAir[7].w);`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFall;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vFall;');
+  };
+  m.customProgramCacheKey = () => 'falling';
+  return m;
 }
 /** A colour as on the screen, kept as it is. */
 function asShown(c: THREE.Color, color: string): void { c.setStyle(color, THREE.LinearSRGBColorSpace); }

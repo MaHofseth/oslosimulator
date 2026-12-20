@@ -1,16 +1,18 @@
 import type { Weather } from '../sim/tram';
 import { sphereOf, type Part } from './mesh';
-import { PALETTES, type Palette } from './palette';
+import { asphalt, PALETTES, type Palette } from './palette';
 import { bilinear, type Cell, type Terrain } from './terrain';
 import type { Laid } from './sidewalks';
+import { kerbed } from './street/roads';
 import { FALL, STRIDE } from './sidewalks/walks';
+import { lawn, lawns } from './street/lawns';
 import type { Run, Tracks } from './tracks';
 import { HOLE } from './areas/vestbanen/plan';
+import { APRONS, HOLE as STATION } from './areas/majorstuen/plan';
 import { BALLAST, CUTOUT } from './areas/oslos/plan';
-import { BEDS, fine } from './areas/sinsen/fine';
-import { surface } from './areas/sinsen/land';
+import { aloft } from './areas/saeter/plan';
 import { grounded } from './decks';
-import { FINE } from './land';
+import { FINE, SITES, surface } from './land';
 
 type Ctx = OffscreenCanvasRenderingContext2D;
 interface Shape { box: [number, number, number, number]; path: Path2D; draw: (c: Ctx, p: Path2D, pal: Palette) => void }
@@ -32,14 +34,13 @@ function toPath(rings: number[][], close: boolean): { path: Path2D; box: Shape['
 export class Painter {
   private shapes: Shape[] = [];
   private readonly holes: ReturnType<typeof toPath>[];
-  private readonly grain = makeGrain();
   private readonly size: number;
 
   constructor(private readonly cell: Cell, tracks: Tracks, private readonly density: Float32Array, onRoad: (x: number, z: number) => boolean, height: (x: number, z: number) => number, laid?: Laid) {
     const { data } = cell;
     this.size = tracks.net.chunkSize;
     // Round Pipervika the sea has its exact edge, and the 10 m grid must not stick out of it as a bank: see areas/vestbanen/quay.ts.
-    this.holes = [...tracks.holes(cell.key, height), HOLE.flat(), ...CUTOUT].map((h) => toPath([h], true));
+    this.holes = [...tracks.holes(cell.key, height), HOLE.flat(), STATION, ...CUTOUT].map((h) => toPath([h], true));
     if (!data) return;
     const fill = (rings: number[][], color: keyof Palette) =>
       this.shapes.push({ ...toPath(rings, true), draw: (c, p, pal) => { c.fillStyle = pal[color]; c.fill(p, 'evenodd'); } });
@@ -50,40 +51,43 @@ export class Painter {
     const color = { w: 'water', g: 'green', f: 'wood', s: 'sand', p: 'plaza' } as const;
     for (const a of data.areas) fill([a.p, ...a.o], color[a.t]);
     // What runs over a bridge is drawn with it, and not down here: see decks.ts.
-    const low = (t: 'f' | 'r') => data.roads.flatMap((r) => (r.t === t ? grounded(r.p, t === 'f').map((p) => ({ p, w: r.w, cap: (p === r.p ? 'round' : 'butt') as CanvasLineCap })) : [])), streets = low('r');
+    const low = (t: 'f' | 'r') => data.roads.flatMap((r) => (r.t === t ? grounded(r.p, t === 'f').map((p) => ({ p, t: r.t, k: r.k, w: r.w, cap: (p === r.p ? 'round' : 'butt') as CanvasLineCap })) : [])), streets = low('r');
     for (const r of low('f')) stroke(r.p, 'foot', r.w, [], r.cap);
     if (cell.i > 1 && cell.i < 5 && cell.j > 0 && cell.j < 4) for (const p of BALLAST) stroke(p, 'ballast', 8.5, [], 'butt'); // the railway, drawn in areas/oslos
-    for (const r of streets) stroke(r.p, 'kerb', r.w + 0.5, [], r.cap);
+    for (const r of streets) stroke(r.p, 'kerb', r.w + 0.3, [], r.cap); // close by, stones lie on it
     for (const r of streets) stroke(r.p, 'road', r.w, [], r.cap);
-    for (const b of BEDS) fill([b.p], b.color);
+    for (const r of streets) if (kerbed(r)) this.wheels(r.p, r.w);
+    for (const s of SITES) for (const b of s.beds) fill([b.p], b.color);
+    for (const p of APRONS) fill([p], 'road'); // under and round the squares at Majorstuen
     if (laid) for (const p of laid.street) fill([p], 'road');
     const beds = (tracks.touching.get(cell.key) ?? []).flatMap((r) => split(r, tracks, onRoad));
+    for (const p of lawns(cell.i * this.size, cell.j * this.size, this.size)) fill([p], 'green'); // rails in grass
     for (const b of beds) if (b.kind === 'ballast') stroke(b.p, 'ballast', 3.4, [], 'butt');
     for (const b of beds) if (b.kind === 'ballast') stroke(b.p, 'sleeper', 2.5, [0.26, 0.4], 'butt');
-    for (const b of beds) if (b.kind === 'street') stroke(b.p, 'bed', 2.5, [], 'butt');
+    for (const b of beds) if (b.kind === 'street') stroke(b.p, 'bed', 2.42, [], 'butt'); // close by, a strip with exact edges lies on it: see street/marks.ts
     for (const sw of tracks.switches.get(cell.key) ?? []) sw.blades.forEach((b) => {
       const e = tracks.net.edges[sw.edges[b.option]], n = e.y.length, k = Math.min(n, 5);
       stroke(e.a === sw.node ? e.p.slice(0, k * 2) : e.p.slice((n - k) * 2), 'plate', 1.9, [], 'butt');
     });
-    for (const p of laid?.zebra ?? data.roads.filter((r) => r.t === 'x').map((r) => r.p)) stroke(p, 'zebra', 3, [0.5, 0.5], 'butt');
     if (laid) this.sidewalks(laid);
   }
 
-  /** A soft dark line in the gutter, which gives the kerbs depth, and under the strips their own colours for whoever is too far away to see the real ones. */
-  private sidewalks({ strips, kerbs }: Laid): void {
+  /** Two tracks in each half of a street, where wheels have worn the asphalt light, or the snow dark. */
+  private wheels(p: number[], w: number): void {
+    const n = p.length / 2, at = (o: number): number[] => Array.from({ length: n }, (_, i) => { const a = Math.max(0, i - 1) * 2, b = Math.min(n - 1, i + 1) * 2, dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], l = Math.hypot(dx, dz) || 1; return [p[i * 2] - (dz / l) * o, p[i * 2 + 1] + (dx / l) * o]; }).flat();
+    const lane = Math.min(w / 4, 2.6), { path, box: [a, b, c, d] } = toPath([-lane - 0.78, -lane + 0.78, lane - 0.78, lane + 0.78].map(at), false);
+    this.shapes.push({ path, box: [a - 1, b - 1, c + 1, d + 1], draw: (c, p, pal) => { c.strokeStyle = pal.wheel; c.lineCap = 'butt'; c.globalAlpha = 0.22; for (const w of [0.75, 0.5, 0.28]) { c.lineWidth = w; c.stroke(p); } c.globalAlpha = 1; } });
+  }
+
+  /** Under the strips their own colours, for whoever is too far away to see the real ones. */
+  private sidewalks({ strips }: Laid): void {
     const T = 100, at = (x: number, z: number) => `${Math.floor(x / T)}_${Math.floor(z / T)}`; // sorted by tile, so that each paints only its own
-    const tiles = new Map<string, { gutters: number[][]; slabs: number[][]; kerbs: number[][] }>(), tile = (key: string) => { let t = tiles.get(key); if (!t) tiles.set(key, t = { gutters: [], slabs: [], kerbs: [] }); return t; };
-    for (const k of kerbs) for (let i = 0; i + 3 < k.length;) {
-      const key = at(k[i], k[i + 1]), p: number[] = [k[i], k[i + 1]]; let j = i + 3;
-      for (; j < k.length; j += 3) { p.push(k[j], k[j + 1]); if (at(k[j], k[j + 1]) !== key) break; }
-      tile(key).gutters.push(p); i = j;
-    }
+    const tiles = new Map<string, { slabs: number[][]; kerbs: number[][] }>(), tile = (key: string) => { let t = tiles.get(key); if (!t) tiles.set(key, t = { slabs: [], kerbs: [] }); return t; };
     for (const { p } of strips) for (let i = STRIDE; i < p.length; i += STRIDE) {
       const j = i - STRIDE, t = tile(at(p[j], p[j + 1])), w = p[j + 4] + FALL * 0.6, v = p[i + 4] + FALL * 0.6, to = (k: number, r: number) => [p[k] + p[k + 2] * r, p[k + 1] + p[k + 3] * r];
       t.slabs.push([...to(j, 0), ...to(i, 0), ...to(i, v), ...to(j, w)]); t.kerbs.push([...to(j, 0.12), ...to(i, 0.12)]);
     }
     const add = (rings: number[][], close: boolean, draw: Shape['draw']) => { const { path, box: [a, b, c, d] } = toPath(rings, close); this.shapes.push({ path, box: [a - 1, b - 1, c + 1, d + 1], draw }); };
-    for (const t of tiles.values()) add(t.gutters, false, (c, p, pal) => { c.strokeStyle = pal.gutter; c.lineCap = 'butt'; for (const w of [1.5, 0.9, 0.45]) { c.lineWidth = w; c.stroke(p); } });
     for (const t of tiles.values()) {
       add(t.slabs, true, (c, p, pal) => { c.fillStyle = c.strokeStyle = pal.foot; c.lineWidth = 0.1; c.fill(p); c.stroke(p); });
       add(t.kerbs, false, (c, p, pal) => { c.strokeStyle = pal.kerb; c.lineCap = 'round'; c.lineWidth = 0.24; c.stroke(p); });
@@ -93,19 +97,13 @@ export class Painter {
   paint(x0: number, z0: number, span: number, size: number, weather: Weather): ImageBitmap {
     const hits = (b: Shape['box']) => b[2] >= x0 - 8 && b[0] <= x0 + span + 8 && b[3] >= z0 - 8 && b[1] <= z0 + span + 8;
     const holes = this.holes.filter((h) => hits(h.box)), canvas = new OffscreenCanvas(size, size);
-    const c = canvas.getContext('2d', { alpha: holes.length > 0 })!, pal = PALETTES[weather];
+    const c = canvas.getContext('2d', { alpha: holes.length > 0 })!, plain = PALETTES[weather], pal = { ...plain, road: asphalt(plain.road), wheel: asphalt(plain.wheel) };
     c.fillStyle = pal.land;
     c.fillRect(0, 0, size, size);
     c.setTransform(size / span, 0, 0, size / span, (-x0 * size) / span, (-z0 * size) / span);
     this.land(c, pal);
     c.lineJoin = 'round';
     for (const s of this.shapes) if (hits(s.box)) s.draw(c, s.path, pal);
-    c.save();
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.globalAlpha = span <= 100 ? 0.5 : 0.15;
-    c.fillStyle = c.createPattern(this.grain, 'repeat')!;
-    c.fillRect(0, 0, size, size);
-    c.restore();
     c.globalCompositeOperation = 'destination-out';
     for (const h of holes) c.fill(h.path);
     return canvas.transferToImageBitmap();
@@ -122,20 +120,23 @@ export class Painter {
 
 const mix = (a: string, b: string, t: number) => `color-mix(in srgb, ${a}, ${b} ${Math.round(t * 100)}%)`;
 
+const SHORT = 32; // samples two metres apart
 /** Cuts a run where the track leaves or joins a street. */
-function split(r: Run, tracks: Tracks, onRoad: (x: number, z: number) => boolean): { kind: 'street' | 'ballast'; p: number[] }[] {
+export function split(r: Run, tracks: Tracks, onRoad: (x: number, z: number) => boolean): { kind: 'street' | 'ballast' | 'grass'; p: number[] }[] {
   const e = tracks.net.edges[r.edge];
   if (e.tunnel || e.bridge) return [];
   const road: boolean[] = [];
   for (let i = r.from; i <= r.to; i++) road.push(!!e.depot || onRoad(e.p[i * 2], e.p[i * 2 + 1]));
-  const out: { kind: 'street' | 'ballast'; p: number[] }[] = [];
-  let kind: 'street' | 'ballast' | undefined;
+  const out: { kind: 'street' | 'ballast' | 'grass'; p: number[] }[] = [];
+  let kind: 'street' | 'ballast' | 'grass' | undefined;
+  // A crossing street does not turn the track into a street; look 16 m either way.
+  const paved = road.map((on, k) => { let yes = 0, all = 0; for (let q = Math.max(0, k - 8); q <= Math.min(road.length - 1, k + 8); q++) { all++; if (road[q]) yes++; } return on || yes > all * 0.6; });
+  // Nor is there a bed of stones for less than SHORT samples between two streets, as beside a platform in the middle of one.
+  for (let k = 0, last = -1; k < paved.length; k++) if (paved[k]) { if (last >= 0 && k - last <= SHORT) paved.fill(true, last, k); last = k; }
   for (let k = 0; k < road.length; k++) {
-    // A crossing street does not turn the track into a street; look 16 m either way.
-    let yes = 0, all = 0;
-    for (let q = Math.max(0, k - 8); q <= Math.min(road.length - 1, k + 8); q++) { all++; if (road[q]) yes++; }
-    const now = road[k] || yes > all * 0.6 ? 'street' : 'ballast', i = (r.from + k) * 2;
-    if (now !== kind) { if (out.length) out[out.length - 1].p.push(e.p[i], e.p[i + 1]); out.push({ kind: kind = now, p: [] }); }
+    const i = (r.from + k) * 2; if (aloft(e.p[i], e.p[i + 1])) { kind = undefined; continue; }
+    const now = !paved[k] ? 'ballast' : lawn(e.p[i], e.p[i + 1]) ? 'grass' : 'street';
+    if (now !== kind) { if (out.length && kind) out[out.length - 1].p.push(e.p[i], e.p[i + 1]); out.push({ kind: kind = now, p: [] }); }
     out[out.length - 1].p.push(e.p[i], e.p[i + 1]);
   }
   return out;
@@ -159,7 +160,7 @@ export function patch(terrain: Terrain, cell: Cell, x0: number, z0: number, span
   if (q === idx.length) return { pos, nor, uv, idx, sphere: sphereOf(pos) };
   // Some of it is drawn finer, with cuttings in it.
   const more = { pos: [...pos], nor: [...nor], uv: [...uv], idx: [...idx.subarray(0, q)] }, slope = (x: number, z: number) => surface(x, z, high(x, z));
-  fine(x0, z0, span, own, (p, floor) => {
+  for (const s of SITES) s.fine(x0, z0, span, own, (p, floor) => {
     const first = more.pos.length / 3;
     for (const [x, z, y] of p) {
       const nx = floor ? 0 : slope(x - 2, z) - slope(x + 2, z), nz = floor ? 0 : slope(x, z - 2) - slope(x, z + 2), l = Math.hypot(nx, 4, nz) / 127;
@@ -169,15 +170,4 @@ export function patch(terrain: Terrain, cell: Cell, x0: number, z0: number, span
   });
   const all = new Float32Array(more.pos);
   return { pos: all, nor: new Int8Array(more.nor), uv: new Float32Array(more.uv), idx: all.length < 3 * 65536 ? new Uint16Array(more.idx) : new Uint32Array(more.idx), sphere: sphereOf(all) };
-}
-
-function makeGrain(): OffscreenCanvas {
-  const c = new OffscreenCanvas(256, 256), g = c.getContext('2d')!, img = g.createImageData(256, 256);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = Math.random();
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = v > 0.5 ? 255 : 0;
-    img.data[i + 3] = Math.abs(v - 0.5) * 46;
-  }
-  g.putImageData(img, 0, 0);
-  return c;
 }

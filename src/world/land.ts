@@ -2,18 +2,35 @@
  * Where the land is not as the map has it. The map knows one height every 10 m; parts of town that need more than that, with cuttings,
  * tunnels and banks, answer here, for the main thread (world.ts) and for the worker that makes the ground (chunk.worker.ts) alike. No graphics.
  */
+import { PLACE as FORSKNINGSPARKEN, SMALL_PLACE as TYRIHANSVEIEN } from './areas/forskningsparken/land';
+import { swept } from './areas/forskningsparken/plan';
 import { bank } from './areas/gaustad/plan';
+import { ground as majorstuen, kept } from './areas/majorstuen/plan';
 import { floor as platform, yard } from './areas/oslos/plan';
-import { BOX, floor, inBox, surface } from './areas/sinsen/land';
+import { SITE as SAETER } from './areas/saeter/land';
+import { SITE as SINSEN } from './areas/sinsen/land';
+import { besideRails } from './areas/sinsen/rails';
+import { SITE as STORO, clear } from './areas/storo/land';
+import type { Site } from './cuts/site';
 import { ceiling, deckHeight } from './decks';
+
+/** Places with finer land and cuttings in it. A new one is added here. */
+export const SITES: readonly Site[] = [SINSEN, STORO, FORSKNINGSPARKEN, TYRIHANSVEIEN, SAETER];
+const site = (x: number, z: number): Site | undefined => { for (const s of SITES) if (s.has(x, z)) return s; return undefined; };
+const inBox = (x: number, z: number): boolean => site(x, z) !== undefined, floor = (x: number, z: number, covered = false): ReturnType<Site['floor']> => site(x, z)?.floor(x, z, covered);
+/** The land without anything dug into it. `h` is the map's. */
+export const surface = (x: number, z: number, h: number): number => site(x, z)?.surface(x, z, h) ?? h;
 
 /** The height of the land at a place open to the sky: of the floor in a cutting, and of what is on top over a tunnel. `h` is the map's. */
 export function land(x: number, z: number, h: number): number {
   if (inBox(x, z)) return floor(x, z)?.y ?? surface(x, z, h);
+  const m = majorstuen(x, z, h); if (m !== undefined) return m;
   const b = bank(x, z); return b !== undefined && b > h ? b : h;
 }
 /** The floor of a tunnel under the land, for somebody at about height y. The tram's own tunnels are in car/ground.ts. */
 export function below(x: number, z: number, y: number, reach = 1.3): number | undefined { const f = floor(x, z, true); return f && Math.abs(f.y - y) < reach ? f.y : undefined; }
+/** The floor of a cutting or a tunnel, whatever lies over it. */
+export const bottom = (x: number, z: number): number | undefined => floor(x, z, true)?.y ?? floor(x, z)?.y;
 /** The lowest thing overhead above y, of a bridge or a tunnel. */
 export function roof(x: number, z: number, y: number): number | undefined {
   const a = ceiling(x, z, y), f = floor(x, z, true), b = f && f.y < y + 1 && f.y + f.cut.plan.clear > y ? f.y + f.cut.plan.clear : undefined;
@@ -49,7 +66,7 @@ export function buried(x: number, z: number, y: number, up = 3.4): boolean {
   const r = roof(x, z, y + 1); return r !== undefined && r < y + up;
 }
 /** No trees and no houses made up here: they would stand in a cutting or grow through a bridge. */
-export function built(x: number, z: number): boolean { return ceiling(x, z, -1e3) !== undefined || yard(x, z) || platform(x, z) !== undefined || (inBox(x, z) && [0, 2, -2].some((a) => [0, 2, -2].some((b) => floor(x + a, z + b)))); }
+export function built(x: number, z: number): boolean { return swept(x, z) || ceiling(x, z, -1e3) !== undefined || yard(x, z) || clear(x, z) || platform(x, z) !== undefined || besideRails(x, z) || kept(x, z) || (inBox(x, z) && [0, 2, -2].some((a) => [0, 2, -2].some((b) => floor(x + a, z + b)))); }
 
-/** Squares of the map's grid that are drawn finer, and cut open: see fine.ts. */
-export const FINE = [BOX];
+/** Squares of the map's grid that are drawn finer, and cut open: see cuts/site.ts. */
+export const FINE = SITES.map((s) => s.box);

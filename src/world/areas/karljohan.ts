@@ -1,3 +1,4 @@
+import { flood } from '../../shade/flood';
 import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -51,8 +52,8 @@ export class KarlJohan implements Area {
     const make = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
     const wall = (map: THREE.Texture) => make({ map, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), smooth = plaster();
     this.mat = {
-      red: wall(red()), buff: wall(buff()), plaster: wall(smooth), stone: wall(ashlar()), glass: rooms(make({ map: glass(), roughness: 0.32 })),
-      decal: make({ map: decals(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
+      red: wall(red()), buff: flood(wall(buff()), 'slottet', 'university'), plaster: flood(wall(smooth), 'slottet', 'university', 'akershus'), stone: flood(wall(ashlar()), 'slottet', 'university', 'akershus'), glass: rooms(make({ map: glass(), roughness: 0.32 })),
+      decal: make({ map: decals(), transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
       top: make({ map: smooth, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }),
     };
     const places = new Map((net.landmarks ?? []).map((l) => [l.id, l])), leaves = new Leaves();

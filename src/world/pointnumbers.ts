@@ -1,6 +1,6 @@
 /**
  * Real points (sporveksler) and their numbers, read from the track plans in Sporveien's route descriptions,
- * D02421 version 13.00, and matched to the map by street, stop, facing direction and order along the track.
+ * and matched to the map by street, stop, facing direction and order along the track.
  * Places are local metres, so they survive a rebuilt map.
  */
 export interface RealPoints {

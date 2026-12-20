@@ -1,3 +1,4 @@
+import { flood } from '../shade/flood';
 import { rooms } from '../shade/rooms';
 import * as THREE from 'three';
 import type { NetworkData } from '../map';
@@ -35,9 +36,9 @@ export class Landmarks {
     const make = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
     const places = (net.landmarks ?? []).filter((l) => MODELS[l.id]), rock = places.length ? stone() : null;
     this.mat = {
-      brick: make({ map: places.some((l) => l.id === 'radhuset') ? brick() : null, side: THREE.DoubleSide }),
-      yellow: make({ map: places.some((l) => l.id !== 'radhuset') ? yellowBrick() : null, side: THREE.DoubleSide }),
-      stone: make({ map: rock, side: THREE.DoubleSide }),
+      brick: flood(make({ map: places.some((l) => l.id === 'radhuset') ? brick() : null, side: THREE.DoubleSide }), 'radhuset'),
+      yellow: flood(make({ map: places.some((l) => l.id !== 'radhuset') ? yellowBrick() : null, side: THREE.DoubleSide }), 'nationaltheatret', 'stortinget'),
+      stone: flood(make({ map: rock, side: THREE.DoubleSide }), 'nationaltheatret', 'stortinget', 'radhuset'),
       glass: rooms(make({ map: places.length ? glass() : null, roughness: 0.35 })),
       decal: make({ map: places.length ? decals() : null, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
       top: make({ map: rock, shadowSide: THREE.DoubleSide }), // seen from the sun, or roofs would let light through

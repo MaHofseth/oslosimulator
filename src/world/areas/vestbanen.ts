@@ -1,3 +1,4 @@
+import { atDusk, dark } from '../../shade/dark';
 import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -31,6 +32,8 @@ export class Vestbanen implements Area {
   private readonly tops: THREE.Mesh[] = [];
   /** The quays, the boats and the paving of Aker brygge and Rådhusplassen. */
   readonly basin: Basin;
+  /** How much the panes of the Light Hall shine by day: more in bad weather. */
+  private dull = 0.16;
   private readonly mat: Record<'stone' | 'slate' | 'rubble' | 'yellow' | 'glass' | 'decal' | 'top' | 'snow', THREE.MeshStandardMaterial>;
 
   constructor(net: NetworkData) {
@@ -41,10 +44,11 @@ export class Vestbanen implements Area {
       stone: make({ map: smooth, ...wall }), slate: make({ map: slate(), ...wall }), rubble: make({ map: rubble(), ...wall }),
       yellow: make({ map: light, emissiveMap: light, emissive: '#fff6e4', emissiveIntensity: 0.16, roughness: 0.4 }),
       glass: rooms(make({ map: windows(), roughness: 0.32 })),
-      decal: make({ map: decals(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
+      decal: make({ map: decals(), transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
       top: make({ map: smooth, side: THREE.DoubleSide }),
       snow: make({ vertexColors: false, color: '#eef2f6', side: THREE.DoubleSide }),
     };
+    atDusk((by) => { this.mat.yellow.emissiveIntensity = this.dull + by * 0.5; });
     const sites = new Map((net.landmarks ?? []).map((l) => [l.id, l]));
     for (const { name, rock, ids, build } of PLACES) this.add(name, rock, ids.flatMap((id, i) => { const site = sites.get(id); return site ? [build[i](site)] : []; }));
     this.add('vigeland', 'rubble', [gate()]);
@@ -75,7 +79,7 @@ export class Vestbanen implements Area {
     for (const t of this.tops) t.material = w === 'snow' ? this.mat.snow : this.mat.top;
     // Wet masonry is darker and shines a little. The Light Hall and the lanterns are lit when the day is dull.
     for (const m of [this.mat.stone, this.mat.slate, this.mat.rubble, this.mat.top]) { m.color.setScalar(w === 'rain' ? 0.78 : 1); m.roughness = w === 'rain' ? 0.68 : 0.92; }
-    this.mat.yellow.emissiveIntensity = w === 'clear' ? 0.16 : 0.55;
+    this.mat.yellow.emissiveIntensity = (this.dull = w === 'clear' ? 0.16 : 0.55) + dark.value * 0.5;
   }
 
   update(camera: THREE.Vector3, dt = 0): void {
