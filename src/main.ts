@@ -107,6 +107,8 @@ async function main(): Promise<void> {
   /** Our tram's inside, for walking about in. */
   let saloon = new Aboard(vehicle.kind.plan);
   const inTram = () => !!walker && !driving && saloon.inside;
+  /** When each tram moved last, by its own clock. */
+  const moved = new WeakMap<Service, number>();
   /** Walls and ground for the van and for walking, made when first needed. */
   let around: Around | undefined;
   function surroundings(): Around {
@@ -1115,7 +1117,13 @@ async function main(): Promise<void> {
     world.setSignals((i) => service.calledAspect(i) ?? fleet.aspect(i) ?? service.signalAspect(i));
     for (const r of fleet.runners) if (r.service.tram.v > 0) for (const p of r.service.path.laid(r.service.tram.s, 45)) world.setPoints(p.node, p.edge);
     for (const p of service.path.laid(tram.s, 600)) world.setPoints(p.node, p.edge);
-    lineSignals.update(camera.position, (service.loose ? [] : [0, 0.5, 1]).map((part) => { const { edge, dir, s } = service.path.locate(tram.s - part * tram.type.length); return { link: { edge, dir }, s }; }));
+    const rest = (o: Service): boolean => { // standing with open doors, or for long
+      if (o.tram.v > 0.05 || !moved.has(o)) moved.set(o, o.time);
+      return o.tram.v <= 0.05 && (o.tram.doorsOpen || o.time - moved.get(o)! > 20);
+    };
+    const along = (o: Service, rests = rest(o)) => (o.loose ? [] : [0, 0.5, 1]).map((part) => { const { edge, dir, s } = o.path.locate(o.tram.s - part * o.tram.type.length); return { link: { edge, dir }, s, rests }; });
+    lineSignals.update(camera.position, along(service), () => fleet.runners.flatMap((r) => along(r.service)));
+    if (walker ?? (driving ? van : undefined)) areas.crossings.bar(surroundings().ground.walls, walker ?? van!.car);
     pointSignals.update(camera.position, (approach) => service.pointsState(approach));
     world.update(camera.position, dt);
     trams.fly(still ? 0 : dt, (x, z, y) => { const h = world.height(x, z); return h === undefined ? h : support(x, y, z, h); }, (p) => traffic.burst(p));
@@ -1126,6 +1134,7 @@ async function main(): Promise<void> {
     let by = { away: Infinity, v: 0 };
     for (const { service: { path: way, tram: t } } of fleet.runners) for (const k of [0, 0.5, 1]) { const p = way.pose(t.s - k * t.type.length), away = Math.hypot(p.x - camera.position.x, p.z - camera.position.z); if (away < by.away) by = { away, v: t.v }; }
     sound.passes(by.away, by.v, !running || still, inTram());
+    sound.crossing(areas.crossings.ringing, !running || still, !walker || inTram());
     const at = service.tram.doorsOpen ? service.current : undefined;
     stops.update(camera.position, (id) => service.waiting(id), at && { site: at.site.id, left: Math.ceil(service.boarding / 0.5) }, still ? 0 : dt, vehicle.riders);
     depots.update(camera.position);

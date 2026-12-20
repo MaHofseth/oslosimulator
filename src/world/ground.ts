@@ -12,7 +12,7 @@ import { APRONS, HOLE as STATION } from './areas/majorstuen/plan';
 import { BALLAST, CUTOUT } from './areas/oslos/plan';
 import { aloft } from './areas/saeter/plan';
 import { grounded } from './decks';
-import { FINE, SITES, surface } from './land';
+import { FINE, SITES, sunk, surface } from './land';
 
 type Ctx = OffscreenCanvasRenderingContext2D;
 interface Shape { box: [number, number, number, number]; path: Path2D; draw: (c: Ctx, p: Path2D, pal: Palette) => void }
@@ -28,6 +28,17 @@ function toPath(rings: number[][], close: boolean): { path: Path2D; box: Shape['
     if (close) path.closePath();
   }
   return { path, box };
+}
+
+/** A street without what lies in a cutting, which is painted as its bed: a round end there would lie on the land behind the mouth of the tunnel. */
+function unsunk(p: number[]): number[][] {
+  if (!p.some((_, i) => i % 2 === 0 && sunk(p[i], p[i + 1]))) return [p];
+  const out: number[][] = []; let run: number[] | undefined;
+  for (let i = 2; i < p.length; i += 2) {
+    const ux = p[i] - p[i - 2], uz = p[i + 1] - p[i - 1], n = Math.max(1, Math.ceil(Math.hypot(ux, uz) / 2)), at = (k: number): [number, number] => [p[i - 2] + (ux * k) / n, p[i - 1] + (uz * k) / n];
+    for (let k = 0; k < n; k++) { const a = at(k), b = at(k + 1); if (sunk(...a) && sunk(...b)) { run = undefined; continue; } if (run) run.push(...b); else out.push(run = [...a, ...b]); }
+  }
+  return out;
 }
 
 /** Streets, parks, water and track beds of one chunk, painted onto its terrain. */
@@ -51,7 +62,7 @@ export class Painter {
     const color = { w: 'water', g: 'green', f: 'wood', s: 'sand', p: 'plaza' } as const;
     for (const a of data.areas) fill([a.p, ...a.o], color[a.t]);
     // What runs over a bridge is drawn with it, and not down here: see decks.ts.
-    const low = (t: 'f' | 'r') => data.roads.flatMap((r) => (r.t === t ? grounded(r.p, t === 'f').map((p) => ({ p, t: r.t, k: r.k, w: r.w, cap: (p === r.p ? 'round' : 'butt') as CanvasLineCap })) : [])), streets = low('r');
+    const low = (t: 'f' | 'r') => data.roads.flatMap((r) => (r.t === t ? grounded(r.p, t === 'f').flatMap(unsunk).map((p) => ({ p, t: r.t, k: r.k, w: r.w, cap: (p === r.p ? 'round' : 'butt') as CanvasLineCap })) : [])), streets = low('r');
     for (const r of low('f')) stroke(r.p, 'foot', r.w, [], r.cap);
     if (cell.i > 1 && cell.i < 5 && cell.j > 0 && cell.j < 4) for (const p of BALLAST) stroke(p, 'ballast', 8.5, [], 'butt'); // the railway, drawn in areas/oslos
     for (const r of streets) stroke(r.p, 'kerb', r.w + 0.3, [], r.cap); // close by, stones lie on it

@@ -10,6 +10,7 @@ import { buildings } from './buildings';
 import { hedges } from './gardens';
 import { Painter, patch, split } from './ground';
 import { Index2d, inside, Near } from './index2d';
+import { gates } from './crossings';
 import { placeLineSignals } from './linesignals';
 import { COARSE, Mesher, PLAIN, SHARP, TILE, type ChunkResult, type Part, type Result } from './mesh';
 import { mouthsOf, portal, type Mouth } from './mouths';
@@ -153,7 +154,7 @@ async function handle(m: Request): Promise<void> {
     terrain = new Terrain(m.net, m.base);
     scenery = new Scenery(m.net, terrain);
     const network = new Network(m.net), platforms = layout(m.net);
-    tracks = new Tracks(m.net, [...placePointSignals(network), ...placeLineSignals(network)].flatMap((s) => [s.x, s.z]), platformPoints(platforms));
+    tracks = new Tracks(m.net, [...placePointSignals(network), ...placeLineSignals(network), ...gates(m.net)].flatMap((s) => [s.x, s.z]), platformPoints(platforms));
     shelters = platforms.flatMap((p) => p.items.filter((i) => i.kind === 'shelter' || i.kind === 'house').map((i) => ({ x: i.x, z: i.z, at: [i.x + i.nx * i.r, i.z + i.nz * i.r], reach: i.house ? i.along / 2 + 2.5 : 0 })));
     mouths = mouthsOf(m.net.mouths);
     halts = m.net.stops.map((site) => { const { x, z } = tracks.pose(site.edge, site.s); return { x, z, site }; });

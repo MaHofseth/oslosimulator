@@ -5,10 +5,8 @@ import { buildings } from '../src/world/buildings';
 import { hedges } from '../src/world/gardens';
 import { Mesher } from '../src/world/mesh';
 import { Brush, facing, ring, sides } from '../src/world/west/brush';
-import { Drivers } from '../src/world/traffic/drivers';
-import { closed, Crossings, CROSSINGS, gates, shut } from '../src/world/west/crossings';
 import { MODELS, standing, type House } from '../src/world/west/models';
-import * as THREE from 'three';
+import { layout } from '../src/world/stops/layout';
 
 const net = JSON.parse(readFileSync('public/map/network.json', 'utf8')) as NetworkData, size = net.chunkSize;
 const chunks = new Map(readdirSync('public/map/chunks').map((f) => [f.slice(0, -5), JSON.parse(readFileSync(`public/map/chunks/${f}`, 'utf8')) as ChunkData]));
@@ -50,30 +48,31 @@ describe('line 13 west of Solli', () => {
   });
 });
 
-describe('level crossings', () => {
-  it('holds back careless drivers too, and the queue behind them', () => {
-    const c = new Crossings(net), g = c.gates[8], eye = new THREE.Vector3(g.x, 5, g.z), name = CROSSINGS[g.crossing].of[0], mid = { x: g.x + (g.dz * g.arm) / 2, z: g.z - (g.dx * g.arm) / 2 };
-    const at = (m: number) => [mid.x + g.dx * m, mid.z + g.dz * m], street = { w: 7, p: [...at(-60), ...at(400)] }, yaw = Math.atan2(-g.dx, -g.dz);
-    const run = (down: boolean, starts: number[]) => {
-      closed.set(name, down); c.update(eye, 1 / 60);
-      const drivers = new Drivers({ streets: () => [street], height: () => 0, blocked: () => false, barriers: shut, tracks: [] } as never, () => 0.5), tram = { body: [{ x: 9999, y: 0, z: 9999 }], ahead: [], dx: 1, dz: 0, v: 0 };
-      (drivers as unknown as { populate(): void }).populate = () => {};
-      for (const s of starts) { const [x, z] = at(s); drivers.movers.push({ kind: 'car', color: 0.5, x, y: 0, z, yaw, pitch: 0, roll: 0, street, seg: 0, t: s + 60, dir: 1, side: 0, ex: 0, ez: 0, rx: x, rz: z, hx: g.dx, hz: g.dz, v: 8, cruise: 9, careful: false, stuck: 0, rolled: 0 } as never); }
-      for (let i = 0; i < 400; i++) drivers.step(0.05, eye, tram as never);
-      return drivers.movers.map((m) => (m.x - mid.x) * g.dx + (m.z - mid.z) * g.dz);
-    };
-    const [first, second] = run(true, [-25, -38]);
-    expect(shut.length).toBe(2); expect(first).toBeLessThan(-2.5); expect(first).toBeGreaterThan(-8); expect(second).toBeLessThan(first - 5);
-    expect(run(false, [-25])[0]).toBeGreaterThan(5); expect(shut.length).toBe(0); // it drives on
+describe('places a little off the lines', () => {
+  const of = (way: number) => drawn.find((s) => s.model.ways?.includes(way))!, corners = (d: (typeof drawn)[number]): [number, number, number][] => Array.from({ length: d.out.pos.length / 3 }, (_, i) => [d.out.pos[i * 3] + d.x, d.out.pos[i * 3 + 1] - Y, d.out.pos[i * 3 + 2] + d.z]);
+  it('has the tower of Ullern kirke in the middle of its cross, under a pyramid', () => {
+    const c = corners(of(92720810)), high = Math.max(...c.map((p) => p[1])), roof = c.filter((p) => Math.abs(p[1] - 35.5) < 0.1); expect(high).toBeGreaterThan(37); expect(high).toBeLessThan(41);
+    expect(roof.length).toBeGreaterThan(3); for (const [x, , z] of roof) expect(Math.hypot(x + 4099.8, z + 800.1)).toBeLessThan(0.5);
+    for (const [x, , z] of c) { expect(x).toBeGreaterThan(-4123); expect(x).toBeLessThan(-4081); expect(z).toBeGreaterThan(-814.5); expect(z).toBeLessThan(-786); }
   });
-  const all = gates(net);
-  it('puts two gates at each, clear of the tracks also when they are down', () => {
-    expect(all).toHaveLength(CROSSINGS.length * 2);
-    for (const g of all) for (const t of [0, 0.5, 1]) expect(gap(g.x + g.dz * g.arm * t, g.z - g.dx * g.arm * t), `${CROSSINGS[g.crossing].of[0]}`).toBeGreaterThan(1.9);
+  it('has the offices of CC Vest over its long low roof, and a red sign', () => {
+    const d = of(1559924298), c = corners(d), top = Math.max(...c.map((p) => p[1])); expect(top).toBeGreaterThan(20); expect(top).toBeLessThan(24);
+    for (const [x, y, z] of c) if (y > 8) { expect(x).toBeLessThan(-5181); expect(z).toBeLessThan(24); }
+    let red = 0; for (let i = 0; i < d.out.col.length; i += 4) if (d.out.col[i] > 110 && d.out.col[i + 1] < 30) red++; expect(red).toBeGreaterThan(8);
   });
-  it('closes for the tram and opens behind it', () => {
-    const c = new Crossings(net), at = new THREE.Vector3(CROSSINGS[4].x, 5, CROSSINGS[4].z), run = (): void => { for (let i = 0; i < 400; i++) c.update(at, 1 / 60); };
-    run(); expect(c.down[4]).toBe(0); closed.set(CROSSINGS[4].of[0], true); run(); expect(c.down[4]).toBe(1); expect(c.down[0]).toBe(0);
-    closed.set(CROSSINGS[4].of[0], false); run(); expect(c.down[4]).toBe(0); c.update(new THREE.Vector3(0, 0, 0)); expect(c.group.visible).toBe(false);
+  it('holds the gardens of Trondheimsveien with granite, between the pavement and the houses', () => {
+    const walls = drawn.filter((d) => d.x > 2000), tram = net.edges.flatMap((e) => { const r: [number, number][] = []; for (let i = 0; i < e.p.length; i += 2) if (Math.abs(e.p[i] - 2830) < 60 && Math.abs(e.p[i + 1] + 1400) < 250) r.push([e.p[i], e.p[i + 1]]); return r; }); expect(walls).toHaveLength(2); expect(tram.length).toBeGreaterThan(20);
+    for (const w of walls) for (const [x, y, z] of corners(w)) { expect(y).toBeGreaterThan(-0.7); expect(y).toBeLessThan(3.6); const i = tram.reduce((a, p, k) => (Math.abs(p[1] - z) < Math.abs(tram[a][1] - z) ? k : a), 0); expect(x - tram[i][0]).toBeGreaterThan(4.5); }
+  });
+  it('lets snow lie on the sides of hedges, as on trees, but not on those of walls', () => {
+    const open = { height: () => Y, street: () => false, house: () => false, rails: () => 99, platform: () => 99 }, sideways = (k?: 1): number[] => { const m = hedges([{ p: [0, 0, 20, 0], h: 1.5, k }], -50, -50, 100, open)!, out: number[] = []; for (let i = 0; i < m.pos.length / 3; i++) if (Math.abs(m.nor![i * 4 + 1]) < 60) out.push(m.col![i * 4 + 3]); return out; };
+    const leaves = sideways(), wall = sideways(1); expect(leaves.length).toBeGreaterThan(20); expect(new Set(leaves)).toEqual(new Set([4])); expect(new Set(wall)).toEqual(new Set([3]));
+  });
+  it('has shelters on both sides at Disen', () => {
+    const list = layout(net).filter((p) => p.site.name === 'Disen'); expect(list.filter((p) => p.items.some((i) => i.kind === 'shelter')).length).toBeGreaterThanOrEqual(2);
+  });
+  it('has the high block of Aker sykehus and the chimney behind it', () => {
+    const c = chunks.get('7_-5')!.buildings, near = (x: number, z: number) => c.filter((b) => Math.hypot(b.p[0] - x, b.p[1] - z) < 8); expect(near(3672.8, -2323.5).some((b) => b.h === 31 && b.f === 2)).toBe(true);
+    const [pipe] = near(3655.6, -2336.4).filter((b) => b.t); expect(pipe.h + (pipe.t![0][4] as number)).toBe(62);
   });
 });

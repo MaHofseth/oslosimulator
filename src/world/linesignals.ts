@@ -3,12 +3,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Link } from '../map';
 import { flip, type Network } from '../sim/network';
 import { onPlatform, placePointSignals, toTrack } from './pointsignals';
-import { closed } from './west/crossings';
+import { closed, crossed } from './crossings';
 
 export type LineAspect = 'stop' | 'caution' | 'clear' | 'pass';
-type Place = { link: Link; s: number };
+/** `rests` is true for a tram that is not about to go on, such as one at a stop with its doors open. */
+type Place = { link: Link; s: number; rests?: boolean };
 /** A stretch of track, as distances from node a. */
-interface Span { link: Link; from: number; to: number }
+interface Span { link: Link; from: number; to: number; /** Before a level crossing: a tram that rests there does not close it. */ before?: boolean }
 export interface LineSignal {
   name: string;
   /** The letter on the plate under the head: S main signal, V two-light block signal, P level crossing. */
@@ -117,12 +118,12 @@ export function placeLineSignals(network: Network): LineSignal[] {
     ...network.data.signals.map((s) => { const p = network.pose(s.edge, s.s, s.dir); return [p.x - p.dz * 2.15, p.z + p.dx * 2.15]; }),
   ];
   const add = (at: Place, sign: Pick<LineSignal, 'name' | 'letter' | 'lamps' | 'when' | 'otherwise'>) => {
-    const p = network.pose(at.link.edge, at.s, at.link.dir);
-    let best = { free: 0, x: 0, z: 0 };
-    for (const anywhere of [false, true]) if (best.free < LEAST) for (const side of SIDES) {
-      const x = p.x - p.dz * side, z = p.z + p.dx * side, free = gap(x, z);
-      if (free <= best.free || (!anywhere && platform(x, z)) || taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < 0.8)) continue;
-      best = { free, x, z };
+    let p = network.pose(at.link.edge, at.s, at.link.dir), best = { free: 0, x: 0, z: 0 };
+    const { length } = network.data.edges[at.link.edge], poses = [0, 1.5, 3, 4.5, 6].map((back) => at.s - back * at.link.dir).filter((s) => s >= 0 && s <= length).map((s) => network.pose(at.link.edge, s, at.link.dir)); // a little before, rather than in the street
+    for (const anywhere of [false, true]) for (const q of poses) if (best.free < LEAST) for (const side of SIDES) {
+      const x = q.x - q.dz * side, z = q.z + q.dx * side, free = gap(x, z);
+      if (free <= best.free || crossed(x, z) || (!anywhere && platform(x, z)) || taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < 0.8)) continue;
+      best = { free, x, z }; p = q;
       if (free >= CLEAR) break;
     }
     if (best.free < LEAST) return;
@@ -147,7 +148,7 @@ export function placeLineSignals(network: Network): LineSignal[] {
   if (v) add(v, { name: V_SIGNAL.n, letter: 'V', lamps: ['caution', 'clear'], when: [{ aspect: 'caution', spans: stretch(network, v, V_SIGNAL.area), sameWay: false }], otherwise: 'clear' });
   for (const c of CROSSINGS) {
     const at = snap(network, c.x, c.z);
-    if (at) add(at, { name: c.n, letter: 'P', lamps: ['stop', 'pass'], when: [{ aspect: 'pass', spans: [...stretch(network, at, APPROACH, true), ...stretch(network, at, c.over)], sameWay: true }], otherwise: 'stop' });
+    if (at) add(at, { name: c.n, letter: 'P', lamps: ['stop', 'pass'], when: [{ aspect: 'pass', spans: [...stretch(network, at, APPROACH, true).map((a) => ({ ...a, before: true })), ...stretch(network, at, c.over)], sameWay: true }], otherwise: 'stop' });
   }
   return out;
 }
@@ -155,7 +156,7 @@ export function placeLineSignals(network: Network): LineSignal[] {
 /** What a signal shows while one tram stands on these pieces of track. */
 export function lineAspect(signal: LineSignal, tram: Place[]): LineAspect {
   const on = signal.when.find((w) => w.spans.some((p) => tram.some((t) =>
-    t.link.edge === p.link.edge && (!w.sameWay || t.link.dir === p.link.dir) && t.s >= p.from - 0.01 && t.s <= p.to + 0.01)));
+    t.link.edge === p.link.edge && !(p.before && t.rests) && (!w.sameWay || t.link.dir === p.link.dir) && t.s >= p.from - 0.01 && t.s <= p.to + 0.01)));
   return on?.aspect ?? signal.otherwise;
 }
 
@@ -202,15 +203,18 @@ export class LineSignals {
     this.group.add(this.posts, this.round, this.bars);
   }
 
-  /** Call every frame. `tram` lists places along the tram, with `s` from node a. */
-  update(camera: THREE.Vector3, tram: { link: Link; s: number }[]): void {
+  private others: Place[] = [];
+  /** Call every frame. `tram` lists places along the tram, with `s` from node a, and `others` those along all other trams, which close level crossings too. */
+  update(camera: THREE.Vector3, tram: Place[], others: () => Place[] = () => []): void {
     if (this.tick++ % 15 === 0) {
       const near = this.signals.flatMap((s, i) => (Math.hypot(s.x - camera.x, s.z - camera.z) < RANGE ? [i] : []));
       if (near.join() !== this.near.join()) this.show(near);
     }
     let rounds = 0, bars = 0;
+    if (this.tick % 10 === 1) this.others = this.near.some((i) => this.signals[i].letter === 'P') ? others() : [];
+    const all = [...tram, ...this.others];
     for (const i of this.near) {
-      const s = this.signals[i], aspect = lineAspect(s, tram), row = s.lamps.length - 1 - s.lamps.indexOf(aspect);
+      const s = this.signals[i], aspect = lineAspect(s, s.letter === 'P' ? all : tram), row = s.lamps.length - 1 - s.lamps.indexOf(aspect);
       if (s.letter === 'P') closed.set(s.name, aspect === 'pass');
       at.makeTranslation(0, FOOT + (row + 0.5) * STEP, 0.112).premultiply(this.matrices[i]);
       if (aspect === 'pass') this.bars.setMatrixAt(bars++, at);

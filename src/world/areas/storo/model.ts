@@ -1,6 +1,6 @@
 /** Draws what belongs to the streets and the railway at Storo: marks on the bridge, tracks, the station, railings, signs over the road and the noise wall. No graphics cards here, so it can be tested. */
 import { lamps } from '../../../shade/lamps';
-import { arrow, mark, railing, BLACK, CONCRETE, PLAIN, STEEL, type Works } from '../../decks/model';
+import { arrow, mark, railing, word, BLACK, CONCRETE, PLAIN, STEEL, type Works } from '../../decks/model';
 import { Deck, out, type DeckPlan, type Spot3, type Station } from '../../decks';
 import { bench, bin, name, post, roundel, type Boards } from '../../metro/furniture';
 import { line, platform, track, type Into } from '../../metro/track';
@@ -22,6 +22,8 @@ export function crossings(to: Works, bridge: Deck): void {
   bar(9, -9.6, -5.3); bar(9, -14.2, -9.9); bar(2.6, 5.3, 15.6);
   // Eastwards there are three lanes before the junction with Ring 3: left, ahead and right.
   for (const s of [16, 36]) [6.85, 10.4, 13.9].forEach((at, i) => arrow(to, bridge, s, at, 1 << i));
+  // Which way leads to which road, as OpenStreetMap has it.
+  word(to, bridge, 26, 6.85, 'Ring 3'); word(to, bridge, 27.6, 13.9, 'Ring 3'); word(to, bridge, 25, 13.9, 'E6');
 }
 
 /** The tracks of the underground with a third rail, and those of Gjøvikbanen without. */

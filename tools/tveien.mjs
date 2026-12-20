@@ -41,13 +41,13 @@ const SEEN = {
   110560285: ['#7b4938', 2, '#b8ab96', DARK], 110560307: ['#80503f', 2, '#9c9080', DARK], 110560290: ['#7a4b3b', 2, '#8d8274', DARK], 110560339: ['#97503e', 3, , SLATE], 110560282: ['#cf8f7c', 1, '#95423a', TILE], 110566492: ['#e6d9b4', 5, , DARK], 110566490: ['#d9c69a', 5, , DARK], 110566511: ['#c9a25e', 5, , TILE], 110560317: ['#e4e0d6', 6, , DARK], 1031362277: ['#97503e', 0, , SLATE],
   // Sinsenbyen: brown and red brick on both sides, light balconies, and shops under awnings.
   110560284: [FUNKIS, 1, CREAM, TILE], 110560340: [FUNKIS, 1, , TILE], 110560274: ['#75473a', 1, CREAM, TILE, '4,#d9d2c0'], 110560279: [FUNKIS, 1, CREAM, TILE, '4,#d9d2c0'], 110560278: ['#75473a', 1, CREAM, TILE, '4,#d9d2c0'], 110560305: ['#7c4a38', 1, , TILE], 110560309: ['#7c4a38', 1, , TILE], 110560329: ['#8a6a58', 2, '#6c665e', DARK],
-  110560311: ['#7a4836', 1, CREAM, DARK, '3,#e3dccb'], 110560326: ['#7a4a3a', 1, CREAM, DARK, '3,#e3dccb'], 110467437: ['#7a4a3a', 1, CREAM, DARK, '3,#e3dccb'], 110560344: ['#7d4a39', 1, '#34373a', DARK], 110560346: ['#7d4a39', 0, '#34373a', DARK], 110467434: ['#7a4836', 1, CREAM, DARK, '3,#d9d2c0'],
+  110560311: ['#7a4836', 1, `-${CREAM}`, DARK, '3,#e3dccb'], 110560326: ['#7a4a3a', 1, CREAM, DARK, '3,#e3dccb'], 110467437: ['#7a4a3a', 1, `-${CREAM}`, DARK, '3,#e3dccb'], 110560344: ['#7d4a39', 1, '#34373a', DARK], 110560346: ['#7d4a39', 0, '#34373a', DARK], 110467434: ['#7a4836', 1, CREAM, DARK, '3,#d9d2c0'],
   110467438: ['#8f5140', 2, '#3f4245', DARK], 1031362271: ['#bdb8ad', 6, '#6b6964', DARK], 110560327: ['#7c4a38', 1, , DARK], 110560288: ['#7c4a38', 1, , DARK], 110560292: ['#7a4a3a', 1, , DARK], 110560315: ['#7a4a3a', 1, , DARK], 110560300: ['#7c4a38', 1, , DARK],
   // Sinsenterrassen: four floors in a garden, and Sinsen silo behind them.
   110467442: ['#86503f', 1, , DARK, '3,#e8e2d2'], 110467443: ['#c7a673', 1, , DARK], 110467436: ['#cbad7c', 1, , DARK, '3,#efe9da'], 110467435: ['#86503f', 1, , DARK, '3,#e8e2d2'], 110467441: ['#8c5542', 1, '#cfc4ac', DARK, '3,#e8e2d2'], 110464724: ['#cbad7c', 1, , DARK], 110464720: ['#86503f', 1, , DARK],
 };
 /** Outlines that hold several houses in one, or too many corners for a roof, so that they are left out and PARTS has them one by one, after the same survey. */
-const SPLIT = [113879509, 113869437, 113869442, 70483492, 13798877, 110464711, 103865865];
+const SPLIT = [113879509, 113869437, 113869442, 70483492, 13798877, 110464711, 103865865, 96260014];
 // Outline, and what `buildings` in src/map.ts says. Heights in metres over the ground.
 const PARTS = [
   // Aker herredshus of 1931, dark brick and eight floors, with the bank at its foot towards Nybrua.
@@ -68,7 +68,18 @@ const PARTS = [
   // Carl Berners plass: the corner towards Trondheimsveien is high, what lies behind it in Dælenenggata is low.
   { p: [2644.9, -814.9, 2661.5, -813.8, 2662.7, -830.2, 2646.1, -831.5], h: 16.2, f: 1, g: 2, gc: '#948a74', c: '#dcc17a' },
   { p: [2646.1, -831.5, 2630.7, -829.9, 2615.5, -826.8, 2605.3, -823, 2607, -816.8, 2614.7, -810, 2623.6, -808.9, 2637.8, -806.2, 2644.5, -806.3, 2644.9, -814.9], h: 5.6, g: 2, gc: '#948a74', r: 2.6, rc: DARK, c: '#cdb684' },
+  // Aker sykehus: the high ward block in beige bands with its stair tower of concrete, the lower wing behind it, and the tall chimney of the boiler house.
+  { p: [3672.8, -2323.5, 3717.1, -2300.3, 3711.1, -2288.8, 3666.8, -2312], h: 31, f: 2, g: 1, c: '#d2b583' },
+  { p: [3715, -2286.8, 3727, -2277.5, 3731.6, -2288, 3718, -2300.5], h: 37, f: 1, g: 1, c: '#a9ad98' },
+  { p: [3717.1, -2300.3, 3726, -2291, 3743, -2322.4, 3730.5, -2329.1], h: 15.5, f: 2, g: 1, c: '#c2a678' },
+  { p: [3655.6, -2336.4, 3660.4, -2336.4, 3660.4, -2331.6, 3655.6, -2331.6], h: 4, g: 1, c: '#b9a68a', t: [[3, 3658, -2334, 3.2, 58, '#c6b79c', 0]] },
 ];
+/** The other houses of Aker sykehus, as seen from Refstad and from the main entrance: wall, front, eaves and rise of the roof in metres, its colour and shape. */
+const AKER = {
+  1022646474: ['#a67a58', 1, 17.7, 5, SLATE], 1022646472: ['#a67a58', 1, 17.7, 5, SLATE], 1022646356: ['#a67a58', 1, 17.5, 4, SLATE], 1022646473: ['#b08a63', 1, 13.5, 3, SLATE], 1022646355: ['#b08a63', 1, 12, 3, SLATE],
+  1022646475: ['#a79f90', 2, 23.5, 0], 11970237: ['#a79f90', 2, 12.2, 0], 1022646397: ['#c99c62', 1, 16, 0], 1022646357: ['#c99c62', 2, 7.8, 0], 8241919: ['#eeece5', 1, 17.4, 3.2, '#86a99a', 1],
+  1022645424: ['#b7b4ac', 2, 14.6, 0], 13694440: ['#cfc9bb', 6, 29.6, 0],
+};
 /** What stands on the roof of a house: towers on the corners, dormers. See `t` in src/map.ts. */
 const TOPS = { 113879930: [[1, 2083.2, -137.4, 2.7, 6.5, '#6f7f7c', 0, -0.5]], 113875849: [[1, 2065.2, -128.4, 2.5, 4.6, '#70807b', 0, -0.5]] };
 
@@ -99,6 +110,7 @@ const faded = (css, much = 0.26) => { const v = [1, 3, 5].map((i) => parseInt(cs
 /** Writes what is known into the map before it is built. Houses in `except` are drawn by hand. */
 export function tveien(index, except) {
   for (const id of SPLIT) { const e = index.get(`way/${id}`) ?? index.get(`relation/${id}`); e.tags = { ...e.tags, building: 'no' }; }
+  for (const [id, [wall, front, eaves, rise, roof, along]] of Object.entries(AKER)) { const e = index.get(`way/${id}`) ?? index.get(`relation/${id}`); if (e?.tags) e.tags = { ...e.tags, height: `${eaves}`, 'building:colour': faded(wall), 'x:f': `${front}`, 'x:g': '1', 'x:r': `${rise}`, ...(roof && { 'x:rc': roof }), ...(along && { 'x:rs': '1' }) }; }
   for (const [key, [high, up, guess, bearing]] of Object.entries(houses)) {
     const id = +key, [eaves, rise] = EAVES[id] ?? [high, up], e = index.get(`way/${id}`) ?? index.get(`relation/${id}`);
     if (!e?.tags || except.has(id) || SPLIT.includes(id)) continue;

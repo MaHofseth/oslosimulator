@@ -44,7 +44,7 @@ export function garden(o: Sets, leaves: Leaves, id: number, p: number[], doors: 
     for (let k = 0; k < rows; k++) { const v0 = -out + (k * (out + 4)) / rows, v1 = -out + ((k + 1) * (out + 4)) / rows; b.quad('top', G(u0, v0, 0.06), G(u1, v0, 0.06), G(u1, v1, 0.06), G(u0, v1, 0.06), LAWN, [0, 0, 1, 1], 0.95 + ((i * 7 + k * 3) % 5) * 0.02); }
     if (u1 > gate - GATE && u0 < gate + GATE) continue;
     const A = G(u0, -out), C = G(u1, -out), f = face([A[0], A[2]], [C[0], C[2]]), low = Math.min(A[1], C[1]) - 0.3, g = Math.max(A[1], C[1]);
-    if (edge === 'hedge') { b.bar(f, 0, f.len, low, g + 1.25, -0.75, 0, GREEN, 0.95 + (i % 3) * 0.05); o.winter.bar(f, 0, f.len, g + 1.25, g + 1.37, -0.75, 0, SNOW); continue; }
+    if (edge === 'hedge') { b.rake('top', f, [0, low], [f.len, low], g + 1.25 - low, -0.75, 0, GREEN, 0.95 + (i % 3) * 0.05); o.winter.bar(f, 0, f.len, g + 1.25, g + 1.37, -0.75, 0, SNOW); continue; } // `top` is white in snow, also on the sides
     if (edge === 'spears') { b.bar(f, 0, f.len, low, g + 0.4, -0.3, 0, GRANITE); b.strip(f, 0, f.len, g + 0.4, g + 1.35, -0.15, DECAL.spears, 2.4); b.bar(f, -0.06, 0.06, g + 0.4, g + 1.45, -0.21, -0.09, IRON); } else { b.strip(f, 0, f.len, g + 0.02, g + 1.1, 0, DECAL.picket, 2.2); b.bar(f, -0.07, 0.07, g - 0.2, g + 1.15, -0.14, 0, '#efede4'); }
     if (i % 2) { const q = G(u0 + 0.6, -out + 1); const r = 0.55 + (i % 3) * 0.12; bush(b, q[0], q[2], q[1], r); bush(o.winter, q[0], q[2], q[1] + r * 0.3, r * 0.94, SNOW); }
   }

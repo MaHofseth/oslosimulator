@@ -8,6 +8,7 @@ import { Bislett } from './areas/bislett';
 import { Bjorvika } from './areas/bjorvika';
 import { Briskeby } from './areas/briskeby';
 import { Ekeberg } from './areas/ekeberg';
+import { filipstad } from './areas/filipstad';
 import { Forskningsparken } from './areas/forskningsparken';
 import { Frogner } from './areas/frogner';
 import { Gaustad } from './areas/gaustad';
@@ -23,11 +24,12 @@ import { OsloS } from './areas/oslos';
 import { Sentrum } from './areas/sentrum';
 import { Sinsen } from './areas/sinsen';
 import { Storgata } from './areas/storgata';
+import { skoyen } from './areas/skoyen';
 import { Storo } from './areas/storo';
 import { Stortorvet } from './areas/stortorvet';
 import { Trondheimsveien } from './areas/trondheimsveien';
 import { Vestbanen } from './areas/vestbanen';
-import { Crossings } from './west/crossings';
+import { Crossings } from './crossings';
 import { Saeter } from './areas/saeter';
 import { Vista } from './ekebergline/vista';
 
@@ -46,12 +48,14 @@ export class Areas implements Area {
   readonly solids: THREE.Object3D[];
   /** The record shop that can be walked into. */
   readonly dipper: BigDipper;
+  /** The barriers at level crossings. */
+  readonly crossings: Crossings;
   private readonly all: Area[];
 
   constructor(net: NetworkData) {
     this.dipper = new BigDipper(net);
     const square = new KarlJohan(net);
-    this.all = [this.dipper, square, new KarlJohansGate(net, square), new Lokka(net, square), new Frogner(net, square), new Vestbanen(net), new Bjorvika(net), new Stortorvet(net), new Briskeby(net, square), new Bislett(net, square), new Gaustad(net), new Forskningsparken(net), new Ekeberg(net, square), new Akershus(net, square), new Sinsen(), new Storo(net), new OsloS(net), new Storgata(net, square), new Sentrum(net, square), new Homansbyen(net, square), new Majorstuen(net, square), new North(net, square), new Trondheimsveien(net), new InTown(net), new Crossings(net), new Vista(), new Saeter()];
+    this.all = [this.dipper, square, new KarlJohansGate(net, square), new Lokka(net, square), new Frogner(net, square), new Vestbanen(net), new Bjorvika(net), new Stortorvet(net), new Briskeby(net, square), new Bislett(net, square), new Gaustad(net), new Forskningsparken(net), new Ekeberg(net, square), new Akershus(net, square), new Sinsen(), new Storo(net), new OsloS(net), new Storgata(net, square), new Sentrum(net, square), new Homansbyen(net, square), new Majorstuen(net, square), new North(net, square), new Trondheimsveien(net), new InTown(net), this.crossings = new Crossings(net), new Vista(), new Saeter(), skoyen(), filipstad()];
     this.solids = this.all.flatMap((a) => a.solids);
     this.group.add(...this.all.map((a) => a.group));
   }

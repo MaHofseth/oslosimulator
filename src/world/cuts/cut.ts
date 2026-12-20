@@ -19,8 +19,8 @@ export interface CutPlan {
   none?: readonly (readonly [side: -1 | 1, from: number, to: number])[];
   /** What stands on top of the walls (bars). */
   rail?: Rail;
-  /** For a road: the middle of its carriageways, and half their width between the white lines (5.75 and 3.6 m). `wall` is half the thickness of a wall between them in the tunnel. */
-  lanes?: readonly [middle: number, half: number]; wall?: number;
+  /** For a road: the middle of its carriageways, and half their width between the white lines (5.75 and 3.6 m), and how many lanes each has (2). `wall` is half the thickness of a wall between them in the tunnel. */
+  lanes?: readonly [middle: number, half: number, many?: number]; wall?: number;
 }
 export class Cut {
   readonly deck: Deck;

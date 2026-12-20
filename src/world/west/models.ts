@@ -1,4 +1,5 @@
 import type { ChunkData, NetworkData } from '../../map';
+import { BESIDE } from './beside';
 import type { Brush, P, Spot } from './brush';
 import { at, facing, middle, on, ring, rounded, side, sides } from './brush';
 
@@ -133,6 +134,7 @@ export const MODELS: readonly Model[] = [
   // Corner towers of two of the villas at Skarpsno.
   ...([[-1590.5, 354, 4.6, 14.8, '#d9bfa9', SLATE], [-1571.5, 319, 4.2, 13.6, '#e6dba6', SLATE]] as const).map(([x, z, w, h, c, roof]): Model => ({ at: [x, z], make(b, _, houses) { const t: Spot[] = [[x - w / 2, z - w / 2], [x + w / 2, z - w / 2], [x + w / 2, z + w / 2], [x - w / 2, z + w / 2]]; houses.push(house(t, { h, f: 4, c })); b.spire(ring(t), b.foot(ring(t)).y + h, 2.2, roof, 0.5); } })),
   { at: [-2640, -385], make: bank(0) }, { at: [-2820, -470], make: bank(1) },
+  ...BESIDE,
 ];
 
 /** Floors in light bands with a long window in each, round every corner, over a ground floor of glass. */

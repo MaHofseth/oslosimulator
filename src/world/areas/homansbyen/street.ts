@@ -40,9 +40,15 @@ export function gate(h: Villa, { main: { f } }: Built): Gate | undefined {
   const { s, d } = nearest(JOSEFINE, f.u + f.du * f.len * t, -(f.v + f.dv * f.len * t)); return Math.abs(d) < 64 ? { s, side: d > 0 ? 1 : -1, door: Math.abs(d) - 1.6 } : undefined;
 }
 
-/** A round bush. Its upper half is made as a roof, so that snow lies on it. */
+/** A round bush, made as a roof, so that snow lies on it. */
 function bush(b: Works, x: number, z: number, g: number, r: number, css: string): void {
-  b.lathe('stone', [x, -z], [[r * 0.7, g - 0.1], [r, g + r * 0.5], [r * 0.94, g + r * 0.8]], css, 7, -Math.PI, Math.PI, true, 0.85); b.lathe('top', [x, -z], [[r * 0.94, g + r * 0.8], [r * 0.6, g + r * 1.2], [0.02, g + r * 1.35]], css, 7, -Math.PI, Math.PI, true);
+  b.lathe('top', [x, -z], [[r, g - 0.1], [r, g + r * 0.5], [r * 0.94, g + r * 0.8]], css, 7, -Math.PI, Math.PI, true, 0.85); b.lathe('top', [x, -z], [[r * 0.94, g + r * 0.8], [r * 0.6, g + r * 1.2], [0.02, g + r * 1.35]], css, 7, -Math.PI, Math.PI, true);
+}
+
+/** A piece of hedge. All of it is `top`, which is white in snow, as trees are, and it has no underside. */
+function hedge(b: Works, f: ReturnType<typeof face>, x0: number, x1: number, low: number, high: number, from: number, to: number, css: string, k: number): void {
+  const p = (x: number, y: number, o: number) => b.at(f, x, y, o), up = (x: number, o: number, X: number, O: number): void => b.quad('top', p(x, low, o), p(X, low, O), p(X, high, O), p(x, high, o), css, PLAIN, k);
+  up(x0, to, x1, to); up(x1, to, x1, from); up(x1, from, x0, from); up(x0, from, x0, to); b.quad('top', p(x0, high, to), p(x1, high, to), p(x1, high, from), p(x0, high, from), css, PLAIN, k);
 }
 
 /** Lawn, fence or hedge, gates, paths and bushes of one garden, and what stops those who walk into them. */
@@ -59,8 +65,8 @@ export function garden(b: Works, run: Run, gates: readonly Gate[], y: Height): v
     const m = Math.max(1, Math.round((c - a) / (edge === 'hedge' ? 3 : 1.75)));
     for (let k = 0; k < m; k++) {
       const p = P(a + ((c - a) * k) / m, d0, 0), q = P(a + ((c - a) * (k + 1)) / m, d0, 0), [l, r] = side > 0 ? [q, p] : [p, q], f = face([l[0], l[2]], [r[0], r[2]]), low = Math.min(l[1], r[1]) - 0.3, g = Math.max(l[1], r[1]), tone = css ?? HEDGE;
-      if (edge === 'hedge') { const h = 1.3 + noise(a + k) * 0.08; b.bar(f, 0, f.len, low, g + h, -0.8, 0, tone, 0.94 + ((k * 3) % 4) * 0.04); }
-      else if (edge === 'wall') { b.bar(f, 0, f.len, low, g + 0.6, -0.35, 0, '#9b9a94'); b.bar(f, 0.02, f.len - 0.02, g + 0.5, g + 1.35, -1.2, -0.45, HEDGE, 0.95 + ((k * 3) % 4) * 0.04); }
+      if (edge === 'hedge') { const h = 1.3 + noise(a + k) * 0.08; hedge(b, f, 0, f.len, low, g + h, -0.8, 0, tone, 0.94 + ((k * 3) % 4) * 0.04); }
+      else if (edge === 'wall') { b.bar(f, 0, f.len, low, g + 0.6, -0.35, 0, '#9b9a94'); hedge(b, f, 0.02, f.len - 0.02, g + 0.5, g + 1.35, -1.2, -0.45, HEDGE, 0.95 + ((k * 3) % 4) * 0.04); }
       else if (edge === 'spears') { b.bar(f, 0, f.len, low, g + 0.35, -0.28, 0, GRANITE); b.panel('decal', f, 0, f.len, g + 0.35, g + 1.35, -0.14, '#ffffff', 1, FENCE.spears); if (k % 5 === 0) b.bar(f, -0.05, 0.05, g + 0.3, g + 1.42, -0.19, -0.09, IRON); }
       else { b.panel('decal', f, 0, f.len, g + 0.02, g + 1.08, 0, css ?? '#ffffff', 1, FENCE.picket); b.bar(f, -0.06, 0.06, low, g + 1.1, -0.12, 0, css ?? '#e9e6dc'); }
     }

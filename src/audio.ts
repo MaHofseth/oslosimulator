@@ -215,6 +215,13 @@ export class Sound {
     this.passing.osc.frequency.setTargetAtTime(70 + v * 34, t, 0.08);
   }
 
+  private rungAt = 0;
+  /** The bell of a level crossing that is closing, so far from the ear. Every frame. */
+  crossing(away: number, quiet: boolean, inside: boolean): void {
+    if (!this.ctx || this.asleep || quiet || away > 130 || this.ctx.currentTime < this.rungAt) return;
+    this.rungAt = this.ctx.currentTime + 0.42; this.strike([1480, 2960, 4270], ((inside ? 0.35 : 1) * 0.16) / (1 + (away / 25) ** 2), 0.4);
+  }
+
   private strike(freqs: number[], level: number, decay: number, delay = 0, rings = false): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime + delay;

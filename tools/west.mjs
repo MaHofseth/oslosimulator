@@ -8,7 +8,7 @@ import { layer, plant } from './survey.mjs';
 const { houses, trees, hedges, land } = JSON.parse(readFileSync(new URL('west.json', import.meta.url), 'utf8'));
 
 /** Drawn by src/world/areas/west/, so left out of the houses of the map. */
-export const WEST = { way: [134281403, 134571499, 134268351, 131598988, 133756719, 1044306346, 1044306347, 881429738, 1021631372, 1021631311, 88600724, 88600736, 151380010, 150418148, 1247599237, 134673441] };
+export const WEST = { way: [134281403, 134571499, 134268351, 131598988, 133756719, 1044306346, 1044306347, 881429738, 1021631372, 1021631311, 88600724, 88600736, 151380010, 150418148, 1247599237, 134673441, 92720810, 1559924298] };
 export const westland = layer(land), westgardens = (chunks, size) => plant(chunks, size, { trees, hedges });
 
 // Colours as they are on photographs: wall, ground floor with shops (if it has another colour), and roof.

@@ -33,6 +33,8 @@ export class Storo implements Area {
   private readonly terrain: Terrain;
   private readonly near = new THREE.Group();
   private readonly ballast = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  /** The bushes over the mouths, white in snow as all other leaves are. */
+  private readonly leaves = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
   private wall?: THREE.MeshStandardMaterial;
   private readonly trains: Metro[] = [];
   private work?: Generator<void>;
@@ -52,6 +54,7 @@ export class Storo implements Area {
 
   setWeather(w: Weather): void {
     this.weather = w; this.look.setWeather(w); this.ballast.color.setRGB(...powder[w]);
+    this.leaves.vertexColors = w !== 'snow'; this.leaves.color.set(w === 'snow' ? '#e3e9ef' : w === 'rain' ? '#b4b4b4' : '#ffffff'); this.leaves.needsUpdate = true;
     this.wall?.color.set(w === 'rain' ? '#b4b4b4' : '#ffffff');
   }
 
@@ -79,7 +82,7 @@ export class Storo implements Area {
     yield;
     noise(to, NOISE, ground); yield;
     // Planted over both mouths of the tunnel.
-    { const l: [number, number, number][] = []; for (const [s, way] of [[209.3, 1], [343.1, -1]]) for (let row = 0; row < 3; row++) for (let o = -8 + row * 0.5; o < 9; o += 1.5) { const [x, , z] = out(RING3.deck.at(s + way * (1.6 + row * 1.5)), o + (row % 2) * 0.6); l.push([x, top(x, z), z]); } bushes(to.stone, l); }
+    { const l: [number, number, number][] = []; for (const [s, way] of [[209.3, 1], [343.1, -1]]) for (let row = 0; row < 3; row++) for (let o = -8 + row * 0.5; o < 9; o += 1.5) { const [x, , z] = out(RING3.deck.at(s + way * (1.6 + row * 1.5)), o + (row % 2) * 0.6); l.push([x, top(x, z), z]); } const b = new Mesher(...MIDDLE); bushes(b, l); const part = b.part(); if (part) { const m = new THREE.Mesh(geometry(part), this.leaves); m.position.set(MIDDLE[0], 0, MIDDLE[1]); m.castShadow = m.receiveShadow = true; this.near.add(m); } }
     show(this.group); yield;
 
     // Houses.

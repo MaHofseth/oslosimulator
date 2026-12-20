@@ -5,6 +5,7 @@ import { asphalt, PALETTES } from '../src/world/palette';
 import { bare } from '../src/world/sidewalks/places';
 import { grit } from '../src/world/street/grit';
 import { lay } from '../src/world/street/lay';
+import { letters } from '../src/world/street/letters';
 import { BED, Kind, marks, STRIPE, type Mark } from '../src/world/street/marks';
 import { area, facets, part, without, type Ring } from '../src/world/street/shape';
 import { laid, net, terrain, town, tracks } from './sidewalks.town';
@@ -81,6 +82,20 @@ describe('marks on the streets', () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it('have bays for parked cars where the map knows of any, between the rails and the kerb, and none on a crossing', () => {
+    let bays = 0; const zebra = of(Kind.zebra), bad: string[] = [];
+    for (const [key, list] of all) for (let i = 0, l = terrain.cells.get(key)?.data?.marks?.bays ?? []; i < l.length; i += 5) {
+      const ends = list.filter((m) => m.kind === Kind.white && m.hu === 0.4 && Math.hypot(m.x - l[i], m.z - l[i + 1]) < 0.01); if (!ends.length) continue;
+      bays++; if (tracks.distance(l[i], l[i + 1]) < BED + 0.3 || zebra.some((m) => Math.hypot(m.x - l[i], m.z - l[i + 1]) < 2.5)) bad.push(name(ends[0]));
+    }
+    expect(bays).toBeGreaterThan(150); expect(bad).toEqual([]);
+  });
+
+  it('say which road a lane leads to, in letters that stay off the rails and the other lanes', () => {
+    for (const [text, wide] of [['Ring 3', 2.7], ['E6', 1]] as const) { const all = letters(text).flat(); expect(Math.max(...all.map(([, v]) => Math.abs(v)))).toBeLessThan(wide / 2); expect(Math.max(...all.map(([u]) => Math.abs(u)))).toBeLessThan(1.5); expect(all.every((q) => q.every(Number.isFinite))).toBe(true); }
+    const said = [...terrain.cells.values()].flatMap((c) => c.data?.marks?.letters ?? []); for (const [x, z, , , text] of said) { expect(Math.hypot(x - 2920, z + 3003), text).toBeLessThan(12); expect(letters(text).length).toBeGreaterThan(8); }
   });
 
   it('are in one chunk each, and none is there twice', () => {

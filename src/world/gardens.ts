@@ -33,7 +33,7 @@ export function hedges(list: readonly { p: number[]; h: number; k?: 1 | 2 | 3; c
     const spots = placed(p, at);
     // A bush or two left over between openings would look like a block somebody forgot there.
     if (!k) for (let i = 0, from = 0; i <= spots.length; i++) if (!spots[i]) { if (i - from < Math.min(4, spots.length)) spots.fill(undefined, from, i); from = i + 1; }
-    const tone = css ?? (k ? EDGE[k] : GREEN[Math.floor(hash(p[0], p[1]) * GREEN.length)]), thick = k ? (k === 1 ? 0.17 : 0.035) : HALF, rough = k ? 0 : 1;
+    const tone = css ?? (k ? EDGE[k] : GREEN[Math.floor(hash(p[0], p[1]) * GREEN.length)]), thick = k ? (k === 1 ? 0.17 : 0.035) : HALF, rough = k ? 0 : 1, sides = k ? PLAIN : ROOF; // leaves hold the snow on their sides too, as trees do
     const cut = (i: number): { l: Vec; r: Vec; tl: Vec; tr: Vec } | undefined => {
       const a = spots[i]; if (!a) return undefined;
       const b = spots[i + 1] ?? a, c = spots[i - 1] ?? a, ux = b[0] - c[0], uz = b[1] - c[1], l = Math.hypot(ux, uz) || 1, nx = -uz / l, nz = ux / l, w = thick + hash(a[0], a[1]) * 0.18 * rough, y = at.height(a[0], a[1]), t = y + h + (hash(a[1], a[0]) - 0.5) * 0.22 * rough;
@@ -45,9 +45,9 @@ export function hedges(list: readonly { p: number[]; h: number; k?: 1 | 2 | 3; c
       const c = rgb(tone, k ? 1 : 1.12 + hash(m[0] * 3, m[1]) * 0.3), top = rgb(tone, k === 1 ? 1.1 : k ? 1 : 1.4);
       if (!a) continue;
       if (k === 2) { pickets(out, a, b, h, c); continue; }
-      out.quad(a.l, b.l, b.tl, a.tl, c, PLAIN); out.quad(b.r, a.r, a.tr, b.tr, c, PLAIN); out.quad(a.tl, b.tl, b.tr, a.tr, top, ROOF);
-      if (!spots[i - 2]) out.quad(a.r, a.l, a.tl, a.tr, c, PLAIN);
-      if (!spots[i + 1]) out.quad(b.l, b.r, b.tr, b.tl, c, PLAIN);
+      out.quad(a.l, b.l, b.tl, a.tl, c, sides); out.quad(b.r, a.r, a.tr, b.tr, c, sides); out.quad(a.tl, b.tl, b.tr, a.tr, top, ROOF);
+      if (!spots[i - 2]) out.quad(a.r, a.l, a.tl, a.tr, c, sides);
+      if (!spots[i + 1]) out.quad(b.l, b.r, b.tr, b.tl, c, sides);
     }
   }
   return out.part();

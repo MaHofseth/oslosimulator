@@ -11,13 +11,16 @@ const INSIDE = { wall: '#8f8c84', roof: '#6d6b66', floor: '#5a5854' }, LAMPS = 9
 const WALL = 0.35; // thickness of what shows on top of a wall
 
 /** Walls, mouths and insides of one cutting. `inner` takes the insides of tunnels. */
-export function drawCut(to: Works, inner: Mesher, cut: Cut): void {
+export function drawCut(to: Works, inner: Mesher, cut: Cut): void { const steps = cutting(to, inner, cut); while (!steps.next().done); }
+/** The same a little at a time, for a long one. */
+export function* cutting(to: Works, inner: Mesher, cut: Cut): Generator<void> {
   const { plan, deck } = cut, top = (x: number, z: number, y: number): number => surface(x, z, y), edge = (q: Station, side: number): number => (side < 0 ? -q.l : q.r);
   for (const { open, from, to: till, stations: l } of cut.parts) {
-    if (!open) { tunnel(to, inner, cut, from, till, l); continue; }
+    if (!open) { tunnel(to, inner, cut, from, till, l); yield; continue; }
     for (const side of [-1, 1] as const) {
       const land = (q: Station): number => { const p = out(q, edge(q, side) + side * 0.2); return top(p[0], p[2], q.y); };
       for (let i = 1; i < l.length; i++) {
+        if (i % 8 === 0) yield;
         // Its face is towards the middle, and what shows of its back above the ground away from it.
         const mid = (l[i - 1].s + l[i].s) / 2, flush = cut.flush(side, mid), bare = !cut.walled(side, mid);
         const [a, b] = side > 0 ? [l[i - 1], l[i]] : [l[i], l[i - 1]], A = land(a), B = land(b), w = (q: Station): number => edge(q, side);
@@ -42,7 +45,7 @@ export function drawCut(to: Works, inner: Mesher, cut: Cut): void {
       let run: Station[] = [];
       const end = (): void => { if (run.length > 1) along(to, run, rail, (q) => edge(q, side) + side * WALL / 2, (q) => Math.max(land(q), q.y) + 0.14); run = []; };
       for (const q of l) { if (land(q) - q.y > (rail === 'bars' ? 1.5 : 0.5) && cut.walled(side, q.s) && !cut.flush(side, q.s)) run.push(q); else end(); }
-      end();
+      end(); yield;
     }
   }
   // Where it comes out of the ground, what is left between floor and land is closed.
@@ -51,9 +54,10 @@ export function drawCut(to: Works, inner: Mesher, cut: Cut): void {
     for (let k = 1; k <= 6; k++) for (const [a, b] of [[at(k - 1), at(k)], [at(k), at(k - 1)]]) to.stone.quad(out(q, a[0], a[1]), out(q, b[0], b[1]), out(q, b[0], b[2]), out(q, a[0], a[2]), DARK);
   }
   for (const [a, b] of plan.covered) { if (a > 0.1) mouth(to, cut, a, 1); if (b < deck.length - 0.1) mouth(to, cut, b, -1); }
+  yield;
   if (plan.kind === 'road') {
-    const [middle, half] = plan.lanes ?? [5.75, 3.6];
-    for (const c of [-middle, middle]) { mark(to, deck, { at: c, dash: [3, 6], lift: 0.05 }); for (const e of [-half, half]) mark(to, deck, { at: c + e, w: 0.15, lift: 0.05 }); }
+    const [middle, half, many = 2] = plan.lanes ?? [5.75, 3.6];
+    for (const c of [-middle, middle]) { for (let k = 1; k < many; k++) mark(to, deck, { at: c + half * ((2 * k) / many - 1), dash: [3, 6], lift: 0.05 }); for (const e of [-half, half]) mark(to, deck, { at: c + e, w: 0.15, lift: 0.05 }); yield; }
     if (!plan.wall) railing(to, deck, 'guard', () => 0); else for (const p of cut.parts) if (p.open) railing(to, deck, 'guard', () => 0, p.from, p.to);
   }
 }

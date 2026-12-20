@@ -5,6 +5,10 @@ import { across, beside } from './widths.mjs';
 const DASH = 3, GAP = 9; // metres: lines between lanes in streets of at most 60 km/h
 const ZEBRA = 1.5, LANE = 2.4; // half the width of a crossing, and the least width of a lane that gets lines
 const CAR = /^(trunk|primary|secondary|tertiary|residential|unclassified|busway|living_street)(_link)?$/, BUSY = /^(trunk|primary|secondary|tertiary)/;
+/** Ways where the numbers of the roads their lanes lead to (destination:ref:lanes) are painted on the street: Grefsenveien before Ring 3 at Storo, where the bridge has its own. Elsewhere they may be on signs only. */
+const LETTERED = new Set([666488535, 38302336]);
+/** Metres along a street for a parked car, by how it stands, and metres without any before a junction or a crossing, as the law has it. */
+const CARS = { parallel: 6, diagonal: 3.4, perpendicular: 2.5 }, FREE = 5;
 const r2 = (v) => Math.round(v * 100) / 100;
 /** Which ways an arrow points: 1 left, 2 ahead, 4 right. */
 export const code = (turn) => turn.split(';').reduce((a, t) => a | (/^(slight_|sharp_)?left$/.test(t) ? 1 : t === 'through' ? 2 : /^(slight_|sharp_)?right$/.test(t) ? 4 : 0), 0);
@@ -13,8 +17,8 @@ export const code = (turn) => turn.split(';').reduce((a, t) => a | (/^(slight_|s
 const lined = (t, n) => n >= 2 && parseInt(t.lanes) >= 2 && t.lane_markings !== 'no' && (BUSY.test(t.highway) || t.lane_markings === 'yes' || n >= 3 || t.oneway === 'yes' || t.oneway === '-1');
 
 /** Adds `marks` to the chunks. Each mark goes to the one chunk that its middle lies in. */
-export function buildMarks({ osm, geo, chunks, size, ways: roadways }) {
-  const ways = [], at = new Map(), crossings = new Set(), cells = new Map(), count = { dashes: 0, arrows: 0, stops: 0, bikes: 0 };
+export function buildMarks({ osm, geo, chunks, size, ways: roadways, parked = () => false }) {
+  const ways = [], at = new Map(), crossings = new Set(), cells = new Map(), count = { dashes: 0, arrows: 0, stops: 0, bikes: 0, bays: 0 };
   for (const e of osm.index.values()) {
     if (e.type !== 'way' || !e.tags || underground(e.tags)) continue;
     if (e.tags.footway === 'crossing') { for (const n of e.nodes) crossings.add(n); continue; }
@@ -22,13 +26,13 @@ export function buildMarks({ osm, geo, chunks, size, ways: roadways }) {
     const back = e.tags.oneway === '-1', nodes = (back ? [...e.nodes].reverse() : e.nodes).filter((n) => geo.pos(n)), p = nodes.map(geo.pos), s = [0];
     if (p.length < 2) continue;
     for (let i = 1; i < p.length; i++) s.push(s[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
-    const r = roadways.get(e.id), w = { t: e.tags, nodes, p, s, half: r.w / 2, r: back ? { ...r, at: [-r.at[1], -r.at[0]] } : r, lanes: across(r) };
+    const r = roadways.get(e.id), w = { id: e.id, t: e.tags, nodes, p, s, half: r.w / 2, r: back ? { ...r, at: [-r.at[1], -r.at[0]] } : r, lanes: across(r) };
     ways.push(w); nodes.forEach((n, i) => { if (!at.has(n)) at.set(n, []); at.get(n).push({ w, i }); });
     for (let i = 1; i < p.length; i++) for (let a = Math.floor((Math.min(p[i][0], p[i - 1][0]) - 8) / 50); a * 50 <= Math.max(p[i][0], p[i - 1][0]) + 8; a++) for (let b = Math.floor((Math.min(p[i][1], p[i - 1][1]) - 8) / 50); b * 50 <= Math.max(p[i][1], p[i - 1][1]) + 8; b++) { const k = `${a}_${b}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push({ w, i }); }
   }
   /** Streets far from the tracks are left out of the map, and so is their paint. */
   const drawn = (c, x, z) => c.roads.some(({ t, w, p }) => { if (t === 'r') for (let i = 3; i < p.length; i += 2) { const ux = p[i - 1] - p[i - 3], uz = p[i] - p[i - 2], f = Math.max(0, Math.min(1, ((x - p[i - 3]) * ux + (z - p[i - 2]) * uz) / (ux * ux + uz * uz || 1))); if (Math.hypot(p[i - 3] + ux * f - x, p[i - 2] + uz * f - z) < w / 2) return true; } return false; });
-  const put = (kind, x, z, ...v) => { const c = chunks.get(`${Math.floor(x / size)}_${Math.floor(z / size)}`); if (!c || !drawn(c, x, z)) return false; ((c.marks ??= {})[kind] ??= []).push(...v.map(r2)); return true; };
+  const put = (kind, x, z, ...v) => { const c = chunks.get(`${Math.floor(x / size)}_${Math.floor(z / size)}`); if (!c || !drawn(c, x, z)) return false; ((c.marks ??= {})[kind] ??= []).push(...v.map((o) => (typeof o === 'number' ? r2(o) : o))); return true; };
   /** A place `side` metres to the right of the middle of the roadway. */
   const point = (w, s, side = 0) => { side += beside(w.r, s, w.s.at(-1)); let i = 1; while (i < w.p.length - 1 && w.s[i] < s) i++; const l = w.s[i] - w.s[i - 1] || 1, u = (s - w.s[i - 1]) / l, dx = (w.p[i][0] - w.p[i - 1][0]) / l, dz = (w.p[i][1] - w.p[i - 1][1]) / l; return { x: w.p[i - 1][0] + dx * l * u - dz * side, z: w.p[i - 1][1] + dz * l * u + dx * side, dx, dz }; };
   const arms = (n) => (at.get(n) ?? []).reduce((a, { w, i }) => a + (i > 0) + (i < w.p.length - 1), 0);
@@ -93,9 +97,21 @@ export function buildMarks({ osm, geo, chunks, size, ways: roadways }) {
         }
       }
     }
+    // Bays for parked cars, by the kerbs of the streets along the tracks.
+    for (const l of w.lanes) if (l.use === 'park' && l.to - l.from > 1.7) {
+      const right = l.from + l.to > 0, side = right ? l.from : l.to, name = right ? 'right' : 'left', of = (k) => w.t[`parking:${name}${k}`] ?? w.t[`parking:both${k}`];
+      if (of(':markings') === 'no') continue;
+      const each = CARS[of(':orientation') ?? w.t[`parking:lane:${name}`] ?? w.t['parking:lane:both']] ?? CARS.parallel, no = [...w.nodes.flatMap((n, i) => (crossings.has(n) ? [[w.s[i] - ZEBRA - FREE, w.s[i] + ZEBRA + FREE]] : [])), ...joins.map(([a, b]) => [a + 3 - FREE, b - 3 + FREE])].sort((a, b) => a[0] - b[0]);
+      let from = 0.5; const runs = [];
+      for (const [a, b] of [...no, [length - 0.5, length]]) { if (a - from > each) runs.push([from, a]); from = Math.max(from, b); }
+      for (const [a, b] of runs) {
+        const n = Math.floor((b - a) / each), first = (a + b - n * each) / 2;
+        for (let k = 0; k <= n; k++) { const q = point(w, first + k * each, side), d = right ? 1 : -1; if (parked(q.x, q.z) && !taken(w, q.x, q.z, Math.abs(side)) && put('bays', q.x, q.z, q.x, q.z, q.dx * d, q.dz * d, l.to - l.from)) count.bays++; }
+      }
+    }
     // Arrows before the junction a way ends in, one to each lane that has a way to go.
     for (const dir of [1, -1]) {
-      const all = w.lanes.filter((o) => o.dir === dir && o.use !== 'park'), turns = (dir > 0 ? w.t['turn:lanes:forward'] ?? (w.r.one ? w.t['turn:lanes'] : undefined) : w.t['turn:lanes:backward'])?.split('|'), end = dir > 0 ? length : 0;
+      const all = w.lanes.filter((o) => o.dir === dir && o.use !== 'park'), turns = (dir > 0 ? w.t['turn:lanes:forward'] ?? (w.r.one ? w.t['turn:lanes'] : undefined) : w.t['turn:lanes:backward'])?.split('|'), roads = LETTERED.has(w.id) && (w.t['destination:ref:lanes:forward'] ?? w.t['destination:ref:lanes'])?.split('|'), end = dir > 0 ? length : 0;
       const mine = turns?.length === all.length ? all : all.filter((o) => o.use === 'car'); if (dir < 0) mine.reverse(); // from left to right as they are driven
       if (!turns || turns.length !== mine.length || mine.some((o) => o.use === 'car' && o.to - o.from < LANE) || arms(dir > 0 ? w.nodes.at(-1) : w.nodes[0]) < 3) continue;
       const stop = dir > 0 ? Math.min(length, ...cuts.filter(([, b]) => b >= length).map(([a]) => a)) : Math.max(0, ...cuts.filter(([a]) => a <= 0).map(([, b]) => b));
@@ -103,7 +119,10 @@ export function buildMarks({ osm, geo, chunks, size, ways: roadways }) {
         const s = stop - back * dir; if (s < 3 || s > length - 3 || cuts.some(([a, b]) => s + 3 > a && s - 3 < b)) continue;
         turns.forEach((turn, k) => {
           const side = (mine[k].from + mine[k].to) / 2, q = point(w, s, side), c = mine[k].use === 'car' ? code(turn) : 0;
-          if (c && !taken(w, q.x, q.z, Math.abs(side)) && put('arrows', q.x, q.z, q.x, q.z, q.dx * dir, q.dz * dir, c)) count.arrows++;
+          if (c && !taken(w, q.x, q.z, Math.abs(side)) && put('arrows', q.x, q.z, q.x, q.z, q.dx * dir, q.dz * dir, c)) {
+            count.arrows++;
+            roads[k]?.split(';').forEach((text, i) => { const o = point(w, s - dir * (6 + 2.6 * i), side); put('letters', o.x, o.z, [o.x, o.z, o.dx * dir, o.dz * dir].map(r2).concat(text.replace('E 6', 'E6'))); });
+          }
         });
       }
     }

@@ -4,9 +4,11 @@
  * lies in. No graphics in here: look.ts draws them.
  */
 import { carried } from '../decks';
+import { sunk } from '../land';
 import { inBox } from '../areas/sinsen/land';
 import { KERB, type Laid, type Town } from '../sidewalks';
 import { bare } from '../sidewalks/places';
+import { letters } from './letters';
 import type { Tracks } from '../tracks';
 import { kerbed } from './roads';
 import { area, without, type Ring } from './shape';
@@ -99,7 +101,7 @@ export function marks(key: string, t: Place): Mark[] {
   for (const r of data.roads) if (r.t === 'r') for (let i = 3; i < r.p.length; i += 2) streets.push([r.p[i - 3], r.p[i - 2], r.p[i - 1], r.p[i], r.w / 2]);
   const rails = t.lines.filter(([ax, az, bx, bz]) => Math.max(ax, bx) > x0 - 20 && Math.min(ax, bx) < x0 + size + 20 && Math.max(az, bz) > z0 - 20 && Math.min(az, bz) < z0 + size + 20);
   /** Ground that others draw, or a street up on a bridge. */
-  const others = (x: number, z: number): boolean => inBox(x, z) || bare(x, z, t.height) || carried(x - 0.5, z, x + 0.5, z) || carried(x, z - 0.5, x, z + 0.5);
+  const others = (x: number, z: number, lines = false): boolean => inBox(x, z) || sunk(x, z) || bare(x, z, t.height, lines) || carried(x - 0.5, z, x + 0.5, z) || carried(x, z - 0.5, x, z + 0.5);
   const track = (x: number, z: number): number => t.tracks.distance(x, z, t.height(x, z));
   // Streets by the squares of 20 m they reach into, with half a metre more.
   const near = new Map<number, Seg[]>(), square = (i: number, j: number): number => i * 4096 + j, cell = (v: number): number => Math.floor(v / 20);
@@ -194,16 +196,26 @@ export function marks(key: string, t: Place): Mark[] {
   }
 
   const drawn = data.marks ?? {}, clear = (m: Mark, by: number): boolean => [-1, 0, 1].every((f) => track(m.x + m.ux * m.hu * f, m.z + m.uz * m.hu * f) > by);
-  for (const [kind, list] of [[Kind.white, drawn.white], [Kind.yellow, drawn.yellow]] as const) for (let i = 0; list && i < list.length; i += 4) { const m = line(kind, list[i], list[i + 1], list[i + 2], list[i + 3], 0.12); if (!others(m.x, m.z) && clear(m, BED + 0.15)) out.push(m); }
+  for (const [kind, list] of [[Kind.white, drawn.white], [Kind.yellow, drawn.yellow]] as const) for (let i = 0; list && i < list.length; i += 4) { const m = line(kind, list[i], list[i + 1], list[i + 2], list[i + 3], 0.12); if (!others(m.x, m.z, true) && clear(m, BED + 0.15)) out.push(m); }
   // Bike lanes: red where they are, and short strokes along the cars. Both give way to the rails.
   for (let i = 0, l = drawn.bikes; l && i < l.length; i += 6) {
-    const p = l.slice(i, i + 4), [deep, side] = [l[i + 4], l[i + 5]], x = (p[0] + p[2]) / 2, z = (p[1] + p[3]) / 2; if (others(x, z)) continue;
+    const p = l.slice(i, i + 4), [deep, side] = [l[i + 4], l[i + 5]], x = (p[0] + p[2]) / 2, z = (p[1] + p[3]) / 2; if (others(x, z, true)) continue;
     const list: Mark[] = []; band(list, Kind.dash, p, -0.06 - SOFT, 0.06 + SOFT, 0, 0.06);
     if (deep > 0) band(list, Kind.red, p, side > 0 ? 0.06 : -deep, side > 0 ? deep : -0.06, (side * deep) / 2, deep / 2);
     for (const m of list) if (clear({ ...m, hu: Math.hypot(p[2] - p[0], p[3] - p[1]) / 2 }, BED + (m.kind === Kind.red ? deep / 2 : 0.15))) out.push(m);
   }
-  for (let i = 0, l = drawn.stops; l && i < l.length; i += 4) { const m = line(Kind.white, l[i], l[i + 1], l[i + 2], l[i + 3], 0.4); if (!others(m.x, m.z)) paint(m); }
-  for (let i = 0, l = drawn.arrows; l && i < l.length; i += 5) { const [x, z, ax, az, way] = l.slice(i, i + 5), a = Math.hypot(ax, az), dx = ax / a, dz = az / a; if (!others(x, z) && [-2.4, 0, 2.4].every((s) => track(x + dx * s, z + dz * s) > BED + 0.7)) out.push(...arrow(x, z, dx, dz, way)); }
+  for (let i = 0, l = drawn.stops; l && i < l.length; i += 4) { const m = line(Kind.white, l[i], l[i + 1], l[i + 2], l[i + 3], 0.4); if (!others(m.x, m.z, true)) paint(m); }
+  for (let i = 0, l = drawn.arrows; l && i < l.length; i += 5) { const [x, z, ax, az, way] = l.slice(i, i + 5), a = Math.hypot(ax, az), dx = ax / a, dz = az / a; if (!others(x, z, true) && [-2.4, 0, 2.4].every((s) => track(x + dx * s, z + dz * s) > BED + 0.7)) out.push(...arrow(x, z, dx, dz, way)); }
+  for (const [x, z, ax, az, text] of drawn.letters ?? []) {
+    const a = Math.hypot(ax, az), all = letters(text).map((p) => shape(x, z, ax / a, az / a, p)); // the whole word, or none of it where the rails are in its way
+    if (!others(x, z, true) && all.every(({ ring }) => ring.every((_, i) => i % 2 || track(ring[i], ring[i + 1]) > BED))) out.push(...all);
+  }
+  // Parking bays: a short line from the kerb at each end of a car, with a bar along the street. None where the kerb reaches out, as by a tram stop.
+  for (let i = 0, l = drawn.bays; l && i < l.length; i += 5) {
+    const [x, z, ax, az, deep] = l.slice(i, i + 5), a = Math.hypot(ax, az), dx = ax / a, dz = az / a, at = (o: number): [number, number] => [x - dz * o, z + dx * o], mid = at(deep / 2); // from the side towards the traffic to the kerb
+    if (others(x, z, true) || !on(...at(deep * 0.95), 0.1) || track(x, z) < BED + 0.4 || track(...mid) < BED + 0.4) continue;
+    out.push(line(Kind.white, ...at(0), ...at(deep * 0.95), 0.1), block(Kind.white, x, z, dx, dz, 0.4, 0.05));
+  }
 
   // ---------- road works ----------
   const free = (m: Mark, half: number, g: Seg): boolean => [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0], [0, 1], [0, -1]].every(([a, b]) => { const x = m.x + m.ux * m.hu * a - m.uz * m.hv * b, z = m.z + m.uz * m.hu * a + m.ux * m.hv * b; return mine(x, z) && away(g, x, z) < half && track(x, z) > BED + 0.12; }) && !others(m.x, m.z);
@@ -249,15 +261,16 @@ function pieces(p: readonly number[], keep: (x: number, z: number) => boolean): 
   return out;
 }
 
+/** Any shape without dents in white, from metres ahead and to the right of a place. */
+const shape = (x: number, z: number, dx: number, dz: number, p: readonly (readonly [u: number, v: number])[]): Mark => ({ kind: Kind.white, x, z, ux: dx, uz: dz, hu: ENDLESS, hv: ENDLESS, at: 0, own: chance(x, z), ring: p.flatMap(([u, v]) => [x + dx * u - dz * v, z + dz * u + dx * v]) });
 /** An arrow five metres long, of shapes without dents: a shaft, and a head for each way it points. */
 function arrow(x: number, z: number, dx: number, dz: number, way: number): Mark[] {
-  const shape = (p: readonly (readonly [u: number, v: number])[]): Mark => ({ kind: Kind.white, x, z, ux: dx, uz: dz, hu: ENDLESS, hv: ENDLESS, at: 0, own: chance(x, z), ring: p.flatMap(([u, v]) => [x + dx * u - dz * v, z + dz * u + dx * v]) });
-  const out: Mark[] = [], ahead = way & 2, low = -2.5, bend = ahead ? -0.6 : 0.6;
-  out.push(shape([[low, -0.08], [ahead ? 1.1 : bend + 0.08, -0.08], [ahead ? 1.1 : bend + 0.08, 0.08], [low, 0.08]]));
-  if (ahead) out.push(shape([[1.1, -0.36], [2.5, 0], [1.1, 0.36]]));
+  const out: Mark[] = [], put = (p: readonly (readonly [number, number])[]): void => void out.push(shape(x, z, dx, dz, p)), ahead = way & 2, low = -2.5, bend = ahead ? -0.6 : 0.6;
+  put([[low, -0.08], [ahead ? 1.1 : bend + 0.08, -0.08], [ahead ? 1.1 : bend + 0.08, 0.08], [low, 0.08]]);
+  if (ahead) put([[1.1, -0.36], [2.5, 0], [1.1, 0.36]]);
   for (const side of [-1, 1]) if (way & (side < 0 ? 1 : 4)) {
     const turn = (p: [number, number][]): [number, number][] => (side > 0 ? p : p.map(([u, v]): [number, number] => [u, -v]).reverse());
-    out.push(shape(turn([[bend - 0.12, 0.08], [bend + 0.08, 0.08], [bend + 0.42, 0.42], [bend + 0.22, 0.42]])), shape(turn([[bend - 0.12, 0.42], [bend + 0.76, 0.42], [bend + 0.44, 1.05]])));
+    put(turn([[bend - 0.12, 0.08], [bend + 0.08, 0.08], [bend + 0.42, 0.42], [bend + 0.22, 0.42]])); put(turn([[bend - 0.12, 0.42], [bend + 0.76, 0.42], [bend + 0.44, 1.05]]));
   }
   return out;
 }

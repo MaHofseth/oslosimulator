@@ -5,6 +5,7 @@ import type { Weather } from '../../sim/tram';
 import { out, type Deck, type DeckPlan, type Rail, type Station } from '../decks';
 import { Mesher, rgb, type Part, type RGB, type Vec } from '../mesh';
 import { PALETTES } from '../palette';
+import { letters } from '../street/letters';
 import { street } from '../street/look';
 
 export const CONCRETE = rgb('#a9a69e'), SHADE = rgb('#8c8982'), /** Undersides get little but the light the street throws back. */ UNDER = rgb('#cfcdc6'), STEEL = rgb('#8f979b'), PAINT = rgb('#e9e9e4'), BLACK = rgb('#2b2e31'), PLAIN = rgb('#ffffff'), GLASS = rgb('#7f9a96');
@@ -97,6 +98,11 @@ export function arrow(to: Works, d: Deck, s: number, at: number, way: number): v
   four([[-2.5, -0.08], [-2.5, 0.08], [end, 0.08], [end, -0.08]]);
   if (way & 2) four([[1.1, -0.36], [1.1, 0.36], [2.5, 0]]);
   for (const k of [-1, 1]) if (way & (k < 0 ? 1 : 4)) for (const q of [[[bend - 0.12, 0.08], [bend + 0.22, 0.42], [bend + 0.42, 0.42], [bend + 0.08, 0.08]], [[bend - 0.12, 0.42], [bend + 0.44, 1.05], [bend + 0.76, 0.42]]] as [number, number][][]) { const side = q.map(([u, v]): [number, number] => [u, v * k]); four(k > 0 ? side : side.reverse()); }
+}
+
+/** A word on the road, in the lane `at` metres to the right. */
+export function word(to: Works, d: Deck, s: number, at: number, text: string): void {
+  for (const q of letters(text)) { const [a, b, c, e] = q.map(([u, v]) => out(d.at(s + u), at + v, 0.016)); to.paint.quad(a, b, c, e, PAINT); }
 }
 
 /** A tall street lamp beside the road, reaching in over it. */

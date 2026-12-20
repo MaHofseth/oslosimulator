@@ -4,13 +4,14 @@ import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/pro
 import { area, geometry, inside, loadOsm } from './osm.mjs';
 import { ahead, buildChains, buildGraph, smoothHeights, smoothPlan } from './track.mjs';
 import { DEPOT_WAYS, addLimits, buildDepots, buildSignals, buildStops, depotSites } from './railway.mjs';
-import { PLACES, rows } from './places.mjs';
+import { AREAS, PLACES, rows } from './places.mjs';
 import { underBridges } from './underbridge.mjs';
 import { buildWorld, heightGrid, heightOf } from './world.mjs';
 import { roadways } from './widths.mjs';
 import { buildMarks } from './marks.mjs';
 import { LOW, STORO, hump, storo } from './storo.mjs';
 import { viaduct } from './saeter.mjs';
+import { BELOW, underpasses } from './underpasses.mjs';
 import { NORTH, gardens, north, upland } from './north.mjs';
 import { EKLINE, ekebergline, ekgardens, ekland } from './ekebergline.mjs';
 import { intown, intowngardens } from './intown.mjs';
@@ -32,7 +33,8 @@ log(`${osm.tiles.length} tiles, ${osm.index.size} elements`);
 // The Briskeby line, line 11's own, is being rebuilt until 2027. Its missing middle is laid already here, or the track would end in the street.
 for (const w of osm.index.values()) if (w.tags?.railway === 'construction' && w.tags.construction === 'tram' && w.tags.name === 'Briskebylinjen') w.tags = { ...w.tags, railway: 'tram' };
 
-storo(osm.index);
+storo(osm.index); underpasses(osm.index);
+const low = new Set([...LOW, ...BELOW]);
 
 // Møllergata has had a stray point in the middle of the house at number 3 since it was mapped anew for the road works there.
 const stray = osm.index.get('way/539864795'); if (stray) stray.nodes = stray.nodes.filter((n) => n !== 13770178869);
@@ -223,7 +225,7 @@ const landmarks = LANDMARKS.map((l) => ({ ...l, shape: geo.polygons(osm.index.ge
 // Big Dipper's floor as a fine net of points, in the frame of src/world/areas/bigdipper/place.ts.
 const shopFloor = Array.from({ length: 11 * 20 }, (_, i) => { const u = i % 11, v = Math.floor(i / 11); return [969.2 + 0.6273 * u - 0.7788 * v, 538.6 - 0.7788 * u - 0.6273 * v]; });
 const ways = roadways({ index: osm.index, geo });
-const world = buildWorld({ osm, geo, edges, heights, ways, low: LOW, skip: new Set([...DEPOT_WAYS, ...PARTS, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }] });
+const world = buildWorld({ osm, geo, edges, heights, ways, low, skip: new Set([...DEPOT_WAYS, ...PARTS, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }] });
 gardens(world.chunks, world.chunkSize);
 westgardens(world.chunks, world.chunkSize);
 ekgardens(world.chunks, world.chunkSize);
@@ -242,11 +244,14 @@ const network = {
   stops, lines, depots, signals,
   landmarks: landmarks.map(({ id, h, shape }) => ({ id, p: ring(shape.outer), o: shape.holes.map(ring), h, y: round(world.groundUnder(shape.outer)) })),
   chunks: [...world.chunks.keys()], chunkSize: world.chunkSize,
-  mouths: mouths({ index: osm.index, geo, chunks: world.chunks, size: world.chunkSize, roadways: ways, skip: LOW }),
+  mouths: mouths({ index: osm.index, geo, chunks: world.chunks, size: world.chunkSize, roadways: ways, skip: low }),
   places: [...PLACES, ...rows()].map(({ reach, p, all }) => ({ reach, p: p.flat(), all })),
 };
-const painted = buildMarks({ osm, geo, chunks: world.chunks, size: world.chunkSize, ways });
-log(`on the streets: ${painted.dashes} pieces of line, ${painted.arrows} arrows, ${painted.stops} stop lines`);
+const rails = new Set(); // squares of 20 m with a track above the ground, where bays for parked cars are painted inside Ring 2
+for (const e of edges) if (!e.tunnel) for (const [x, z] of e.xz) rails.add(`${Math.floor(x / 20)}_${Math.floor(z / 20)}`);
+const parked = (x, z) => inside([x, z], AREAS[0].p) && [-40, -20, 0, 20, 40].some((a) => [-40, -20, 0, 20, 40].some((b) => rails.has(`${Math.floor((x + a) / 20)}_${Math.floor((z + b) / 20)}`)));
+const painted = buildMarks({ osm, geo, chunks: world.chunks, size: world.chunkSize, ways, parked });
+log(`on the streets: ${painted.dashes} pieces of line, ${painted.arrows} arrows, ${painted.stops} stop lines, ${painted.bays} ends of parking bays`);
 await mkdir('public/map/chunks', { recursive: true });
 let bytes = 0, largest = 0;
 for (const [key, chunk] of world.chunks) { const n = await save(`public/map/chunks/${key}.json`, chunk); bytes += n; largest = Math.max(largest, n); }

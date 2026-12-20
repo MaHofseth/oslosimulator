@@ -123,6 +123,10 @@ export interface ChunkData {
     bikes?: number[];
     /** Place, direction of driving, and where it points: 1 left, 2 ahead, 4 right, added up. */
     arrows?: number[];
+    /** Words on the street: place, direction of driving, and what it says. */
+    letters?: [x: number, z: number, dx: number, dz: number, text: string][];
+    /** Between two parked cars: a place on the side of the traffic, the way along the street with the kerb to its right, and metres to the kerb. */
+    bays?: number[];
   };
   /** w water, g grass or park, f forest, s sports or play, p paved. */
   areas: { t: 'w' | 'g' | 'f' | 's' | 'p'; p: number[]; o: number[][] }[];

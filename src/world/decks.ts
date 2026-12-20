@@ -10,6 +10,7 @@ import { MAJORSTUEN } from './areas/majorstuen/plan';
 import { OSLOS } from './areas/oslos/plan';
 import { SAETER } from './areas/saeter/plan';
 import { SINSEN } from './areas/sinsen/plan';
+import { SKOYEN } from './areas/skoyen/plan';
 import { STORO } from './areas/storo/plan';
 
 export type Spot3 = readonly [x: number, z: number, y: number];
@@ -147,7 +148,7 @@ export const out = (q: Station, side: number, up = 0): readonly [number, number,
 
 // ---------- where they are ----------
 /** Every deck in town. Each part of town writes its own in a plan.ts without graphics, and adds it here. */
-const PLANS: readonly (readonly DeckPlan[])[] = [SINSEN, GAUSTAD, OSLOS, STORO, MAJORSTUEN, FORSKNINGSPARKEN, SAETER];
+const PLANS: readonly (readonly DeckPlan[])[] = [SINSEN, GAUSTAD, OSLOS, STORO, MAJORSTUEN, FORSKNINGSPARKEN, SAETER, SKOYEN];
 const CELL = 20, grid = new Map<string, Deck[]>(), cell = (x: number, z: number): string => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
 export const DECKS: readonly Deck[] = PLANS.flat().map((p) => {
   const d = new Deck(p), seen = new Set<string>();

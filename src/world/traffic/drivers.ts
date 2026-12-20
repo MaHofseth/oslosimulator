@@ -29,7 +29,9 @@ export interface Surroundings {
   /** Where bicycles stand in the map tile at a place. */
   bikes?(x: number, z: number): Stands | undefined;
   /** Barriers that are down: the post on the right of the road, the way the traffic comes, and how far the arm reaches. */
-  barriers?: readonly { x: number; z: number; dx: number; dz: number; arm: number }[];
+  barriers?: readonly { x: number; z: number; dx: number; dz: number; arm: number; side?: number }[];
+  /** Metres to the middle of the nearest track, or more than 4 m away. */
+  rails?(x: number, z: number): number;
   /** Places on the rails where somebody may have left a scooter. */
   tracks: readonly Spot[];
 }
@@ -207,7 +209,7 @@ export class Drivers {
     let put = 0;
     for (let i = 0; i < n; i++) {
       const px = bx + dx * i * 0.75, pz = bz + dz * i * 0.75, y = this.env.height(px, pz);
-      if (y === undefined || this.env.blocked(px, pz)) continue;
+      if (y === undefined || this.env.blocked(px, pz) || (this.env.rails?.(px, pz) ?? Infinity) < 3) continue;
       const lying = this.random() < 0.15;
       this.parked.push({ kind: 'scooter', color, x: px, y: y + (lying ? 0.12 : 0), z: pz, yaw: yaw + (this.random() - 0.5) * 0.3, pitch: 0, roll: lying ? 1.45 : 0.12, group: 1 }); put++;
     }
@@ -382,7 +384,7 @@ export class Drivers {
     const sees = 8 + m.v * 1.6, most = sees + 1.7; // most of them are nowhere near
     let barred = false; // nobody loses patience in front of a barrier, nor in the queue behind it
     for (const b of this.env.barriers ?? []) if (b.dx * m.hx + b.dz * m.hz > 0.5) {
-      const f = gap(b.x + (b.dz * b.arm) / 2, b.z - (b.dx * b.arm) / 2, b.arm / 2 + 1.5, 60);
+      const f = gap(b.x + (b.dz * b.arm * (b.side ?? 1)) / 2, b.z - (b.dx * b.arm * (b.side ?? 1)) / 2, b.arm / 2 + 1.5, 60);
       if (f > 2.5 && f < Infinity) { barred = true; halt(f, 3.8); } // closer than that it is on its way over already
     }
     if (m.stuck < 7 || barred) for (const o of this.movers) if (Math.abs(o.x - m.x) < most && Math.abs(o.z - m.z) < most && o !== m && Math.abs(o.y - m.y) < 2.5 && o.hx * m.hx + o.hz * m.hz > -0.5) halt(gap(o.x, o.z, 1.7, sees), 6.5);

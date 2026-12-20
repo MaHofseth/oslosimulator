@@ -50,10 +50,11 @@ Karl Johans gate is modelled from the university to Jernbanetorget: Grand Hotel,
 - Forskningsparken: the underground station on its bridge over the tram street, with stairs, platforms and trains.
 - Storo: Ring 3 runs in a tunnel under the crossroads, the trams stop on Storo bru, and stairs lead down to the underground station, where trains come and go.
 - Kirkeveien all the way from Majorstuen to Ullevål sykehus, past Marienlyst and Vestre Aker kirke. Other wide streets that cross the tram lines also go on further than the tracks.
-- All of Oslo inside Ring 2, with its real streets, blocks, parks and squares, and E18 along Frognerkilen.
-- Line 13 west of Solli: the embassies of Skarpsno, the Thune works, the towers of Skøyen, the old factory at Hoff, gardens and hedges to Øraker, and level crossings whose barriers come down for your tram.
+- All of Oslo inside Ring 2, with its real streets, blocks, parks and squares, and E18 along Frognerkilen, under the roundabout at Skøyen and through Framnestunnelen at Filipstad. Parking bays are marked along the tram streets.
+- Line 13 west of Solli: the embassies of Skarpsno, the Thune works, the towers of Skøyen, the old factory at Hoff, gardens and hedges to Øraker, Ullern kirke on its hill and the shopping centre CC Vest.
+- All 17 level crossings on the tram lines that have barriers, west of Skøyen and on Ekebergbanen, with arms for the road and the paths beside it. They come down for every tram and ring as they do; cars, bikes, the fagleder's car and you on foot are held back.
 - North of Birkelunden: Marcus Thranes hus, Sandaker senter with the old fire station and the mill, Grefsen stasjon, the villas and gardens of Disen and Grefsen, and Trikkehallen at Kjelsås, with Grefsenkollen behind.
-- Trondheimsveien, along line 17 from Nybrua to Sinsen: Schous bryggeri, Lakkegata skole, the brick blocks of Sofienberg and Sinsen, and Carl Berners plass.
+- Trondheimsveien, along line 17 from Nybrua to Sinsen: Schous bryggeri, Lakkegata skole, the brick blocks of Sofienberg and Sinsen, and Carl Berners plass. Granite walls hold the gardens at Rosenhoff and Sinsen, and Aker sykehus with its chimney stands on the hill beyond Sinsenkrysset.
 - Kirkeveien past Vigelandsparken and Sognsveien up to John Colletts plass have their rails in grass with tall trees between them, and Pilestredet, Welhavens gate, Ruseløkka and Ullevål have their own houses, roofs and colours.
 - Lines 13 and 19 over Ekeberg: the wooded hillside with the view over the fjord and its islands, Holtet with its shops and new blocks, the villas, gardens and hedges from Sørli to Ljabru, and the tram's viaduct over Nordstrandveien at Sæter.
 - Streets are as wide as their lanes, bike lanes and parking make them, with islands, stop lines and setts where the real ones are.

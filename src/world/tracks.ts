@@ -290,7 +290,7 @@ export class Tracks {
     for (const { edge, s } of this.poles.get(key) ?? []) {
       const e = this.net.edges[edge];
       if (e.tunnel) continue;
-      const p = this.pose(edge, s);
+      let p = this.pose(edge, s);
       if (buried(p.x, p.z, p.y, 6.7)) continue; // the wire is fixed to the bridge
       const ahead = e.way === -1 ? -1 : 1, offsets = [2.7, 3.4, 4.4, 5.6, -2.7, -3.4, -4.4, -5.6, 6.8, -6.8, 8, -8, 9.5, -9.5].map((o) => o * ahead);
       let side = this.spot(edge, s, 1, offsets, near, taken, { roads: false })?.side;
@@ -298,8 +298,10 @@ export class Tracks {
         const walls = [1, -1].map((way) => { for (let o = 3; o <= 14; o += 0.5) { const [x, , z] = beside(p, o * way); if (near.building(x, z, WIRE + 1)) return o * way; } return undefined; }).filter((o) => o !== undefined);
         for (const o of walls) line(beside(p, 0, WIRE), beside(p, o, WIRE + 0.5));
         if (walls.length || e.bridge || e.depot) continue;
-        side = this.spot(edge, s, 1, offsets, near, taken)?.side;
-        if (side === undefined) continue;
+        // Rather a little before or after a street than in it.
+        const at = this.spot(edge, s, 1, offsets, near, taken, { shifts: [3, -3, 6, -6, 9, -9, 12, -12], roads: false }) ?? this.spot(edge, s, 1, offsets, near, taken);
+        if (!at) continue;
+        ({ p, side } = at);
       }
       const [x, , z] = beside(p, side);
       if (standing.some((_, k) => k % 2 === 0 && Math.hypot(standing[k] - x, standing[k + 1] - z) < 8)) continue;

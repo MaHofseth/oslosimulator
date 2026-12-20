@@ -102,6 +102,13 @@ describe('sidewalks', () => {
     expect(on).toBeGreaterThan(500); expect(found / on).toBeGreaterThan(0.98); expect(y(1745.6, -520) - ground(1745.6, -520)).toBe(0); expect(walks.at(1745.6, -520)).toBeUndefined();
   });
 
+  it('leave no tips and scraps of ground in a junction, where rails are too near for a kerb', () => {
+    const street = (x: number, z: number): boolean => all.get(`${Math.floor(x / SIZE)}_${Math.floor(z / SIZE)}`)!.street.some((p) => inside(p, x, z));
+    // The tip of an island between three tracks, and corners of a block with a track round them.
+    for (const [x, z] of [[366.2, -106.4], [-386.3, -884.6], [403.2, -174.6], [-161.8, 670], [1611.7, 272.3]] as const) expect(street(x, z), `${x}, ${z}`).toBe(true);
+    expect(street(361, -102)).toBe(false); // the island itself is still there
+  });
+
   it('are low before the door of Big Dipper', () => {
     const { key } = places.find((p) => Math.hypot(p.x - ORIGIN.x, p.z - ORIGIN.z) < 8)!, walks = standing(key);
     for (const [u, v] of [[6.5, -0.4], [4.9, -0.36], [6.5, -1]]) { const { x, z } = toMap(u, v); expect(walks.rise(x, z)).toBeLessThan(0.07); }

@@ -132,7 +132,7 @@ const BENCHES: readonly [x: number, z: number, turn: number][] = [[285.7, 392.2,
 /** Hedges, round flower beds, benches and the lamps round Eidsvolls plass. */
 function gardens(o: Sets, y: Height): void {
   const b = o.always;
-  for (const line of HEDGES) for (let i = 1; i < line.length; i++) { const [p, q] = [line[i - 1], line[i]], f = face([p[0], -p[1]], [q[0], -q[1]]); b.rake('yellow', f, [-0.2, y(...p) - 0.2], [f.len + 0.2, y(...q) - 0.2], 1.05, -0.35, 0.35, HEDGE); }
+  for (const line of HEDGES) for (let i = 1; i < line.length; i++) { const [p, q] = [line[i - 1], line[i]], f = face([p[0], -p[1]], [q[0], -q[1]]); b.rake('top', f, [-0.2, y(...p) - 0.2], [f.len + 0.2, y(...q) - 0.2], 1.05, -0.35, 0.35, HEDGE); } // `top` is white in snow, also on the sides
   for (const [x, z, r] of BEDS) { const g = y(x, z) + 0.16; b.lathe('stone', [x, -z], [[r + 0.18, g - 0.7], [r + 0.18, g + 0.06], [r, g + 0.06]], PALE, 16); disc(b, 'stone', x, -z, g + 0.01, r, SMOOTH, '#4a3b2c', 16); disc(o.warm, 'decal', x, -z, g + 0.08, r, DECAL.flowers, '#ffffff', 16); disc(o.winter, 'decal', x, -z, g + 0.08, r, DECAL.heather, '#ffffff', 16); }
   for (const [x, z, t] of BENCHES) bench(b, x, z, y(x, z), t, true);
   for (const [x, z] of [[600.5, 576.5], [603.5, 583.8], [606.8, 564.5], [611.4, 588.4], [615, 562.4], [619.8, 586.9], [624.3, 568.1], [626.2, 575.7]]) { // old lamps in a ring
