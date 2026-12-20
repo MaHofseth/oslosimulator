@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Aboard, SLIM } from '../src/car/aboard';
 import { Walker } from '../src/car/walker';
 import { CabControls } from '../src/vehicle/cab';
-import { CONTROLS, FACES, spot } from '../src/vehicle/cab/layout';
+import { CONTROLS, FACES, RADIUS, SCREENS, spot } from '../src/vehicle/cab/layout';
 import { ZONES } from '../src/vehicle/cab/model';
 import { KINDS, kindOf, oldTimes, type TramKind } from '../src/vehicle/kinds';
 import { Pantograph, TOP } from '../src/vehicle/pantograph';
@@ -184,6 +184,30 @@ describe('the desk', () => {
     const wrong = [...CONTROLS.filter((c) => c.kind !== 'stick').map((c) => [c.action, pick(at(spot(FACES[c.face], c.u, c.v)))]), ...ZONES.map((z) => [z.action, pick(at(z.m))])].filter(([a, b]) => a !== b);
     expect(wrong).toEqual([]);
     for (const [name, f] of Object.entries(FACES)) expect(at(f.m).distanceTo(eye), name).toBeGreaterThan(0.7);
+  });
+});
+
+describe('the panels', () => {
+  /** How far a spot is from the edge of an outline, in metres: less than nothing outside it. */
+  const inside = (l: readonly (readonly [number, number])[], x: number, y: number): number => {
+    let far = Infinity, within = false;
+    l.forEach(([ax, ay], i) => {
+      const [bx, by] = l[(i + 1) % l.length], ux = bx - ax, uy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy)));
+      far = Math.min(far, Math.hypot(x - ax - ux * t, y - ay - uy * t)); if (ay > y !== by > y && x < ax + (ux * (y - ay)) / uy) within = !within;
+    });
+    return within ? far : -far;
+  };
+  it('of the SL18 hold their screens with the frames round them, and their buttons', () => {
+    const on = { hmi: ['centre', 0.014], dial: ['centre', 0.0045], times: ['right', 0.009], tetra: ['radio', 0.01] } as const;
+    for (const [name, [face, frame]] of Object.entries(on)) {
+      const f = FACES[face], s = SCREENS[name as keyof typeof on], to = f.m.clone().invert().multiply(s.m), outline = f.outline.map(([u, v]) => [u * f.w, v * f.h] as const);
+      for (const a of [-1, 1]) for (const b of [-1, 1]) { const p = new THREE.Vector3(a * (s.w / 2 + frame), b * (s.h / 2 + frame), 0).applyMatrix4(to); expect(inside(outline, p.x + f.w / 2, f.h / 2 - p.y), `${name} ${a} ${b}`).toBeGreaterThan(name === 'dial' ? 0.012 : 0.005); } // the dial is in a rounded corner
+    }
+    const f = FACES.centre, dial = SCREENS.dial, d = new THREE.Vector3().setFromMatrixPosition(f.m.clone().invert().multiply(dial.m)), x = d.x + f.w / 2, y = f.h / 2 - d.y;
+    for (const c of CONTROLS) if (c.face === 'centre') expect(Math.max(Math.abs(c.u * f.w - x), Math.abs(c.v * f.h - y)) - dial.w / 2 - 0.0045 - RADIUS, c.id).toBeGreaterThan(0);
+  });
+  it.each([['SL79', SL79_DESK], ['SL95', SL95_DESK]] as const)('of the %s hold their instruments', (_, d: DeskPlan) => {
+    for (const g of d.gauges) { const f = d.faces[g.face]; expect(Math.min(g.u, 1 - g.u) * f.w - g.w / 2, `${g.show} ${g.look}`).toBeGreaterThan(0.004); expect(Math.min(g.v, 1 - g.v) * f.h - g.h / 2, `${g.show} ${g.look}`).toBeGreaterThan(0.004); }
   });
 });
 

@@ -119,7 +119,7 @@ export const SLOW = [1024, 400] as const, TETRA: Rect = [0, 0, 420, 280], TIMES:
 /** Screens: width and height in metres, and where. */
 export const SCREENS = {
   hmi: { m: spot(FACES.centre, 0.575, 0.375, 0.0012), w: 0.264, h: 0.198 },
-  dial: { m: spot(FACES.centre, 0.172, 0.245, 0.0012), w: 0.142, h: 0.142 },
+  dial: { m: spot(FACES.centre, 0.175, 0.292, 0.0012), w: 0.126, h: 0.126 },
   mirror: { m: right.clone().multiply(at(0.006, 0.004, 0.0012)), w: 0.35, h: 0.2625 },
   times: { m: spot(FACES.right, 0.775, 0.51, 0.0012).multiply(at(0, 0, 0, 0, 0, -0.04)), w: 0.225, h: 0.148 },
   tetra: { m: spot(FACES.radio, 0.5, 0.5, 0.0012), w: 0.2, h: 0.1333 },

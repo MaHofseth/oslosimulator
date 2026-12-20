@@ -1,6 +1,6 @@
 import type { NetworkData } from '../../../map';
 import { Kind, lamps } from '../../../shade/lamps';
-import { drawCut } from '../../cuts/model';
+import { drawCut, sills } from '../../cuts/model';
 import { Deck, out, type Station } from '../../decks';
 import { drawDeck, railing, Works } from '../../decks/model';
 import { FINE_STEP } from '../../cuts/site';
@@ -9,7 +9,7 @@ import { Mesher, rgb, type RGB, type Vec } from '../../mesh';
 import { bench, bin, Boards, name, post, roundel } from '../../metro/furniture';
 import { cut, platform, track } from '../../metro/track';
 import type { Cut } from '../../cuts/cut';
-import { CUTS, FLIGHTS, FORECOURT, PROBLEMVEIEN, TYRIHANSVEIEN, UNDERGROUND } from './cuts';
+import { BEYOND, CUTS, FLIGHTS, FORECOURT, PROBLEMVEIEN, TYRIHANSVEIEN, UNDERGROUND } from './cuts';
 import { CROSSING, EDGE, FENCES, GAPS, INWARD, LANDINGS, LEFT, MIDDLE, OUTWARD, PLATFORMS, RIGHT, ROOF, ROOFS, SMALL, STAIRS, THICK, BED, WALLED, WIDE, along } from './plan';
 
 export const CORNER = [-390, -2812] as const;
@@ -128,10 +128,15 @@ export function* build(net: NetworkData, ground: (x: number, z: number) => numbe
     }
     end();
   }
+  // Where the tracks go on there is only an edge of stone.
+  for (const side of [-1, 1]) for (let s = 0, d = BEYOND.deck; s < d.length; s++) {
+    const [a, b] = side > 0 ? [d.at(s), d.at(Math.min(d.length, s + 1))] : [d.at(Math.min(d.length, s + 1)), d.at(s)], foot = (q: Station): number => (side < 0 ? -q.l : q.r), high = (q: Station): number => { const [x, , z] = out(q, foot(q) + side * 0.02); return Math.max(0, surface(x, z, q.y) - q.y) + 0.03; };
+    w.stone.quad(out(b, foot(b) - side * 0.12, -0.02), out(a, foot(a) - side * 0.12, -0.02), out(a, foot(a) + side * 0.06, high(a)), out(b, foot(b) + side * 0.06, high(b)), COPING);
+  }
   // Elsewhere on the left the land begins with a little bank. Where one comes to the southern stairs, and beside all stairs, low walls hold it.
-  for (let s = 0; s < street.length - 1; s++) {
+  for (let s = 0; s < street.length; s++) {
     if (s > 50 && s < WALLED[1] - 0.6) continue;
-    const a = street.at(s + 1), b = street.at(s), up = (q: Station): number => { const [x, , z] = out(q, -q.l - 0.02); return FORECOURT.deck.find(x, z) ? 0 : surface(x, z, q.y) - q.y; }, A = up(a), B = up(b), p = (q: Station, o: number, y: number): Vec => out(q, -q.l - o, y), at = grass.count;
+    const a = street.at(Math.min(street.length, s + 1)), b = street.at(s), up = (q: Station): number => { const [x, , z] = out(q, -q.l - 0.02); return FORECOURT.deck.find(x, z) ? 0 : surface(x, z, q.y) - q.y; }, A = up(a), B = up(b), p = (q: Station, o: number, y: number): Vec => out(q, -q.l - o, y), at = grass.count;
     if (s > 106 && s < 115) { w.stone.quad(p(b, -0.12, -0.02), p(a, -0.12, -0.02), p(a, 0.06, Math.max(0, A) + 0.03), p(b, 0.06, Math.max(0, B) + 0.03), COPING); continue; } // where paths cross it
     for (const v of [p(b, -0.3, -0.02), p(a, -0.3, -0.02), p(a, 0.06, Math.max(0, A) + 0.05), p(b, 0.06, Math.max(0, B) + 0.05)]) grass.vertex(...v, -a.dz * 0.5, 0.85, a.dx * 0.5, [235, 235, 235]);
     grass.idx.push(at, at + 1, at + 2, at, at + 2, at + 3);
@@ -166,7 +171,8 @@ export function* build(net: NetworkData, ground: (x: number, z: number) => numbe
   }
   yield;
   // Something dark under the floors of the cuttings, or the sky would show in the hairlines between their pieces.
-  for (const c of [PROBLEMVEIEN, FORECOURT, TYRIHANSVEIEN]) { const l = c.deck.stations; for (let i = 1; i < l.length; i++) w.stone.quad(out(l[i - 1], -l[i - 1].l, -0.12), out(l[i - 1], l[i - 1].r, -0.12), out(l[i], l[i].r, -0.12), out(l[i], -l[i].l, -0.12), SIDE); }
+  sills(w, PROBLEMVEIEN); sills(w, BEYOND);
+  for (const c of [PROBLEMVEIEN, BEYOND, FORECOURT, TYRIHANSVEIEN]) { const l = c.deck.stations; for (let i = 1; i < l.length; i++) w.stone.quad(out(l[i - 1], -l[i - 1].l, -0.12), out(l[i - 1], l[i - 1].r, -0.12), out(l[i], l[i].r, -0.12), out(l[i], -l[i].l, -0.12), SIDE); }
   // A light band in the long wall, and ivy that hangs down over it beyond the bridge.
   const crest = Array.from({ length: Math.floor(street.length) + 1 }, (_, s) => brow(RIGHT, s)); yield;
   for (let s = 8; s < 100; s += 1) {

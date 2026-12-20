@@ -7,7 +7,7 @@ import type { ChunkData, NetworkData } from '../src/map';
 import { PROBLEMVEIEN, TYRIHANSVEIEN } from '../src/world/areas/forskningsparken/cuts';
 import { PLACE } from '../src/world/areas/forskningsparken/land';
 import { HALT, brow, build, inward, outward, soffit } from '../src/world/areas/forskningsparken/model';
-import { EDGE, FENCES, HIGH, INWARD, LANDINGS, LEFT, MIDDLE, OUTWARD, PLATFORMS, RIGHT, SMALL, STAIRS, STREET, WIDE, along, shelve, swept } from '../src/world/areas/forskningsparken/plan';
+import { EDGE, FENCES, HIGH, INWARD, LANDINGS, LEFT, MIDDLE, ONWARD, OUTWARD, PLATFORMS, RIGHT, SMALL, STAIRS, STREET, WIDE, along, shelve, swept } from '../src/world/areas/forskningsparken/plan';
 import { DECKS, Deck, deckHeight, out, streetHeight, type Station } from '../src/world/decks';
 import { SITES, built, land, surface } from '../src/world/land';
 import type { Mesher } from '../src/world/mesh';
@@ -39,6 +39,12 @@ describe('the underground at Forskningsparken', () => {
     expect(rails.length).toBeGreaterThan(50);
     for (const q of rails) { const { side } = along(STREET, q.x, q.z); expect(side - LEFT).toBeGreaterThan(5); expect(RIGHT - side).toBeGreaterThan(10); expect(Math.abs(ground(q.x, q.z) - q.y)).toBeLessThan(0.05); }
     for (const p of layout(net).filter((p) => [14, 171].includes(p.site.edge) && p.site.name === 'Forskningsparken')) for (const r of p.runs) for (const s of r) for (const o of [s.e, s.w]) { const { side } = along(STREET, s.x + s.nx * o, s.z + s.nz * o); expect(side).toBeGreaterThan(LEFT + 1.5); expect(side).toBeLessThan(RIGHT - 1.5); }
+  });
+  it('lets the trams in and out at both ends without earth on the rails or a step in the ground', () => {
+    let seen = 0;
+    for (const id of [14, 171]) { const e = net.edges[id]; for (let i = 0; i < e.y.length; i++) { const x = e.p[2 * i], z = e.p[2 * i + 1]; if (Math.hypot(x - STREET[0][0], z - STREET[0][1]) > 30 && Math.hypot(x - ONWARD[0][0], z - ONWARD[0][1]) > 40) continue; seen++; expect(Math.abs(ground(x, z) - e.y[i]), `${x}, ${z}`).toBeLessThan(0.1); } }
+    expect(seen).toBeGreaterThan(40);
+    for (const [s, way] of [[0, -1], [street.length, 1]]) { const q = street.at(s); for (let o = -6; o <= 11; o++) { const [x, y, z] = out(q, o); expect(Math.abs(ground(x + q.dx * way * 0.1, z + q.dz * way * 0.1) - y), `${s}: ${o}`).toBeLessThan(0.2); } }
   });
   it('has platforms as close to the trains and as high as they should be', () => {
     for (const [d, track] of [[platforms[0], INWARD], [platforms[1], OUTWARD]] as const) {

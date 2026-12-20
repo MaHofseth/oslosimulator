@@ -48,17 +48,21 @@ export function* cutting(to: Works, inner: Mesher, cut: Cut): Generator<void> {
       end(); yield;
     }
   }
-  // Where it comes out of the ground, what is left between floor and land is closed.
-  for (const [s, way] of [[0, -1], [deck.length, 1]]) {
-    const q = deck.at(s), at = (k: number): readonly [number, number, number] => { const o = -q.l + ((q.l + q.r) * k) / 6, p = out(q, o); return [o, Math.min(0, top(p[0] + q.dx * way * 0.05, p[2] + q.dz * way * 0.05, q.y) - q.y) - 0.1, Math.max(0, top(p[0], p[2], q.y) - q.y)]; };
-    for (let k = 1; k <= 6; k++) for (const [a, b] of [[at(k - 1), at(k)], [at(k), at(k - 1)]]) to.stone.quad(out(q, a[0], a[1]), out(q, b[0], b[1]), out(q, b[0], b[2]), out(q, a[0], a[2]), DARK);
-  }
+  sills(to, cut);
   for (const [a, b] of plan.covered) { if (a > 0.1) mouth(to, cut, a, 1); if (b < deck.length - 0.1) mouth(to, cut, b, -1); }
   yield;
   if (plan.kind === 'road') {
     const [middle, half, many = 2] = plan.lanes ?? [5.75, 3.6];
     for (const c of [-middle, middle]) { for (let k = 1; k < many; k++) mark(to, deck, { at: c + half * ((2 * k) / many - 1), dash: [3, 6], lift: 0.05 }); for (const e of [-half, half]) mark(to, deck, { at: c + e, w: 0.15, lift: 0.05 }); yield; }
     if (!plan.wall) railing(to, deck, 'guard', () => 0); else for (const p of cut.parts) if (p.open) railing(to, deck, 'guard', () => 0, p.from, p.to);
+  }
+}
+
+/** Where it comes out of the ground, what is left between floor and land is closed. */
+export function sills(to: Works, { deck }: Cut): void {
+  for (const [s, way] of [[0, -1], [deck.length, 1]]) {
+    const q = deck.at(s), at = (k: number): readonly [number, number, number] => { const o = -q.l + ((q.l + q.r) * k) / 6, p = out(q, o); return [o, Math.min(0, surface(p[0] + q.dx * way * 0.05, p[2] + q.dz * way * 0.05, q.y) - q.y) - 0.1, Math.max(0, surface(p[0], p[2], q.y) - q.y)]; };
+    for (let k = 1; k <= 6; k++) for (const [a, b] of [[at(k - 1), at(k)], [at(k), at(k - 1)]]) to.stone.quad(out(q, a[0], a[1]), out(q, b[0], b[1]), out(q, b[0], b[2]), out(q, a[0], a[2]), DARK);
   }
 }
 

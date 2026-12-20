@@ -2,7 +2,7 @@ import type { Cut } from './cut';
 
 type P = [x: number, z: number, y: number];
 type Box = readonly [x0: number, z0: number, x1: number, z1: number];
-const STEP = 5, EDGE = 10;
+const STEP = 5, EDGE = 10, REACH = STEP * Math.SQRT2;
 /** How finely the land is known and drawn there, in metres. */
 export const FINE_STEP = STEP;
 
@@ -22,6 +22,11 @@ export class Site {
   constructor(x0: number, z0: number, nx: number, survey: string, readonly cuts: readonly Cut[], /** More to be painted on the ground: ballast for tracks beside each other, or asphalt round them. */ yards: Site['beds'] = []) {
     this.grid = Float32Array.from(survey.trim().split(/\s+/), (v) => 100 + Number(v) / 100); this.nx = nx; this.nz = this.grid.length / nx;
     this.box = [x0, z0, x0 + (nx - 1) * STEP, z0 + (this.nz - 1) * STEP];
+    // At an open end the land goes on from the floor. What was surveyed just inside, the bank before it was dug away say, would bend the triangles that reach out of it.
+    for (const { plan, deck, parts } of cuts) if (plan.meets) for (let k = 0; k < this.grid.length; k++) {
+      const f = deck.find(x0 + (k % nx) * STEP, z0 + Math.floor(k / nx) * STEP); if (!f) continue;
+      if ((parts[0].open && f.s < REACH) || (parts[parts.length - 1].open && f.s > deck.length - REACH)) this.grid[k] = f.y;
+    }
     const open = cuts.flatMap((cut) => cut.parts.filter((p) => p.open).map(({ stations }) => ({ cut, l: stations })));
     this.beds = [...yards, ...open.filter(({ cut }) => cut.plan.kind !== 'plain').map(({ cut, l }) => ({
       color: ({ tram: 'ballast', rail: 'ballast', road: 'road', path: 'foot', plain: 'foot' } as const)[cut.plan.kind],

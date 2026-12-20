@@ -13,6 +13,8 @@ export interface CutPlan {
   covered: readonly (readonly [number, number])[]; inner: number; clear: number;
   /** What its floor is painted as; `plain` is like the land around, with the streets and tracks of the map on it. */
   kind: 'tram' | 'road' | 'path' | 'rail' | 'plain';
+  /** The land at its open ends begins at the height of its floor, whatever was surveyed just inside: for streets and tracks that run on out of it. */
+  meets?: boolean;
   /** Stretches [side, from, to] where a bridge begins on top of the wall, so that nothing stands up there. */
   flush?: readonly (readonly [side: -1 | 1, from: number, to: number])[];
   /** Stretches where there is no wall on a side, as the land beside it is about as low, or another cutting goes on there. */

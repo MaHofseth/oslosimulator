@@ -63,6 +63,8 @@ export const STREET: readonly Spot3[] = [
   [-334.23, -2755.7, 92.09], [-342.05, -2763.44, 91.5], [-350.4, -2772.05, 90.85], [-358.71, -2780.71, 90.27], [-367, -2789.39, 89.78], [-375.28, -2798.07, 89.41], [-383.58, -2806.74, 89.12],
   [-391.88, -2815.4, 88.88], [-400.19, -2824.06, 88.68], [-408.5, -2832.71, 88.48], [-416.81, -2841.36, 88.3], [-425.09, -2850.06, 88.12], [-433.46, -2858.65, 87.99],
 ];
+/** Where the tracks go on from there. The land as surveyed lies over the rails for the first metres. */
+export const ONWARD: readonly Spot3[] = [STREET[STREET.length - 1], [-436.39, -2861.38, 87.955], [-439.51, -2863.93, 87.93], [-444.38, -2867.56, 87.92], [-449.6, -2870.85, 87.945], [-453.29, -2872.84, 87.985]];
 /** Brick walls on both sides: left of the line the one with the stairs and the kiosk, right of it the long one beside the road. */
 export const LEFT = -8.9, RIGHT = 13.8;
 /** Metres along the street between which the left wall stands. Off it the land slopes down to the path by itself. */
