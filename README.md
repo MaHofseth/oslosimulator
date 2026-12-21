@@ -1,114 +1,79 @@
 # Oslo simulator
 
-Drive an SL18, an SL95 or an SL79 through Oslo in the browser, on real track geometry, terrain and buildings. First choose a vehicle: one of the trams or the fagleder's van. The SL18 also comes as Juletrikken, and the SL79 as Juletrikken or in the blue, cream and grey that the first of them wore when new in 1982. Then pick a line (11, 12, 13, 15, 17, 18 or 19, either way) or roam the whole network, and start at any stop, from the list or the map. Points can be moved everywhere; taking another way than your line turns the trip into free roam. The van goes on any street in the city, from a base or any stop.
+Drive Oslo's trams through the real city, right in your browser. The track, stops, streets, hills and buildings follow the real Oslo, and the other trams run to the real timetable.
 
-| Key | Does |
+**▶ [Play it here](https://mahofseth.github.io/oslosimulator/)**: nothing to install. Use a computer with a keyboard and an up-to-date browser such as Chrome or Edge.
+
+![Choosing a tram on the start page](docs/pictures/menu.jpg)
+
+## Getting started
+
+1. **Pick what to drive.** Choose the SL18, SL95 or SL79 tram, the MX3000 metro train, or the fagleder's van, then its paint, such as the Christmas tram (Juletrikken). Press **Select**.
+2. **Pick where to drive.** Choose a line and the stop to start from, or **Free roam** to drive anywhere and set the points yourself. You can also click a stop on the map. Choose day, evening or night, and dry, rain or snow.
+3. **Press the big blue button** at the bottom, and you're in the driver's seat.
+
+![Choosing a line and where to start](docs/pictures/lines.jpg)
+
+## Driving a tram
+
+![The view from the SL18's cab](docs/pictures/cab.jpg)
+
+| Key | What it does |
 |---|---|
-| W, S, X, Space | Power, brake, coast, emergency brake |
-| Shift (hold) | Super boost, up to 200 km/h. With the brake (S) as well: super brake |
-| J | Leave the tracks and drive the tram like a car; J again puts it down on the track it stands over |
-| D | Doors |
-| ← → | Set the points ahead |
-| R | Change ends (free roam, standing still) |
-| C, F | Next camera, free camera (W, A, S, D, Q, E, Shift to fly) |
-| G | Fast travel: pick a stop or depot on the map |
-| B, H, Z | Bell, horn, sand |
-| N | First person or mouse mode |
-| Q | Inventory |
-| U or click | Use what is in your hand (on foot also Space) |
-| Y | Wave |
-| M, P, T, Esc | Mute, pause, autopilot, menu |
+| **W** | Power: hold it to speed up |
+| **S** | Brake |
+| **X** | Coast |
+| **Space** | Emergency brake |
+| **D** | Open and close the doors |
+| **← →** | Choose which way the points ahead go |
+| **B** | Bell (a horn on the metro train) |
+| **C** | Change camera |
+| **T** | Autopilot |
+| **P** | Pause |
+| **M** | Sound on or off |
+| **Esc** | Back to the menu |
 
-There are two ways of looking. In first person the mouse looks around and a click uses what is in the middle; hold the button down on the controller to pull it. In mouse mode the cursor is free: click the buttons in the cab, drag the controller, and drag anywhere else to look around. N switches, and the choice is remembered. Esc gives the cursor back and pauses; P or a click carries on. The controller past full brake is farebrems.
+**How to score:**
+- Stop at each stop with the doors by the platform, press **D**, and wait while people get on and off.
+- Keep to the speed limits; the sign shows on your screen.
+- Try to be on time. The top-right corner shows how early or late you are, and your points.
 
-The older trams have their own cabs, laid out as in photographs of the real ones (what each single button did is mostly guessed), with gauges and mirrors, their own saloons, driving and sound, and bring other old trams out into traffic. The SL79 has one cab and doors on the right only. Changing ends while roaming takes you to the small desk in the corner at its back, from where it shunts backwards at no more than 15 km/h; changing ends again takes you back to the cab.
+You can also click the buttons in the cab. **N** switches between steering the view with the mouse and a free cursor.
 
-The other trams follow the real timetable, by the time and day it is in Oslo. On a line you take over its nearest departure. At night, when hardly any are out, it is noon instead. They are solid: keep your distance. Their drivers wear the uniform, with the jacket open or closed or in shirt sleeves, and wave when you pass, each in their own way, and answer if you wave to them.
+![Passengers boarding at Majorstuen](docs/pictures/boarding.jpg)
 
-A line started from a stop in the middle runs from there to its end, and only those stops count. Line 11 is closed in real life and has no timetable, so nobody else drives it: you start where there is room between the others, and your times allow for the trams ahead.
+## Things to try
 
-If you close the doors too early, open them again before you leave and boarding carries on.
+- **Free roam:** drive any track in town and choose your own way at every set of points. From Øraker you can carry on through the tunnel to Jar.
+- **Get out and walk:** stop, press **V** to leave the seat, and walk through the tram or out onto the street. **E** does whatever the hint on screen says.
+- **The fagleder's van:** drive the streets with **W A S D**. Stop and press **E** to get out.
+- **Ride a bike or a scooter:** walk up to one and press **E**.
+- **Fast travel:** press **G** and pick a stop on the map.
+- **Super boost:** hold **Shift**. With **S** as well, it's a super brake.
+- **Leave the tracks:** press **J** and drive the tram like a car. Press **J** again over a track to put it back.
+- **Night and snow:** pick them on the start page. Windows and street lamps light up after dark.
+- **Big Dipper:** the record shop in Møllergata, by Stortorvet, can be visited on foot.
 
-In the van: W, A, S, D or the arrows drive, Space is the handbrake, L the beacon, H the horn, and R puts you back on the nearest street. Stop and press E to get out.
+![Driving through town in the evening](docs/pictures/evening.jpg)
 
-Stop and press V to leave the seat: you stand in the saloon and can walk through the whole tram. E at a door opens or closes the doors, and you walk out and in through any that are open. E at the cab door, or V anywhere in or beside the tram, puts you back in the seat. The tram waits with the brakes on while the timetable and the other trams go on.
+## Good to know
 
-Passengers walk in, take a seat or stand when it is full, get up before their stop and walk away along the platform.
+- **If your computer runs hot or the game stutters:** choose **Light** under **Graphics** on the page where you pick a line.
+- **For every key:** press **Controls** in the top-right corner of the start page.
+- **Real and invented:** the map, timetable and stops are real. The cars, the scooters and some of the fun, like super boost and explosions, are not.
 
-Karl Johans gate is modelled from the university to Jernbanetorget: Grand Hotel, Tostrupgården, the Freia clock at Egertorget, the shops, the statues and Spikersuppa, which becomes a skating rink in snow. These places along the lines are made by hand too:
+## More
 
-- Line 11: the streets from Majorstuen along Bogstadveien, Holtegata, Briskeby and Riddervolds plass to Inkognitogata, with Uranienborg church, the wooden houses and the shops.
-- Grünerløkka and Torshov: the houses along Thorvald Meyers gate and Vogts gate, Nybrua, the Schous brewery, the library on Schous plass, Olaf Ryes plass with its fountain, and Birkelunden with its band stand and school.
-- Solli plass with its fountain, the apartment houses along Frognerveien up to Frogner plass, and the bridge in the Vigeland park.
-- Lines 17 and 18: Oslo tinghus, Holbergs plass with Hotel Scandinavia, Bislett stadion and Bislet bad, Adamstuen, Ullevål sykehus, John Colletts plass, the university at Blindern and Ole-Johan Dahls hus.
-- Lines 13 and 19: Oslo ladegård and its garden, the old houses on Oslo gate, Oslo Hospital, the rock and walls up the Ekeberg hillside, Sjømannsskolen and Karlsborg, and the hedges and fences of the gardens towards Ljabru.
-- Aker brygge with its harbour: ferries, sailing ships and a marina rocking at the quays, a ferry that comes and goes, and granite paving and boardwalks you can walk on, right out on the jetties.
-- Oslo S with its platforms, railway yard and trains, and with Posthuset, Nylandsbrua, Akrobaten and Nordenga bru. Platforms 13–19 can be visited on foot.
-- Grensen, Storgata and Prinsens gate with their own houses, from Stortorvets Gjæstgiveri and the round corner towers to Gassverket and Postgården, and shops that light up at night.
-- Josefines gate and Thereses gate, along lines 17 and 18: the villas of Homansbyen behind their gardens, and the apartment houses and shops up to Adamstuen.
-- Majorstuen: the squares before Majorstuhuset and Vinkelgården, Valkyrie plass with its lindens, Bjørnefontenen, and the open underground station behind with platforms, trains and a footbridge.
-- Forskningsparken: the underground station on its bridge over the tram street, with stairs, platforms and trains.
-- Storo: Ring 3 runs in a tunnel under the crossroads, the trams stop on Storo bru, and stairs lead down to the underground station, where trains come and go.
-- Kirkeveien all the way from Majorstuen to Ullevål sykehus, past Marienlyst and Vestre Aker kirke. Other wide streets that cross the tram lines also go on further than the tracks.
-- All of Oslo inside Ring 2, with its real streets, blocks, parks and squares, and E18 along Frognerkilen, under the roundabout at Skøyen and through Framnestunnelen at Filipstad. Parking bays are marked along the tram streets.
-- Line 13 west of Solli: the embassies of Skarpsno, the Thune works, the towers of Skøyen, the old factory at Hoff, gardens and hedges to Øraker, Ullern kirke on its hill and the shopping centre CC Vest.
-- All 17 level crossings on the tram lines that have barriers, west of Skøyen and on Ekebergbanen, with arms for the road and the paths beside it. They come down for every tram and ring as they do; cars, bikes, the fagleder's car and you on foot are held back.
-- North of Birkelunden: Marcus Thranes hus, Sandaker senter with the old fire station and the mill, Grefsen stasjon, the villas and gardens of Disen and Grefsen, and Trikkehallen at Kjelsås, with Grefsenkollen behind.
-- Trondheimsveien, along line 17 from Nybrua to Sinsen: Schous bryggeri, Lakkegata skole, the brick blocks of Sofienberg and Sinsen, and Carl Berners plass. Granite walls hold the gardens at Rosenhoff and Sinsen, and Aker sykehus with its chimney stands on the hill beyond Sinsenkrysset.
-- Kirkeveien past Vigelandsparken and Sognsveien up to John Colletts plass have their rails in grass with tall trees between them, and Pilestredet, Welhavens gate, Ruseløkka and Ullevål have their own houses, roofs and colours.
-- Lines 13 and 19 over Ekeberg: the wooded hillside with the view over the fjord and its islands, Holtet with its shops and new blocks, the villas, gardens and hedges from Sørli to Ljabru, and the tram's viaduct over Nordstrandveien at Sæter.
-- Streets are as wide as their lanes, bike lanes and parking make them, with islands, stop lines and setts where the real ones are.
-- Streets with grainy asphalt, wheel tracks, patches, manhole covers and drains, and rails in their own strip with grooves. Zebra crossings, lane lines, stop lines and arrows are sharp up close, worn by traffic and half hidden in snow; lines and arrows come from the lane tags of OpenStreetMap.
-- A start page with the tram network on a simple map of Oslo: fjord, lakes, forest, parks and main streets. `npm run map:backdrop` makes that map anew.
-- Gunerius, Oslo City, Folketeaterbygningen and Clarion Hotel The Hub, between Jernbanetorget and Brugata.
-- Akershus festning on its rock by the fjord: drive the van over the bridge and into the castle courtyard, or walk the ramparts, Munks tårn and Prins Carls bastion.
-- Gaustadalléen, where lines 17 and 18 turn: Ring 3 crosses over the stop on its bridge, with cars above, and tram, street and passengers below.
-- Sinsenkrysset on all its levels: the tram runs in its cutting and two tunnels under the roads, and you can drive or walk over and under it.
+- [The full guide](docs/guide.md): every feature, every place that has been modelled, and how the game is built.
+- [Plans for the Oslo Metro](docs/metro-plan.md).
 
-Streets in town have raised sidewalks with granite kerbs, lowered at crossings.
+To run it on your own computer, you need [Node.js](https://nodejs.org/):
 
-The sky has drifting clouds whose shadows pass over the town, windows and water mirror the sky, and rain leaves puddles in the streets. Small or slow devices get a simpler version by themselves. Pick day, evening or night on the start page: in the dark the windows light up and the headlights show the way. After dark there are street lamps, lit stops, shops and landmarks, lights on everything that drives, and wet streets that mirror them.
-
-The stops on the Ekeberg line have their red wooden waiting houses, each placed and sized as in reality, and you can walk into them.
-
-On foot: W, A, S, D walk and Shift runs. E uses whatever the hint on screen says, and gets you back in the van or the tram when you stand by it. The record shop Big Dipper, in Møllergata by Stortorvet (the green dot on the small map), can be entered. Click a record, or look at it and press E, to take it; R puts the last one back. Hand them over at the till, then pay. The money is not real and there is no limit to it. A bouquet stands in a bucket outside: pick it up with E and give it to the assistant at the till. There is a new one once you have been some way off.
-
-Take a city bike, a parked bicycle or an e-scooter wherever one stands: E to get on and off, W, S, A and D to ride, Shift for speed, Space to brake hard, B or H for the bell, and C for the view from behind.
-
-Off the tracks, W and S drive and brake or back, A and D steer, Space is the handbrake, O opens the doors and V leaves the seat. It handles like an arcade car: quick, glued to the street in any weather, and the handbrake in a turn throws the tail out without losing much speed. Along a house it slides on, straight into one it bounces off, and folded up between two it hops free after a moment on the gas. Houses stop it; trees, kerbs and what stands on platforms do not. J puts it back on the track its nose is over, where it stands and facing as it does; if that is not your line's own, you go on in free roam. Away from any track it goes to the nearest place along your line, where stops driven past count as skipped, or to the nearest track. The fjord does the same.
-
-Run into another tram, on the rails or off, and it blows up without slowing yours. Everybody on board comes down by parachute.
-
-The door marked "kun ansatte" in Big Dipper is not locked.
-
-Q opens the inventory, at the controls as well as on foot: a wheel with a wave, the middle finger, a gun, a water gun, a cigarette and a beer. Pick with the mouse or the keys 1 to 6, or hold Q, point and let go; on foot the arrow keys work, too. U or a click uses what you hold, and driving goes on meanwhile. Y waves at once, in one of 16 ways and never the same twice in a row; hold it, or scroll with the wave in your hand, to choose. People in the street may wave back, and so may the drivers of other trams. Only the gun does any damage, and only to vehicles: three shots for a car, one for a scooter, and its rider lands by parachute. Guns and smoking are not allowed in the shop or the saloon of the tram, water not in the shop, and beer not on board. With records under the arm the hand is full.
-
-```
+```bash
 npm install
-npm run dev      # play
-npm test         # simulation and map checks
-npm run build    # static site in dist/
+npm run dev
 ```
 
-## How it fits together
+## Credits
 
-- `tools/` downloads map data (`npm run map:fetch`) and bakes it into `public/map/` (`npm run map:build`). The downloads, in `data/raw/`, are not in the repository; the baked map is. Line 15 is put together from 12 and 13 in `tools/build-map.mjs`, as OSM has no relation for it.
-- `npm run timetable` fetches the trams' timetable from Entur: an ordinary Tuesday, Saturday and Sunday. Give it three other dates when the timetable changes.
-- `PIPER=<folder> npm run voice` records the stop announcements, and what people at Big Dipper say (`src/shop/lines.ts`), into `public/voice/` with three speakers of the [Piper](https://huggingface.co/rhasspy/piper-voices) voice `no_NO-nvcc-medium`. `tools/voice.mjs` says how to set that up (macOS only, for `afconvert`).
-- Every push to `main` is tested, built and published to GitHub Pages by `.github/workflows/pages.yml`.
-- `src/sim/` is the simulation: track, tram dynamics, stops, signals, scoring and autopilot. It has no graphics code, so tests can drive whole lines.
-- `src/world/`, `src/vehicle.ts`, `src/audio.ts` and `src/hud.ts` draw and voice what the simulation says.
-
-In dev mode, `__sim` in the console holds the running game: `__sim.begin({ kind: 'line', line: '17', dir: 0 })`, `__sim.auto()` for the autopilot and `__sim.advance(60)` to skip a minute.
-
-## What is real and what is not
-
-Real: track, stop positions, terrain heights, building outlines, street layout, individual trees, traffic signal locations, the other trams' departures and passing times (Entur), the stops and termini of 2026, points numbers and points signals (Sporveien).
-Invented: the cars, the scooters, the look of the fagleder's van, and what happens when you hit them.
-Invented: every record, artist and sleeve in the shop, its prices, its music, its assistant, its boss and his lasskjørerdram.
-
-Estimated: heights and details of the hand-made landmarks, where line signals stand, which shelter some stops have and their sizes, speed limits (street limit combined with curve radius), building heights where no floor count is mapped, façades, signal timing, the timetable you are measured against, the van's engine, the inside of Big Dipper and everything above its ground floor (the front follows a photograph), the seats and fittings inside the tram, floor heights, colours, shops and street furniture in the hand-made streets, and the tram's performance figures.
-
-## Data
-
-Map data © OpenStreetMap contributors, ODbL. Terrain © Kartverket, CC BY 4.0. Timetable from Entur, NLOD. Voices by Piper, `no_NO-nvcc-medium`, trained on data from the National Library of Norway, CC0. Keep the credits visible if you publish this.
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL). Terrain © Kartverket (CC BY 4.0). Timetable from Entur (NLOD). Stop announcements made with the Piper voice `no_NO-nvcc-medium`, trained on data from the National Library of Norway (CC0).
