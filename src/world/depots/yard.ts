@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { fan, inside, pieces, rgb, toRing, type Kit, type Ring, type Vec3 } from './kit';
+import { fan, inside, pieces, rgb, toRing, type Kit, type RGB, type Ring, type Vec3 } from './kit';
 import type { Rails } from './rails';
 import { CLEAR, type Opening } from './building';
+import { GAUGE } from '../tracks';
 
 const LEVEL = 0.03; // above the terrain, below the rail heads; a mapped yard has its terrain lowered and needs none
 const REACH = 15; // the terrain is only known to be level with the rails this close to them
@@ -12,21 +13,54 @@ const main = (_: number, depot: boolean) => !depot;
 const indoors = (rings: Ring[], x: number, z: number) => rings.some((r) => inside(r, x, z));
 
 /** Paving over the mapped site, or around the yard tracks if its outline is not mapped. Stops short of the main line. */
-export function paving(kit: Kit, y: Yard): void {
-  const { rails } = y, color = rgb(y.tint), up = (x: number, z: number) => rails.height(x, z) + (y.area ? 0 : LEVEL) - (indoors(y.halls, x, z) ? 0.08 : 0);
-  const reach = y.area ? REACH : 7, apart = y.area ? 3.4 : 2.4;
-  let ring = y.area;
-  if (!ring) {
-    const p = rails.depot.tracks.flatMap((i) => toRing(rails.net.edges[i].p)), xs = p.map((q) => q.x), zs = p.map((q) => q.y);
-    const [x0, x1, z0, z1] = [Math.min(...xs) - reach, Math.max(...xs) + reach, Math.min(...zs) - reach, Math.max(...zs) + reach];
-    ring = toRing([x0, z0, x1, z0, x1, z1, x0, z1]);
-  }
+/** The height of the paving, and how far it is from its edge: below zero where there is none. */
+function ground(y: Yard) {
+  const { rails } = y, reach = y.area ? REACH : 7, apart = y.area ? 3.4 : 2.4;
+  const up = (x: number, z: number) => rails.height(x, z) + (y.area ? 0 : LEVEL) - (indoors(y.halls, x, z) ? 0.08 : 0);
   const yardOnly = (_: number, depot: boolean) => depot;
   // Near enough to yard track, clear of the main line, and not across the main line from the yard.
   const room = (x: number, z: number) => {
     const own = rails.distance(x, z, reach + 4, yardOnly), other = rails.distance(x, z, reach + 4, main);
     return Math.min(reach - own, other - apart, other - own + 0.5);
   };
+  return { up, room, reach, apart };
+}
+
+/**
+ * The dark groove inside each rail of the yard, and the thin seal outside it, as in the streets. Without them a rail let into
+ * the setts is a line of steel 7 cm wide on grey stone, and in shadow or from afar there is nothing to tell the two apart.
+ */
+export function grooves(kit: Kit, y: Yard): void {
+  const { rails } = y, { up, room } = ground(y), dark = rgb('#1b1916'), seal = rgb('#3a3631'), head = 0.036;
+  for (const id of rails.depot.tracks) {
+    const length = rails.net.edges[id].length, n = Math.max(1, Math.ceil(length));
+    let last: ReturnType<Rails['sample']> | undefined;
+    for (let k = 0; k <= n; k++) {
+      const p = rails.sample(id, (length * k) / n), paved = room(p.x, p.z) > 0.3 && !indoors(y.halls, p.x, p.z) && (!y.area || inside(y.area, p.x, p.z));
+      if (last && paved) {
+        const q = last, h = (m: typeof p) => Math.min(m.y + 0.04, Math.max(m.y, up(m.x, m.z)) + 0.012); // over the paving, under the rail head
+        const v = (m: typeof p, o: number): Vec3 => [m.x - m.dz * o, h(m), m.z + m.dx * o];
+        // A strip between two offsets, wound so that it faces up whichever side of the track it is on.
+        const strip = (a: number, b: number, c: RGB) => { const [lo, hi] = a < b ? [a, b] : [b, a]; kit.quad('groove', v(q, lo), v(q, hi), v(p, hi), v(p, lo), c); };
+        for (const side of [-1, 1]) {
+          const r = (side * GAUGE) / 2;
+          strip(r - side * (head + 0.05), r - side * head, dark);
+          strip(r + side * head, r + side * (head + 0.015), seal);
+        }
+      }
+      last = paved ? p : undefined;
+    }
+  }
+}
+
+export function paving(kit: Kit, y: Yard): void {
+  const { rails } = y, color = rgb(y.tint), { up, room, reach } = ground(y);
+  let ring = y.area;
+  if (!ring) {
+    const p = rails.depot.tracks.flatMap((i) => toRing(rails.net.edges[i].p)), xs = p.map((q) => q.x), zs = p.map((q) => q.y);
+    const [x0, x1, z0, z1] = [Math.min(...xs) - reach, Math.max(...xs) + reach, Math.min(...zs) - reach, Math.max(...zs) + reach];
+    ring = toRing([x0, z0, x1, z0, x1, z1, x0, z1]);
+  }
   const cells = new Map<string, Ring[]>(), seed: string[] = [], cell = (cx: number, cz: number, i = 0, j = 0) => `${Math.floor(cx / 3) + i}_${Math.floor(cz / 3) + j}`;
   const lay = (piece: Ring, key: string) => {
     if (piece.every((p) => indoors(y.halls, p.x, p.y))) return;

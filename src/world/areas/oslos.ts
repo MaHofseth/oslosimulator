@@ -127,7 +127,7 @@ export class OsloS implements Area {
         drawDeck(both, Object.create(d, { plan: { value: { ...d.plan, rails: ['none', 'none'] } } }) as Deck, land); nets(net, rails.steel, d, d.plan.name.includes('Nordenga') ? WHITE : DARK);
         if (d.plan.name === akrobaten.name) acrobat(to, d, land); if (d.plan.name === nordenga.name) nordengaTruss(to, d); yield;
       }
-      if (name === 'Nordenga') overStreet(to.stone, land); if (name === 'Roundabout') island(to, 1676, 696, 9.15, 13.2);
+      if (name === 'Nordenga') overStreet(to.stone, land); if (name === 'Roundabout') for (const d of list) island(to, d);
       out(to); out(rails, NETS); this.add(look.mesh(net, x, z, this.mesh, false), NETS); yield;
     }
     // Cuttings, tunnels and the overhead line.

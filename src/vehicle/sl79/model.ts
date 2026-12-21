@@ -24,7 +24,7 @@ const LATE = {
 type Coat = typeof LATE;
 const FIRST: Coat = { ...LATE, first: true, arm: '#2b2f33', blue: '#3a8fd6', skirt: '#414a57', white: '#ece8d8', door: '#3a8fd6', strip: '#3a4350', roofs: '#3a8fd6', bumper: '#ece8d8' };
 /** The cream line under the windows of the first coat. */
-const LINE = [1.56, 1.7] as const;
+export const LINE = [1.56, 1.7] as const;
 /** Its headlamps, and the same with red in them at the back. */
 const SQUARE = { s: 0.6, y: 1.12, w: 0.3, h: 0.17 };
 const CORNER = NOSE.round(TAPER.to), END = NOSE.reach.at(-1)!;

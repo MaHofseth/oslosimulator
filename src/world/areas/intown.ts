@@ -5,7 +5,8 @@ import type { Area } from '../areas';
 import { Mesher, rgb } from '../mesh';
 import { POPLARS } from '../street/lawns';
 
-const SIGHT = 520, BARK = new THREE.Color('#57493c'), CROWN: Record<Weather, string> = { clear: '#5f7d3c', rain: '#4a6234', snow: '#d3dbdd' };
+const SIGHT = 520;
+export const BARK = new THREE.Color('#57493c'), CROWN: Record<Weather, string> = { clear: '#5f7d3c', rain: '#4a6234', snow: '#d3dbdd' };
 /** The old name of the brewery in stone letters along the top of its front: middle, direction along the wall, and metres over the rails. */
 export const LETTERS = { text: 'F R Y D E N L U N D', x: 314.3, z: -267.5, dx: 0.954, dz: -0.301, up: 9.98, wide: 9.5, high: 0.64 } as const;
 
@@ -25,7 +26,7 @@ export const CROWN_RING = [[0, 0.15], [0.36, 0.2], [0.42, 0.31], [0.9, 0.46], [0
 /** How wide a tree of this height is: the short ones have all of their crowns beside the trams. */
 export const girth = (h: number, n: number): number => (h < 11 ? 0.5 + n * 0.05 : 0.9 + (h - 11) * 0.02 + n * 0.1);
 /** One tall narrow tree, a metre high and as wide as it is: a thin stem under the crown. */
-function poplar(): { geo: THREE.BufferGeometry; stem: number } {
+export function poplar(): { geo: THREE.BufferGeometry; stem: number } {
   const stem = new THREE.CylinderGeometry(0.1, 0.16, 0.3, 4, 1, true).translate(0, 0.15, 0).toNonIndexed(), crown = new THREE.LatheGeometry(CROWN_RING.map(([r, y]) => new THREE.Vector2(r, y)), 6).toNonIndexed();
   const p = crown.getAttribute('position') as THREE.BufferAttribute; // leaves grow unevenly
   for (let i = 0; i < p.count; i++) { const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)], f = 1 + 0.16 * Math.sin(x * 9 + y * 31 + z * 13); p.setXYZ(i, x * f, y, z * f); }

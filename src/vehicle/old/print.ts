@@ -30,7 +30,7 @@ export function paintPage(c: C, p: DeskPlan): void {
     }
   }
   { const [x, y, px] = on(p.stop.face, p.stop.u, p.stop.v); disc(c, x, y, p.stop.r * 1.28 * px, '#e3b91c'); }
-  for (const g of p.gauges) { const [x, y, px] = on(g.face, g.u, g.v); shadow(x, y, (g.w + 0.014) * px, (g.h + 0.014) * px); }
+  for (const g of p.gauges) { const [x, y, px] = on(g.face, g.u, g.v); if (g.round) disc(c, x, y, (g.w / 2 + 0.01) * px, '#0c0d0e'); else shadow(x, y, (g.w + 0.014) * px, (g.h + 0.014) * px); }
   for (const f of Object.keys(p.faces)) for (const [u, v] of [[0.015, 0.05], [0.985, 0.05], [0.015, 0.95], [0.985, 0.95]]) { const [x, y] = on(f, u, v); disc(c, x, y, 5, '#0f1112'); disc(c, x, y, 3.4, '#4b5053'); }
   printed(p).forEach((k, i) => { for (const lit of [false, true]) drawCap(c, capRect(i, lit), k.colour!, k.id, lit, k.text, true); });
 }
@@ -76,7 +76,7 @@ export function paintGauges(c: C, p: DeskPlan, tram: Tram, limit: number): void 
   for (const g of p.gauges) {
     const rect = rectOf(g), [x, y, w] = rect;
     if (g.look === 'display') display(c, rect, p, tram, limit);
-    else if (g.look === 'meter') { if (g.show === 'pull') meter(c, rect, 6, pull, 'A x100'); else meter(c, rect, 10, press, 'BAR'); }
+    else if (g.look === 'meter') { if (g.show === 'pull') meter(c, rect, 6, pull, 'A x100'); else if (g.show === 'volt') meter(c, rect, 40, 26.5 - pull * 0.4, 'V'); else meter(c, rect, 10, press, 'BAR'); }
     else if (g.show !== 'speed') { c.fillStyle = '#0d0e0f'; c.fillRect(x, y, w, w); if (g.show === 'pull') gauge(c, rect, { to: 6, step: 2, fine: 0.5, value: pull, unit: 'A x100', ...black }); else gauge(c, rect, { to: 10, step: 2, fine: 0.5, value: press, unit: 'BAR', ...black }); }
     else {
       c.fillStyle = '#0d0e0f'; c.fillRect(x, y, w, w);

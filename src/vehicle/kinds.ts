@@ -25,9 +25,14 @@ import { SL79_INSIDE } from './sl79/inside';
 import * as sl79 from './sl79/model';
 import { SL79 as SL79_PLAN } from './sl79/plan';
 import { DESK as SL79_DESK } from './sl79/desk';
-import { SL79, SL95 } from '../sim/drives';
+import { SHUNT_DESK, SHUNT_DESK_FIRST } from './sl79/rear';
+import { MX3000, SL79, SL95 } from '../sim/drives';
+import * as mx3000 from './mx3000/model';
+import { MX3000 as MX3000_PLAN } from './mx3000/plan';
+import { DESK as MX3000_DESK } from './mx3000/desk';
+import { MX3000_INSIDE } from './mx3000/inside';
 
-export type Kind = 'sl18' | 'sl95' | 'sl79';
+export type Kind = 'sl18' | 'sl95' | 'sl79' | 'mx3000';
 
 /** One section of a model. Those that are `turned` are another one's shape put the other way round. */
 export interface Built { paint: THREE.BufferGeometry; lit: THREE.BufferGeometry; glass: THREE.BufferGeometry; signs?: THREE.BufferGeometry; turned?: boolean }
@@ -54,7 +59,9 @@ export interface TramKind {
   kind: Kind; plan: Plan; drive: Drive;
   /** Fleet numbers: the first, and how many. */
   numbers: readonly [first: number, count: number];
-  model(): Model; lamps: Lamps; view: MirrorView; arm: ArmPlace; ink: Ink;
+  model(): Model; lamps: Lamps; view: MirrorView; ink: Ink;
+  /** The pantograph on its roof. The metro train has none. */
+  arm?: ArmPlace;
   /** How far to each side, and how high, its lamps shine in the dark, if not where the SL18's do. */
   glow?: { front: readonly [number, number]; rear: readonly [number, number] };
   /** Where its headlights are, in metres back from the nose, for a driver who flashes them. The SL18's are known to driver.ts. */
@@ -65,6 +72,8 @@ export interface TramKind {
   christmas?: () => Dress;
   /** Made by those that have them of their own; the SL18's are made in vehicle.ts. */
   desk?: (mirror: THREE.Material) => Controls;
+  /** The small desk at the other end of a tram with one cab (`plan.shunt`), for shunting it back from there. */
+  shunt?: (mirror: THREE.Material) => Controls;
   inside?: (sections: readonly THREE.Object3D[]) => Inside;
 }
 
@@ -83,10 +92,16 @@ export const KINDS: Record<Kind, TramKind> = {
   sl79: {
     kind: 'sl79', plan: SL79_PLAN, drive: SL79, numbers: [101, 40], model: sl79.build, lamps: sl79.LAMPS, flash: sl79.flash, glow: { front: [0.58, 1.09], rear: [0.8, 1.1] }, folds: true, christmas: sl79Dress, arm: armOver(0, SL79_PLAN.sections[0].centre, 4.1), ink: AMBER,
     view: { x: 1.42, y: 2.3, d: 0.45, down: 0.1, out: 0.05, angle: 42, sections: SL79_PLAN.sections }, desk: (mirror) => new Desk(SL79_DESK, mirror), inside: (sections) => new Cosy(SL79_INSIDE, sections),
+    shunt: (mirror) => new Desk(SHUNT_DESK, mirror),
+  },
+  // Oslo's metro train, one unit of three cars, here on the trams' tracks; numbered as its front car, 31xx.
+  mx3000: {
+    kind: 'mx3000', plan: MX3000_PLAN, drive: MX3000, numbers: [3101, 99], model: mx3000.build, lamps: mx3000.LAMPS, flash: mx3000.flash, glow: { front: [0.94, 1.38], rear: [1.13, 1.38] }, ink: GREEN,
+    view: { x: 1.62, y: 3.0, d: 0.9, down: 0.12, out: 0.04, angle: 44, sections: MX3000_PLAN.sections }, desk: (mirror) => new Desk(MX3000_DESK, mirror), inside: (sections) => new Cosy(MX3000_INSIDE, sections),
   },
 };
 /** The SL79 as the first 25 of them were when new. To everybody else it is like any other. */
-const SL79_FIRST: TramKind = { ...KINDS.sl79, model: sl79.buildFirst, lamps: sl79.FIRST_LAMPS, flash: sl79.firstFlash, glow: { front: [0.6, 1.12], rear: [0.71, 1.12] }, ink: BLIND, numbers: [101, 25], christmas: undefined, desk: (mirror) => new Desk({ ...SL79_DESK, arms: '#2b2f33' }, mirror) };
+const SL79_FIRST: TramKind = { ...KINDS.sl79, model: sl79.buildFirst, lamps: sl79.FIRST_LAMPS, flash: sl79.firstFlash, glow: { front: [0.6, 1.12], rear: [0.71, 1.12] }, ink: BLIND, numbers: [101, 25], christmas: undefined, desk: (mirror) => new Desk({ ...SL79_DESK, arms: '#2b2f33' }, mirror), shunt: (mirror) => new Desk(SHUNT_DESK_FIRST, mirror) };
 /** What to draw a tram by, for the paint chosen. */
 export const drawnAs = (l: Livery): TramKind => (l === 'original79' ? SL79_FIRST : KINDS[typeOf(l)]);
 /** The type of a tram that is being driven, by how it drives. */

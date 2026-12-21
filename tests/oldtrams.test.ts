@@ -11,6 +11,7 @@ import { CAPS, PAGE, type DeskPlan } from '../src/vehicle/old/desk';
 import { past, printed } from '../src/vehicle/old/shell';
 import { DESK as SL79_DESK } from '../src/vehicle/sl79/desk';
 import { DESK as SL95_DESK } from '../src/vehicle/sl95/desk';
+import { DESK as MX3000_DESK } from '../src/vehicle/mx3000/desk';
 import { frames, lay, opens, SEAT_HALF, SL18 } from '../src/vehicle/plan';
 import { Cabin, OUTSIDE, PASS, waysOf, type Rider } from '../src/vehicle/riders/plan';
 import { voiceOf } from '../src/vehicle/voice';
@@ -21,6 +22,9 @@ import type { Pose, RailView } from '../src/sim/types';
 import { hasMap, loadMap } from './sim-shared';
 
 const OLD = [KINDS.sl95, KINDS.sl79], ALL = Object.values(KINDS);
+/** Every type built here on the old trams' parts, the metro train among them; and the trams alone. */
+const OWN = [...OLD, KINDS.mx3000], TRAMS = ALL.filter((k) => k.kind !== 'mx3000');
+const DESKS: Record<string, DeskPlan> = { sl79: SL79_DESK, sl95: SL95_DESK, mx3000: MX3000_DESK };
 const each = (kinds: TramKind[]) => kinds.map((k) => [k.kind, k] as const);
 const box = (g: THREE.BufferGeometry) => { g.computeBoundingBox(); return g.boundingBox!; };
 /** Only what is between the bogies and the roof: a bogie may stand under a joint, and cables go over it. */
@@ -29,13 +33,13 @@ const triangles = (g?: THREE.BufferGeometry) => (g ? (g.index?.count ?? g.attrib
 
 describe('the types of tram', () => {
   it('each have a plan, a way to drive and numbers of their own', () => {
-    expect(ALL.map((k) => k.kind).sort()).toEqual(['sl18', 'sl79', 'sl95']);
+    expect(ALL.map((k) => k.kind).sort()).toEqual(['mx3000', 'sl18', 'sl79', 'sl95']);
     for (const k of ALL) { expect(k.plan.length).toBeCloseTo(k.drive.length, 6); expect(kindOf(k.drive)).toBe(k); }
     expect(OLD.map((k) => k.plan.length)).toEqual([33.12, 22.18]);
     expect(kindOf({ ...TRAM })).toBe(KINDS.sl18); // anything unknown is drawn as the one everybody knows
   });
 
-  it.each([['sl79', KINDS.sl79, SL79_DESK], ['sl95', KINDS.sl95, SL95_DESK]] as const)('%s has nothing of its cab sticking out through the sides', (_, k, desk) => {
+  it.each([['sl79', KINDS.sl79, SL79_DESK], ['sl95', KINDS.sl95, SL95_DESK], ['mx3000', KINDS.mx3000, MX3000_DESK]] as const)('%s has nothing of its cab sticking out through the sides', (_, k, desk) => {
     const a = k.model().trim.attributes.position, v = new THREE.Vector3(), out: number[][] = [];
     for (let i = 0; i < a.count; i++) if (past(desk, v.fromBufferAttribute(a, i)) > 0.005) out.push(v.toArray());
     expect(out).toEqual([]);
@@ -50,7 +54,7 @@ describe('the types of tram', () => {
     for (const m of then.flash!()) { const p = new THREE.Vector3().setFromMatrixPosition(m); expect(p.y).toBeCloseTo(then.glow!.front[1], 1); expect(p.z).toBeLessThan(0.35); }
   });
 
-  it.each(each(OLD))('%s is as long, wide and high as the real one, and costs no more to draw than an SL18', (_, k) => {
+  it.each(each(OWN))('%s is as long, wide and high as the real one, and costs no more to draw than an SL18', (_, k) => {
     const { plan } = k, m = k.model(), all = (model: typeof m) => model.parts.reduce((n, p) => n + triangles(p.paint) + triangles(p.lit) + triangles(p.glass) + triangles(p.signs), triangles(model.bellows) + triangles(model.trim)), draws = (model: typeof m) => model.parts.reduce((n, p) => n + 3 + Number(!!p.signs), 0);
     expect(m.parts.length).toBe(plan.sections.length);
     expect(all(m)).toBeLessThan(all(KINDS.sl18.model())); expect(draws(m)).toBeLessThan(draws(KINDS.sl18.model()));
@@ -65,7 +69,7 @@ describe('the types of tram', () => {
     });
   });
 
-  it.each(each(ALL))('%s has bogies and joints that keep it in its lane in the tightest bend', (kind, { plan, model }) => {
+  it.each(each(TRAMS))('%s has bogies and joints that keep it in its lane in the tightest bend', (kind, { plan, model }) => {
     const R = 18, lies = frames(plan), pose = (b: number): Pose => ({ x: R * Math.cos(b / R), y: 0, z: R * Math.sin(b / R), dx: Math.sin(b / R), dz: -Math.cos(b / R) });
     lay(pose, lies, plan);
     let out = 0, inward = 0, at = 0;
@@ -78,7 +82,7 @@ describe('the types of tram', () => {
     expect(out).toBeLessThan(1.95); expect(-inward).toBeLessThan(1.95);
   });
 
-  it.each(each(OLD))('%s has seats, stands and poles that stand clear of each other and of the steps', (_, { plan }) => {
+  it.each(each(OWN))('%s has seats, stands and poles that stand clear of each other and of the steps', (_, { plan }) => {
     const ways = waysOf(plan), { places } = ways, bad: string[] = [];
     places.forEach((p, i) => {
       places.forEach((o, j) => { if (j < i && Math.hypot(o.x - p.x, o.z - p.z) < 0.4) bad.push(`${i} and ${j}`); });
@@ -100,8 +104,8 @@ describe('the types of tram', () => {
     at(-1).map((d) => length - d).reverse().forEach((d, i) => expect(d).toBeCloseTo(at(1)[i], 9));
   });
 
-  it.each(each(OLD))('%s can do in its cab whatever the SL18 can', (_, k) => {
-    const desk: DeskPlan = k.kind === 'sl95' ? SL95_DESK : SL79_DESK, has = new Set([...desk.items.map((c) => c.action), ...desk.sticks.flatMap((c) => c.ways.map((w) => w.action)), 'notch', 'Space', 'KeyX']);
+  it.each(each(OWN))('%s can do in its cab whatever the SL18 can', (_, k) => {
+    const desk = DESKS[k.kind], has = new Set([...desk.items.map((c) => c.action), ...desk.sticks.flatMap((c) => c.ways.map((w) => w.action)), 'notch', 'Space', 'KeyX']);
     // Doors have a button to open and one to close. Faults, screens and the passengers' emergency handles are only the newer one's.
     const own = /^cab:(frontLeft|frontRight|override|side|heater|bypass|tcu|aps|hvac|traction|brake|stop|dsd|view|call|tetra|times|pedal|turn)$/;
     const missing = [...CONTROLS, ...ZONES].map((c) => c.action).filter((a) => !own.test(a) && a !== 'KeyD' && !has.has(a) && !(a === 'doors:left' && k.plan.oneWay));
@@ -115,8 +119,22 @@ describe('the types of tram', () => {
   });
 
   it('sound different from each other, and hum louder at work', () => {
-    const said = ALL.map((k) => voiceOf(k.drive)); expect(new Set(said).size).toBe(3);
+    const said = ALL.map((k) => voiceOf(k.drive)); expect(new Set(said).size).toBe(4);
     for (const v of said) { expect(v.level[1]).toBeGreaterThan(v.level[0]); for (let s = 0; s < 25; s += 0.5) { const [f, g] = v.whine?.(s, 1) ?? [400, 0]; expect(f).toBeGreaterThan(50); expect(f).toBeLessThan(2500); expect(g).toBeLessThan(0.05); } }
+  });
+
+  it('ring, beep and stop each in their own way, the SL18 as measured from its family', () => {
+    const sl18 = voiceOf(TRAM), older = [KINDS.sl79.drive, KINDS.sl95.drive].map(voiceOf);
+    // The strongest tone of the Urbos bell is the lowest, and the second is a pair that throbs.
+    expect(sl18.bell.partials[0][0]).toBeCloseTo(591, -1); expect(Math.max(...sl18.bell.partials.map(([, l]) => l))).toBe(sl18.bell.partials[0][1]);
+    expect(sl18.bell.partials.some(([f], i) => sl18.bell.partials.some(([g], j) => i !== j && Math.abs(f - g) > 5 && Math.abs(f - g) < 30))).toBe(true);
+    for (const v of [sl18, ...older]) {
+      for (const [f, l, d] of v.bell.partials) { expect(f).toBeGreaterThan(200); expect(l).toBeGreaterThan(0); expect(d).toBeGreaterThan(0.2); expect(d).toBeLessThan(6); }
+      for (const b of [v.beeps.open, v.beeps.close]) expect(b.on).toBeLessThan(b.every);
+      expect(v.beeps.close.every).toBeLessThan(v.beeps.open.every); // a hurry when they shut
+    }
+    expect(sl18.bell).not.toEqual(older[0].bell); expect(sl18.beeps).not.toEqual(older[0].beeps);
+    expect(sl18.stop.hiss).toBe(0); for (const v of older) expect(v.stop.hiss).toBeGreaterThan(0);
   });
 
   it('mixes old and new trams on the lines as they were, the same trip always with the same type', () => {
@@ -188,7 +206,7 @@ describe('the desk', () => {
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => pen, width: 1, height: 1 }) });
   });
   afterAll(() => vi.unstubAllGlobals());
-  it.each(each(OLD))('of %s: everything can be pointed at from the seat, and nothing is in front of anything else', (_, k) => {
+  it.each(each(OWN))('of %s: everything can be pointed at from the seat, and nothing is in front of anything else', (_, k) => {
     const desk = k.desk!(new THREE.MeshBasicMaterial()) as unknown as { group: THREE.Group; frames: THREE.Matrix4[]; zones: { action: string; m: THREE.Matrix4 }[]; plan: { items: { action: string }[] }; pick(r: THREE.Ray): { action: string } | undefined };
     const eye = new THREE.Vector3(0, 2.2, 0), at = (m: THREE.Matrix4) => new THREE.Vector3().setFromMatrixPosition(m), pick = (to: THREE.Vector3) => desk.pick(new THREE.Ray(eye, to.sub(eye).normalize()))?.action;
     const wrong = [...desk.plan.items.map((c, i) => [c.action, pick(at(desk.frames[i].clone().invert()))]), ...desk.zones.map((z) => [z.action, pick(at(z.m))])].filter(([a, b]) => a !== b);
@@ -221,8 +239,23 @@ describe('the panels', () => {
     const f = FACES.centre, dial = SCREENS.dial, d = new THREE.Vector3().setFromMatrixPosition(f.m.clone().invert().multiply(dial.m)), x = d.x + f.w / 2, y = f.h / 2 - d.y;
     for (const c of CONTROLS) if (c.face === 'centre') expect(Math.max(Math.abs(c.u * f.w - x), Math.abs(c.v * f.h - y)) - dial.w / 2 - 0.0045 - RADIUS, c.id).toBeGreaterThan(0);
   });
-  it.each([['SL79', SL79_DESK], ['SL95', SL95_DESK]] as const)('of the %s hold their instruments', (_, d: DeskPlan) => {
+  it.each([['SL79', SL79_DESK], ['SL95', SL95_DESK], ['MX3000', MX3000_DESK]] as const)('of the %s hold their instruments', (_, d: DeskPlan) => {
     for (const g of d.gauges) { const f = d.faces[g.face]; expect(Math.min(g.u, 1 - g.u) * f.w - g.w / 2, `${g.show} ${g.look}`).toBeGreaterThan(0.004); expect(Math.min(g.v, 1 - g.v) * f.h - g.h / 2, `${g.show} ${g.look}`).toBeGreaterThan(0.004); }
+  });
+  it('of the SL95 have the round speedometer and the screen of stops side by side on the middle panel, inside the cab', () => {
+    const d = SL95_DESK, f = d.faces.middle, speed = d.gauges.find((g) => g.show === 'speed')!, s = d.added!;
+    expect([speed.face, speed.look, speed.round, speed.w]).toEqual(['middle', 'dial', true, speed.h]);
+    // The screen lies flat on the panel, frame and all, to the right of the dial and clear of it.
+    const on = f.m.clone().invert().multiply(s.m), mid = new THREE.Vector3().setFromMatrixPosition(on), normal = new THREE.Vector3(0, 0, 1).transformDirection(on);
+    expect(normal.z).toBeCloseTo(1, 6);
+    for (const a of [-1, 1]) { expect(f.w / 2 - Math.abs(mid.x + (a * (s.w + 0.03)) / 2)).toBeGreaterThan(0); expect(f.h / 2 - Math.abs(mid.y + (a * (s.h + 0.03)) / 2)).toBeGreaterThan(0); }
+    expect(mid.x - (s.w + 0.03) / 2 - ((speed.u - 0.5) * f.w + speed.w / 2)).toBeGreaterThan(0.05);
+    expect(s.w / s.h).toBeCloseTo(1.6, 2); // as wide as the picture of the stops
+    // Every corner of every panel is within the body, ahead of the seat and above the floor.
+    for (const [name, p] of Object.entries(d.faces)) for (const a of [-1, 1]) for (const b of [-1, 1]) {
+      const v = new THREE.Vector3((a * p.w) / 2, (b * p.h) / 2, 0).applyMatrix4(p.m);
+      expect(past(d, v), name).toBeLessThan(0); expect(v.y, name).toBeGreaterThan(d.floor); expect(v.z, name).toBeLessThan(0.3);
+    }
   });
 });
 
@@ -231,7 +264,7 @@ describe('walking aboard', () => {
   const open = { height: (_x: number, z: number, y: number) => (y > 5 ? 19.98 - z * 0.08 : 1.98), touch: () => undefined }, go = { ahead: 1, side: 0, run: false };
   const aboard = ({ plan }: TramKind, track: string, side: 1 | -1 = 1, gap = 0) => { const tram = new Aboard(plan), w = new Walker(open); w.tram = tram; tram.stand(TRACKS[track], side, gap); tram.rise(w); return { tram, w }; };
 
-  it.each(each(OLD))('%s: one goes all the way to the back and to the front again', (_, k) => {
+  it.each(each(OWN))('%s: one goes all the way to the back and to the front again', (_, k) => {
     for (const track of Object.keys(TRACKS)) {
       const { tram, w } = aboard(k, track); let was = { x: w.x, y: w.y, z: w.z };
       for (const [turn, done] of [[Math.PI, () => tram.back > k.plan.length - (k.plan.oneWay ? 1.1 : k.plan.cab + 0.5)], [0, () => tram.back < k.plan.cab + 0.6]] as const) {
@@ -241,14 +274,14 @@ describe('walking aboard', () => {
       expect(tram.atCab(w)).toBe(true);
     }
   });
-  it.each(each(OLD))('%s has only one room', (_, k) => {
+  it.each(each(OWN))('%s has only one room', (_, k) => {
     const { tram } = aboard(k, 'straight'), step = 0.02, key = (i: number, j: number) => i * 100000 + j, seen = new Set<number>(), todo: [number, number][] = [[Math.round(tram.x / step), Math.round(tram.back / step)]];
     while (todo.length) { const [i, j] = todo.pop()!; if (seen.has(key(i, j)) || !tram.free(i * step, j * step)) continue; seen.add(key(i, j)); todo.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]); }
     const lost: string[] = [];
     for (let i = -60; i <= 60; i++) for (let j = 0; j < 1700; j++) if (tram.free(i * step, j * step) && !seen.has(key(i, j))) lost.push(`${(i * step).toFixed(2)} ${(j * step).toFixed(2)}`);
     expect(lost).toEqual([]);
   });
-  it.each(each(OLD))('%s lets one out and in by every door that opens, and by no other', (_, k) => {
+  it.each(each(OWN))('%s lets one out and in by every door that opens, and by no other', (_, k) => {
     const { plan } = k;
     for (const track of Object.keys(TRACKS)) for (const side of [1, -1] as const) plan.doors.forEach((d, index) => {
       const { tram, w } = aboard(k, track, side, 1);
@@ -260,7 +293,7 @@ describe('walking aboard', () => {
       w.yaw += Math.PI; on(1.5); expect(tram.inside, `${track} ${side} ${index} back`).toBe(true); expect(Math.abs(tram.x)).toBeLessThan(plan.half);
     });
   });
-  it.each(each(OLD))('%s keeps one out of the seats, however one wanders about', (_, k) => {
+  it.each(each(OWN))('%s keeps one out of the seats, however one wanders about', (_, k) => {
     let seed = 7; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647, { plan } = k, { tram, w } = aboard(k, 'curve');
     for (let i = 0; i < 1500; i++) {
       w.yaw = random() * 7; const c = { ahead: 1, side: Math.floor(random() * 3) - 1, run: random() < 0.4 };
@@ -275,7 +308,7 @@ describe('walking aboard', () => {
 
 describe('their passengers', () => {
   const dice = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  it.each(each(OLD))('%s: come and go at 30 stops, through open doors only, round the seats and into places of their own', (_, { plan }) => {
+  it.each(each(OWN))('%s: come and go at 30 stops, through open doors only, round the seats and into places of their own', (_, { plan }) => {
     const ways = waysOf(plan), random = dice(11), cabin = new Cabin(random, ways), faults = new Set<string>(); let gap = 0, off = 0;
     const floorX = plan.half, seatIn = (r: Rider) => plan.seats.some((s) => Math.abs(s.x - r.x) < SEAT_HALF + 0.09 && Math.abs(plan.sections[s.section].centre + s.z - r.z) < 0.3), wallIn = (r: Rider) => plan.blocks.some((b) => Math.abs(b.x - r.x) < b.wide / 2 + 0.05 && Math.abs(b.d - r.z) < b.long / 2 + 0.05);
     cabin.onOff = (r) => { off++; if (Math.abs(r.x) < OUTSIDE - 0.05 || Math.sign(r.x) !== cabin.side) faults.add(`gone at ${r.x.toFixed(2)}`); };

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Shapes } from '../world/traffic/models';
 import { BROW, COWL, end, FRONT, patch, REAR, shell, side, top } from './body';
 import { AMBER, BLACK, flank, glow, tail } from './livery';
@@ -51,14 +52,14 @@ export class CarModel {
     mesh(this.outside, windows.build(), glass);
     for (const x of [1, -1] as const) {
       const decal = new THREE.MeshStandardMaterial({ map: flank(x > 0 ? 'right' : 'left'), transparent: true, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1 });
-      mesh(this.outside, patch(x, -1.96, 2.44, () => 0.32, () => 1.72), decal).receiveShadow = true;
+      mesh(this.outside, patch(x, -1.96, REAR - 0.012, () => 0.32, () => 1.72), decal).receiveShadow = true;
     }
     mesh(this.outside, new THREE.PlaneGeometry(1.7, 1.45).translate(0, 1.07, REAR + 0.006), new THREE.MeshStandardMaterial({ map: tail(), transparent: true, roughness: 0.45 })).receiveShadow = true;
     mesh(this.outside, trim(), dull, true);
     const day = new Shapes();
-    for (const x of [-1, 1]) day.box(0.3, 0.03, 0.09, '#ffffff', [x * 0.665, 0.83, -2.42]).box(0.13, 0.08, 0.08, '#dfe9f5', [x * 0.71, 0.765, -2.415]);
+    for (const x of [-1, 1]) lamp(x, (w, h, at, dy = 0, color = '#ffffff') => day.add(new THREE.BoxGeometry(w, h, 0.006).applyMatrix4(at.clone().multiply(new THREE.Matrix4().makeTranslation(0, dy, -0.022))), color));
     mesh(this.outside, day.build(), bright);
-    mesh(this.outside, new Shapes().box(0.09, 0.4, 0.05, '#fff', [-0.85, 1.08, 2.475]).box(0.09, 0.4, 0.05, '#fff', [0.85, 1.08, 2.475]).box(0.5, 0.03, 0.03, '#fff', [0, 1.83, 2.46]).build(), this.stop);
+    mesh(this.outside, new Shapes().box(0.09, 0.4, 0.05, '#fff', [-0.85, 1.08, 2.475]).box(0.09, 0.4, 0.05, '#fff', [0.85, 1.08, 2.475]).box(0.5, 0.03, 0.03, '#fff', [0, top(REAR) - 0.05, REAR - 0.005]).build(), this.stop);
     mesh(this.outside, new Shapes().box(0.09, 0.09, 0.052, '#fff', [-0.85, 0.82, 2.475]).box(0.09, 0.09, 0.052, '#fff', [0.85, 0.82, 2.475]).build(), this.back);
 
     // Amber light bar across the roof.
@@ -78,8 +79,11 @@ export class CarModel {
     this.mirrors = new CarMirrors(this.body);
     for (const x of [-1, 1] as const) mesh(this.body, this.mirrors.pane(x), this.mirrors.material);
 
-    const tyre = new Shapes().add(new THREE.CylinderGeometry(WHEEL, WHEEL, 0.22, 24).rotateZ(Math.PI / 2), RUBBER, [0, 0, 0], true).add(new THREE.CylinderGeometry(0.235, 0.235, 0.225, 20).rotateZ(Math.PI / 2), '#24272b');
-    for (let i = 0; i < 5; i++) tyre.add(new THREE.BoxGeometry(0.236, 0.44, 0.075).rotateX((i * Math.PI) / 5), '#9aa0a4');
+    // Tyre, and a five-spoke rim: a disc with five openings, its rim and the hub. The same from either side.
+    const tyre = new Shapes().add(new THREE.CylinderGeometry(WHEEL, WHEEL, 0.22, 28).rotateZ(Math.PI / 2), RUBBER, [0, 0, 0], true).add(new THREE.CylinderGeometry(0.228, 0.228, 0.224, 28).rotateZ(Math.PI / 2), '#8f969c', [0, 0, 0], true);
+    tyre.add(new THREE.TorusGeometry(0.222, 0.012, 6, 28).rotateY(Math.PI / 2), '#b7bdc1', [0.112, 0, 0]).add(new THREE.TorusGeometry(0.222, 0.012, 6, 28).rotateY(Math.PI / 2), '#b7bdc1', [-0.112, 0, 0]);
+    for (let i = 0; i < 5; i++) { const a = (i * 2 * Math.PI) / 5 + Math.PI / 5; tyre.add(new THREE.CylinderGeometry(0.058, 0.04, 0.228, 3).rotateZ(Math.PI / 2).rotateX(a + Math.PI), '#202326', [0, Math.cos(a) * 0.14, Math.sin(a) * 0.14]); }
+    tyre.add(new THREE.CylinderGeometry(0.05, 0.05, 0.232, 16).rotateZ(Math.PI / 2), '#c5cacd').add(new THREE.CylinderGeometry(0.022, 0.022, 0.236, 10).rotateZ(Math.PI / 2), '#33373b');
     this.wheels = new THREE.InstancedMesh(tyre.build(), dull, 4);
     this.wheels.castShadow = true; this.wheels.frustumCulled = false;
 
@@ -218,12 +222,31 @@ function mesh(to: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material
   to.add(m);
   return m;
 }
-const mirrorCase = (s: Shapes, x: number) => s.box(0.24, 0.03, 0.06, PLASTIC, [x * 0.98, 1.1, -1.28]).add(new THREE.BoxGeometry(0.2, 0.3, 0.1).rotateY(x * -0.22), PLASTIC, [x * 1.16, 1.23, -1.31]);
+/** On the door: an arm, and the case rounded at the edges, with a turn signal along its outer edge. */
+const mirrorCase = (s: Shapes, x: number) => s.add(new RoundedBoxGeometry(0.22, 0.04, 0.07, 2, 0.015), PLASTIC, [x * 0.99, 1.1, -1.29])
+  .add(new RoundedBoxGeometry(0.2, 0.3, 0.1, 3, 0.03).rotateY(x * -0.22), PLASTIC, [x * 1.16, 1.23, -1.31]).add(new THREE.BoxGeometry(0.012, 0.16, 0.05).rotateY(x * -0.22), '#c9781a', [x * 1.262, 1.23, -1.33]);
+
+/**
+ * One headlamp unit, set into the nose where it turns into the side: a part across the front and one round the corner, both of dark glass.
+ * `lit` is given each lit part, as a size, the frame of its piece of glass, and how far up from its middle.
+ */
+function lamp(x: number, lit?: (w: number, h: number, on: THREE.Matrix4, dy?: number, color?: string) => void, glass?: Shapes): void {
+  const tilt = 0.24, pieces: [number, number, number, number][] = [[x * 0.57, -2.448, 0.32, 0], [x * 0.79, -2.408, 0.15, -x * 0.62]];
+  for (const [px, pz, w, yaw] of pieces) {
+    const on = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(tilt, yaw, 0, 'YXZ')).setPosition(px, 0.8, pz);
+    glass?.add(new RoundedBoxGeometry(w, 0.15, 0.04, 2, 0.012).applyMatrix4(on), '#101418');
+    if (!lit) continue;
+    lit(w - 0.04, 0.022, on, 0.045); // the daytime strip along the top
+    if (!yaw) for (const k of [-0.07, 0.05]) lit(0.07, 0.05, on.clone().multiply(new THREE.Matrix4().makeTranslation(k * x, 0, 0)), -0.02, '#e9f1fb');
+  }
+}
 
 /** Bumpers, arches, mirrors, plates and door lines. */
 function trim(): THREE.BufferGeometry {
   const s = new Shapes();
-  s.box(1.3, 0.2, 0.05, '#0b0c0e', [0, 0.42, -2.475]).box(0.98, 0.1, 0.05, '#2b2f33', [0, 0.68, -2.47]).box(0.34, 0.15, 0.05, '#0a0b0c', [-0.7, 0.785, -2.43]).box(0.34, 0.15, 0.05, '#0a0b0c', [0.7, 0.785, -2.43]).box(1.84, 0.13, 0.1, PLASTIC, [0, 0.36, 2.48]).box(1.5, 0.06, 0.08, '#2a2d31', [0, 0.44, 2.49]);
+  s.box(1.3, 0.2, 0.05, '#0b0c0e', [0, 0.42, -2.475]).box(0.98, 0.1, 0.05, '#2b2f33', [0, 0.68, -2.47]);
+  for (const x of [-1, 1]) lamp(x, undefined, s);
+  s.box(1.84, 0.13, 0.1, PLASTIC, [0, 0.36, 2.48]).box(1.5, 0.06, 0.08, '#2a2d31', [0, 0.44, 2.49]);
   for (const x of [1, -1] as const) {
     for (const z of AXLES) s.add(new THREE.CylinderGeometry(0.41, 0.41, 0.02, 24).rotateZ(Math.PI / 2), '#08090a', [x * (side(z, 0.6) - 0.004), WHEEL + 0.02, z], true);
     s.box(0.02, 0.03, 0.14, '#3a3e43', [x * 0.97, 1.0, -0.36]).box(0.02, 0.03, 0.14, '#3a3e43', [x * 0.972, 1.0, 0.08]); // door handles

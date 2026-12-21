@@ -27,7 +27,8 @@ const nearest = (p: Point, all: Point[][]) => Math.min(...all.map((l) => gap(p, 
 const spot = (s: NetworkData['stops'][number]): Point => { const { p, length } = net.edges[s.edge], i = Math.round((s.s / length) * (p.length / 2 - 1)); return [p[i * 2], p[i * 2 + 1]]; };
 const stop = (name: string) => spot(net.stops.find((s) => s.name === name)!);
 const rails = net.edges.filter((e) => !e.depot).flatMap((e) => e.p.flatMap((x, i): Point[] => (i % 2 ? [] : [[x, e.p[i + 1]]])));
-const span = (i: 0 | 1) => rails.reduce(([a, b], p) => [Math.min(a, p[i]), Math.max(b, p[i])], [Infinity, -Infinity]);
+const fitted = net.edges.filter((e) => !e.depot && !e.metro).flatMap((e) => e.p.flatMap((x, i): Point[] => (i % 2 ? [] : [[x, e.p[i + 1]]]))); // as NetworkMap fits it
+const span = (i: 0 | 1) => fitted.reduce(([a, b], p) => [Math.min(a, p[i]), Math.max(b, p[i])], [Infinity, -Infinity]);
 const [x0, x1] = span(0), [z0, z1] = span(1), [west, north, east, south] = map.box;
 
 describe('the map of Oslo behind the tram network', () => {

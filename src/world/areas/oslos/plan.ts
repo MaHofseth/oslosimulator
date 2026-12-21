@@ -148,22 +148,34 @@ const open: Pick<DeckPlan, 'abut' | 'thick'> = { abut: [false, false], thick: 1.
 
 /** Nylandsbrua goes over all the platforms. Its columns stand on them, in the middle. */
 const nyland: DeckPlan = {
-  name: 'Nylandsbrua', rails: ['bars', 'bars'], thick: 1.3, abut: [false, true],
+  name: 'Nylandsbrua', rails: ['bars', 'bars'], thick: 1.3, abut: [false, true], knot: true,
   line: [[1658, 737, 10.1], [1655, 757, 10.4], [1651.7, 795, 10.8], [1648.2, 842, 11.8], [1638.5, 888, 12.3], [1628, 918, 12.45], [1616.3, 950, 12.5], [1597.7, 1000, 11.75], [1581, 1045.5, 9], [1573.5, 1066, 7.6], [1563.8, 1092, 5.6], [1558.5, 1106, 4.7], [1553.5, 1119, 4.15]],
-  half: [[0, 12.5, 13], [20, 11, 11], [58, 10.3, 10.3], [300, 10.4, 10.4], [400, 9.5, 9.5]], span: [0, 356], solid: [[356, 400]],
+  half: [[0, 12.5, 10], [20, 11, 11], [58, 10.3, 10.3], [300, 10.4, 10.4], [400, 9.5, 9.5]], span: [0, 356], solid: [[356, 400]],
   marks: [{ at: -8.2, w: 0.15 }, { at: -4.9, dash: [3, 6] }, { at: -1.5, w: 0.15 }, { at: 1.5, w: 0.15 }, { at: 4.7, dash: [3, 6] }, { at: 7.6, w: 0.15 }],
   lamps: lamps(15, 345, 30, 0),
 };
-const ringed: Spot3[] = [[1655.2, 700, 9.3], [1657.6, 705.5, 9.4], [1662.5, 711, 9.5], [1671, 714, 9.3], [1680, 713, 9], [1687.5, 709, 8.8], [1693, 703.5, 8.8], [1696, 696.5, 8.9], [1696, 689, 9], [1692.5, 682.5, 9.1], [1686, 678.5, 9.2], [1678, 677, 9.4], [1670, 679, 9.4], [1662.5, 683.5, 9.3], [1657, 691, 9.3], [1655.2, 700, 9.3]];
-const round: DeckPlan = { ...open, name: 'Roundabout on Nylandsbrua', line: ringed, half: [8, 5.5], rails: ['none', 'none'], marks: [{ at: 5, w: 0.15 }, { at: 0, dash: [1, 3] }], piers: [8, 30, 52, 74, 96, 118].map((s) => ({ s, at: [2], size: 0.7 })) };
+/**
+ * Where Nylandsbrua comes up to the roundabout it widens, and its carriageways part: the one out of the roundabout comes past the end of the
+ * slip road from Vaterland, which it meets without a railing between them, and the one into it bends east. It ends inside the roundabout, as
+ * the other roads up there do, and its last metres go straight on as Nylandsbrua begins.
+ */
+const neck: DeckPlan = {
+  name: 'Nylandsbrua towards the roundabout', rails: ['bars', 'bars'], thick: 1.3, abut: [false, false], knot: true,
+  line: [[1664.15, 712.85, 9.3], [1662.37, 717.52, 9.46], [1660.87, 722.29, 9.62], [1659.67, 727.14, 9.78], [1658.76, 732.06, 9.94], [1658, 737, 10.1]],
+  half: [[0, 15.3, 15.4], [4, 14.9, 12.2], [8, 14.4, 9.3], [12, 13.9, 7.1], [16, 13.4, 5.2], [20, 12.9, 3.7], [25, 12.5, 2.4]],
+  marks: [{ at: -8.2, w: 0.15, from: 6 }, { at: -4.9, dash: [3, 6], from: 7 }, { at: -1.5, w: 0.15, from: 6 }, { at: 1.5, w: 0.15, from: 6 }],
+};
+/** The roundabout, round and closed. It is as high as the roads that run into it where they do. */
+const ringed: Spot3[] = [[1655.2, 700, 9.3], [1657.6, 705.5, 9.35], [1662.5, 711, 9.4], [1671, 714, 9.3], [1680, 713, 9.15], [1687.5, 709, 8.9], [1693, 703.5, 8.8], [1696, 696.5, 8.85], [1696, 689, 9.05], [1692.5, 682.5, 9.2], [1686, 678.5, 9.3], [1678, 677, 9.3], [1670, 679, 9.3], [1662.5, 683.5, 9.25], [1657, 691, 9.25], [1655.2, 700, 9.3]];
+const round: DeckPlan = { ...open, name: 'Roundabout on Nylandsbrua', line: ringed, half: [8, 5.5], rails: ['none', 'bars'], knot: true, island: 0.6, marks: [{ at: 5, w: 0.15 }, { at: 0, dash: [1, 3] }], piers: [8, 30, 52, 74, 96, 118].map((s) => ({ s, at: [2], size: 0.7 })) };
 const north: DeckPlan = {
-  name: 'Nylandsveien', rails: ['bars', 'bars'], thick: 1.2, abut: [false, true], half: [[0, 14, 15], [25, 13.2, 13.2], [230, 13, 13]], span: [0, 186], solid: [[186, 222]],
+  name: 'Nylandsveien', rails: ['bars', 'bars'], thick: 1.2, abut: [false, true], knot: true, half: [[0, 10, 8], [6, 14, 15], [25, 13.2, 13.2], [230, 13, 13]], span: [0, 186], solid: [[186, 222]],
   line: [[1685.5, 674, 9.3], [1690.5, 655, 9.7], [1698, 637, 10.1], [1708, 614, 10.5], [1718, 592, 10.75], [1732, 562, 10.6], [1742, 540, 9.9], [1751, 520, 9], [1758.5, 503.5, 7.9], [1764, 491, 6.8], [1770, 477, 5.7]],
   marks: [{ at: -9.4, w: 0.15 }, { at: -5.2, dash: [3, 6] }, { at: -1.6, w: 0.15 }, { at: 1.6, w: 0.15 }, { at: 5.2, dash: [3, 6] }, { at: 9.4, w: 0.15 }], piers: pair([-9, 0, 9], 30, 54, 78, 102, 138, 162), lamps: lamps(30, 180, 30, 0),
 };
-const west: DeckPlan = { name: 'Nylandsbrua towards Vaterland', rails: ['bars', 'bars'], thick: 1.1, abut: [false, true], half: [[0, 6, 8], [40, 5.5, 8], [80, 5, 5]], span: [0, 62], solid: [[62, 104]], line: [[1659, 683, 9.3], [1646, 682.5, 8.7], [1630, 680.5, 7.8], [1616, 679.5, 7.1], [1604, 680.5, 6.4], [1592, 685, 5.5], [1583.5, 692, 4.7], [1577, 701.5, 4], [1574, 710, 3.62]], marks: [{ at: 0, dash: [3, 6] }], piers: pair([0, 5], 22, 44), lamps: lamps(12, 92, 27, 7) };
-const slip: DeckPlan = { ...open, name: 'Slip road on Nylandsbrua', rails: ['none', 'bars'], half: [4, 4], line: [[1618, 682, 7.25], [1629, 686.5, 7.8], [1638, 693.5, 8.4], [1644, 703, 9], [1648, 715, 9.6], [1650.5, 727, 9.9], [1652, 738, 10.1]], piers: [{ s: 30, at: [0], size: 0.6 }] };
-const east: DeckPlan = { name: 'Nylandsbrua towards Schweigaards gate', rails: ['bars', 'bars'], thick: 1.1, abut: [false, true], half: [7.5, 6.5], span: [0, 72], solid: [[72, 138]], line: [[1693, 702, 8.8], [1708, 706, 8], [1722, 709.8, 7.4], [1745, 716, 6.3], [1760, 720, 5.6], [1777, 725, 4.8], [1791, 729, 4.2], [1805, 733, 3.65], [1818, 737, 3.1]], marks: [{ at: -0.4, dash: [3, 6] }, { at: 4, w: 0.15 }], piers: pair([-4, 4], 24, 48), lamps: lamps(10, 126, 29, -7) };
+const west: DeckPlan = { name: 'Nylandsbrua towards Vaterland', rails: ['bars', 'bars'], thick: 1.1, abut: [false, true], knot: true, half: [[0, 6, 4.5], [6, 5.9, 8], [40, 5.5, 8], [80, 5, 5]], span: [0, 62], solid: [[62, 104]], line: [[1659, 683, 9.25], [1653, 682.8, 9.2], [1646, 682.5, 8.75], [1630, 680.5, 7.8], [1616, 679.5, 7.1], [1604, 680.5, 6.4], [1592, 685, 5.5], [1583.5, 692, 4.7], [1577, 701.5, 4], [1574, 710, 3.62]], marks: [{ at: 0, dash: [3, 6] }], piers: pair([0, 5], 22, 44), lamps: lamps(12, 92, 27, 7) };
+const slip: DeckPlan = { ...open, name: 'Slip road on Nylandsbrua', rails: ['bars', 'bars'], knot: true, half: [[0, 4, 4], [32, 4, 4], [35, 6.5, 4], [41.5, 6.3, 4], [44.5, 4, 4]], line: [[1618, 682, 7.25], [1629, 686.5, 7.8], [1638, 693.5, 8.45], [1644, 703, 9.15], [1648, 715, 9.48], [1650.5, 727, 9.82], [1652, 738, 10.1]], piers: [{ s: 30, at: [0], size: 0.6 }] };
+const east: DeckPlan = { name: 'Nylandsbrua towards Schweigaards gate', rails: ['bars', 'bars'], thick: 1.1, abut: [false, true], knot: true, half: [7.5, 6.5], span: [0, 72], solid: [[72, 138]], line: [[1693, 702, 8.8], [1700.5, 704, 8.75], [1708, 706, 8.3], [1722, 709.8, 7.4], [1745, 716, 6.3], [1760, 720, 5.6], [1777, 725, 4.8], [1791, 729, 4.25], [1805, 733, 3.75], [1818, 737, 3.33]], marks: [{ at: -0.4, dash: [3, 6] }, { at: 4, w: 0.15 }], piers: pair([-4, 4], 24, 48), lamps: lamps(10, 126, 29, -7) };
 
 /** Akrobaten, for people on foot, hangs from a truss along its eastern side (bridges.ts). */
 export const akrobaten: DeckPlan = { name: 'Akrobaten', foot: true, thick: 0.6, beam: 0.2, half: [3, 3], rails: ['none', 'none'], abut: [false, false], line: [[1813, 914, 11.2], [1801, 938.8, 11.15], [1768, 1007, 11], [1735, 1075.2, 10.7], [1723, 1100, 10.5]] };
@@ -184,7 +196,7 @@ const up: DeckPlan = { name: 'Stairs between Nordenga bru and the footbridge', f
 /** Oslo gate and the tram on Geitabru, over the railway. The tram's own tracks keep their heights, and the road is laid level with them. */
 export const geitabru: DeckPlan = { name: 'Geitabru', rails: ['bars', 'bars'], thick: 0.95, half: [[0, 9.8, 9.8], [50, 7, 7]], line: [[2166.3, 1590.2, 14.15], [2180, 1609, 13.72], [2197.5, 1636.5, 13.05]], lamps: [[4, 9.5], [44, 6.8]] };
 
-const decks: readonly DeckPlan[] = [nyland, round, north, west, slip, east, akrobaten, stepsN, stepsS, nordenga, cycle, turn, up, geitabru];
+const decks: readonly DeckPlan[] = [nyland, neck, round, north, west, slip, east, akrobaten, stepsN, stepsS, nordenga, cycle, turn, up, geitabru];
 
 /** Columns under a bridge over the platforms: where its line crosses the middle of each. */
 function columns(d: DeckPlan, at: readonly number[], size: Pier['size']): Pier[] {

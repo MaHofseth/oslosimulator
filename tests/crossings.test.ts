@@ -32,6 +32,15 @@ describe('level crossings', () => {
      expect(first).toBeLessThan(-2.5); expect(first).toBeGreaterThan(-8); expect(second).toBeLessThan(first - 5);
     expect(run(false, [-25])[0]).toBeGreaterThan(5); expect(shut.length).toBe(0); // it drives on
   });
+  it('leaves no scooter lying about, on the rails or anywhere else', () => {
+    let seed = 3; const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647, street = { w: 8, p: [-400, 0, 400, 0] };
+    const tracks = Array.from({ length: 80 }, (_, i) => ({ x: -400 + i * 10, y: 0, z: 30 }));
+    const d = new Drivers({ streets: () => [street], height: () => 0, blocked: () => false, tracks } as never, random), tram = { body: [{ x: 9999, y: 0, z: 9999 }], ahead: [], dx: 1, dz: 0, v: 0 };
+    for (let i = 0; i < 30; i++) (d as unknown as { populate(e: object, t: object): void }).populate({ x: (i % 5) * 60 - 120, z: 0 }, tram);
+    const scooters = d.parked.filter((p) => p.kind === 'scooter');
+    expect(scooters.length).toBeGreaterThan(20);
+    expect(scooters.filter((p) => Math.abs(p.roll) > 1 || p.group < 0 || Math.abs(p.z - 30) < 3)).toEqual([]);
+  });
   it('has no row of rental scooters on the rails where a street goes over them', () => {
     const rails = new Rails(net); let rows = 0;
     for (const checked of [true, false]) { // without the check there are some, so the test does look at the right places

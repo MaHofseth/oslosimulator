@@ -155,7 +155,7 @@ describe('the vehicle chosen first', () => {
     expect(board(net, { ...van, site: undefined }, false, 'free').what).toBe('free');
   });
   it('comes in paints of its own, each drawn as the right type of tram', () => {
-    expect(VEHICLES.map((v) => [v.name, v.skins.length])).toEqual([['SL18', 2], ['SL95', 1], ['SL79', 3], ['Fagleder', 1]]);
+    expect(VEHICLES.map((v) => [v.name, v.skins.length])).toEqual([['SL18', 2], ['SL95', 1], ['SL79', 3], ['MX3000', 1], ['Fagleder', 1]]);
     const all = VEHICLES.flatMap((v) => v.skins.map((s) => s.id));
     expect(new Set(all).size).toBe(all.length);
     for (const v of VEHICLES) for (const { id } of v.skins) {

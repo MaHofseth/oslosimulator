@@ -2,6 +2,7 @@ import { bases, type Base } from './car/bases';
 import type { NetworkData } from './map';
 import { ACCENT, color, esc, NetworkMap, onColor } from './menumap';
 import { nameOf, VEHICLES, vehicleOf, type Choosable, type Livery } from './livery';
+import { GRAPHICS, type Graphics } from './frames';
 import { CLOSED, along, baseAt, board, drive, lineOf, modeOf, pickStop, restore, siteOf, startIndex, startsOf, turn, type CarShift, type Start } from './pick';
 import { Network } from './sim/network';
 import { places, type Place, type Platform } from './sim/travel';
@@ -23,7 +24,7 @@ const CLOSED_NOTE = 'Closed in real life, open here';
 const STORE = 'oslo-tram-sim.choice';
 
 /** What is picked now. The vehicle is the tram, unless `what` is the car. `last` is what the tram was to do, for coming back to it from the car. */
-interface Choice extends Start { weather: Weather; time: Time; tram: Livery; last: string }
+interface Choice extends Start { weather: Weather; time: Time; tram: Livery; last: string; graphics: Graphics }
 /** The two pages: the vehicle, and then where to take it. */
 type Page = 'vehicle' | 'drive';
 
@@ -82,6 +83,7 @@ export class Menu {
   /** These fire on every change and when the menu opens. */
   onWeather: (w: Weather) => void = () => {};
   onTime: (dark: number) => void = () => {};
+  onGraphics: (g: Graphics) => void = () => {};
   /** Another vehicle stands in the showroom. */
   onVehicle: (id: Choosable) => void = () => {};
   /** Fires when one page gives way to the other. */
@@ -153,6 +155,7 @@ export class Menu {
     this.refresh(false);
     this.turnTo(page);
     this.onWeather(this.choice.weather);
+    this.onGraphics(this.choice.graphics);
     this.onChoice(this.mode());
   }
 
@@ -216,6 +219,7 @@ export class Menu {
       last: start.what !== 'car' ? start.what : restore(this.net, this.bases, { what: saved.last === 'free' || this.net.lines.some((l) => l.id === saved.last) ? saved.last : first }).what,
       weather: WEATHER.find(([w]) => w === saved.weather)?.[0] ?? 'clear',
       time: TIMES.find(([t]) => t === saved.time)?.[0] ?? 'day',
+      graphics: GRAPHICS.find(([g]) => g === saved.graphics)?.[0] ?? 'balanced',
       tram: VEHICLES.flatMap((v) => v.skins.map((s) => s.id)).find((id): id is Livery => id !== 'car' && id === saved.tram) ?? 'standard',
     };
   }
@@ -224,6 +228,7 @@ export class Menu {
     const c = this.choice, { name, value } = input;
     if (name === 'weather') this.onWeather(c.weather = value as Weather);
     else if (name === 'time') this.onTime(DARK[c.time = value as Time]);
+    else if (name === 'graphics') this.onGraphics(c.graphics = value as Graphics);
     else this.pick(name === 'what' ? drive(this.net, c, value) : name === 'dir' ? turn(this.net, c, Number(value) as 0 | 1) : name === 'site' ? { ...c, site: Number(value) } : { ...c, [name]: value, site: undefined });
   }
 
@@ -241,7 +246,7 @@ export class Menu {
     return `<form class="garage">
       <header><h1>Oslo simulator</h1>${keys}</header>
       <div class="stage"></div>
-      <div class="about"><h2></h2><p></p></div>
+      <div class="about"><h2></h2></div>
       <div class="cards" role="radiogroup" aria-label="Vehicle">${cards.join('')}</div>
       <div class="skins" role="radiogroup" aria-label="Paint">${skins.join('')}</div>
       <div class="start"><button class="go">Select</button></div>
@@ -253,7 +258,7 @@ export class Menu {
         <div class="what" role="radiogroup" aria-label="Line or free roam">${rows.join('')}</div>
         <div><p class="from"><label for="from-where"></label><select id="from-where"></select></p>
           <div class="seg where" role="radiogroup"></div><p class="tip-map">Or click a stop on the map.</p></div>
-        <div class="settings">${setting('Time', 'time', TIMES)}${setting('Weather', 'weather', WEATHER)}</div>
+        <div class="settings">${setting('Time', 'time', TIMES)}${setting('Weather', 'weather', WEATHER)}${setting('Graphics', 'graphics', GRAPHICS)}</div>
       </div>
       <div class="map"></div>
       <div class="start"><button id="go" class="go"></button></div>
@@ -283,14 +288,15 @@ export class Menu {
     const keys = this.list.querySelector('dl')!, list = car ? Menu.carControls : Menu.controls;
     keys.innerHTML = list.map(([k, d]) => `<dt>${esc(k)}</dt><dd>${esc(d)}</dd>`).join('');
     const base = car ? baseAt(this.net, this.bases, c)?.id ?? '' : c.base;
-    for (const [name, value] of Object.entries({ what: c.what, dir: c.dir, depot: c.depot, base, site: c.site, weather: c.weather, time: c.time, vehicle: vehicleOf(this.vehicle).id, skin: this.vehicle })) {
+    for (const [name, value] of Object.entries({ what: c.what, dir: c.dir, depot: c.depot, base, site: c.site, weather: c.weather, time: c.time, graphics: c.graphics, vehicle: vehicleOf(this.vehicle).id, skin: this.vehicle })) {
       for (const input of this.root.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)) input.checked = input.value === String(value);
     }
     this.places(base);
-    const { id, skins } = vehicleOf(this.vehicle), only = skins.length < 2;
+    const { id, skins, note } = vehicleOf(this.vehicle), only = skins.length < 2;
     this.worn.set(id, this.vehicle);
-    this.garage.querySelector('.about h2')!.textContent = this.form.querySelector('.chosen h2')!.textContent = nameOf(this.vehicle);
-    this.garage.querySelector('.about p')!.textContent = skins.find((s) => s.id === this.vehicle)!.note;
+    const about = this.garage.querySelector('.about h2')!; // the note only there: the panel beside the map has no room for it
+    about.textContent = this.form.querySelector('.chosen h2')!.textContent = nameOf(this.vehicle);
+    if (note) about.append(Object.assign(document.createElement('small'), { textContent: note }));
     const row = this.garage.querySelector<HTMLElement>('.skins')!;
     row.classList.toggle('only', only); // keeps its place, or the rest would jump
     for (const el of row.querySelectorAll<HTMLElement>('.card')) el.hidden = el.dataset.for !== id;

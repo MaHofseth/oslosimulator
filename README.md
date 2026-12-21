@@ -21,7 +21,7 @@ Drive an SL18, an SL95 or an SL79 through Oslo in the browser, on real track geo
 
 There are two ways of looking. In first person the mouse looks around and a click uses what is in the middle; hold the button down on the controller to pull it. In mouse mode the cursor is free: click the buttons in the cab, drag the controller, and drag anywhere else to look around. N switches, and the choice is remembered. Esc gives the cursor back and pauses; P or a click carries on. The controller past full brake is farebrems.
 
-The older trams have their own cabs, laid out as in photographs of the real ones (what each single button did is mostly guessed), with gauges and mirrors, their own saloons, driving and sound, and bring other old trams out into traffic. The SL79 has one cab and doors on the right only: changing ends while roaming turns it round.
+The older trams have their own cabs, laid out as in photographs of the real ones (what each single button did is mostly guessed), with gauges and mirrors, their own saloons, driving and sound, and bring other old trams out into traffic. The SL79 has one cab and doors on the right only. Changing ends while roaming takes you to the small desk in the corner at its back, from where it shunts backwards at no more than 15 km/h; changing ends again takes you back to the cab.
 
 The other trams follow the real timetable, by the time and day it is in Oslo. On a line you take over its nearest departure. At night, when hardly any are out, it is noon instead. They are solid: keep your distance. Their drivers wear the uniform, with the jacket open or closed or in shirt sleeves, and wave when you pass, each in their own way, and answer if you wave to them.
 

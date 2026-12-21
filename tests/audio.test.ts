@@ -4,8 +4,9 @@ import { Sound } from '../src/audio';
 import { Engine, IDLE_RPM, TOP_RPM } from '../src/car/engine';
 import type { NetworkData } from '../src/map';
 import { Tram } from '../src/sim/tram';
+import { KINDS } from '../src/vehicle/kinds';
 import type { RailView } from '../src/sim/types';
-import { voiceFile } from '../src/voicefile';
+import { UNRECORDED, voiceFile } from '../src/voicefile';
 
 /** Just enough of Web Audio to follow which sources run, and what the gains are told. */
 class Param { value = 0; setValueAtTime() {} linearRampToValueAtTime() {} exponentialRampToValueAtTime() {} cancelScheduledValues() {} setTargetAtTime(v: number) { this.value = v; } }
@@ -41,6 +42,8 @@ describe('sound', () => {
   const running = () => ctx.sources.filter((s) => s.from >= 0 && s.to > ctx.currentTime).length;
   const loud = () => Math.max(...ctx.sources.filter((s) => s.to === Infinity).map((s) => s.level()));
   const started = (drive: () => void) => { const n = ctx.sources.length; drive(); return ctx.sources.length - n; };
+  // A beep may be a chord, several tones begun at the same moment: that is one beep.
+  const struck = (drive: () => void) => { const n = ctx.sources.length; drive(); return new Set(ctx.sources.slice(n).map((o) => o.from)).size; };
   beforeEach(() => {
     page.hidden = false;
     vi.stubGlobal('document', page);
@@ -56,7 +59,7 @@ describe('sound', () => {
     expect(running()).toBe(steady);
   });
   it('beeps twice a second while doors open, six times while they shut, and then is still', () => {
-    const run = (s: number) => started(() => play(s, false, () => tram.step(1 / 60)));
+    const run = (s: number) => struck(() => play(s, false, () => tram.step(1 / 60)));
     expect(run(2)).toBe(0);
     tram.doorsOpen = true;
     const opening = run(5);
@@ -64,6 +67,16 @@ describe('sound', () => {
     tram.doorsOpen = false;
     const closing = run(5);
     expect(closing).toBeGreaterThanOrEqual(16); expect(closing).toBeLessThanOrEqual(19);
+  });
+  it('pings an old tram’s bell for as long as its button is held, and rings the SL18’s twice a press', () => {
+    play(0.1); expect(struck(() => { sound.bell(); play(2); })).toBe(2); // the SL18
+    tram = new Tram(flat, 'clear', KINDS.sl79.drive); play(0.1);
+    expect(struck(() => { sound.bell(); play(2); })).toBe(1); // a tap, one ping
+    const held = struck(() => { sound.bell(false, 1, true); play(2); });
+    expect(held).toBeGreaterThan(10); expect(held).toBeLessThan(20);
+    expect(struck(() => { sound.pling(false); play(2); })).toBe(0);
+    sound.bell(false, 1, true); play(0.5); play(2, true); // paused: it lets go
+    expect(struck(() => play(2))).toBe(0);
   });
   it('rings by itself during farebrems, until the tram stands', () => {
     tram.v = 10; tram.farebrems = true;
@@ -154,5 +167,7 @@ describe('sound', () => {
 it.skipIf(!existsSync('public/map/network.json'))('has a recording for every stop, and for every end of a line', () => {
   const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8'));
   const files = [...net.stops.map((s) => voiceFile(s.name, false)), ...net.lines.flatMap((l) => l.dirs.map((d) => voiceFile(net.stops[d.stops.at(-1)!].name, true)))];
-  expect([...new Set(files)].filter((f) => !existsSync(`public/voice/${f}`))).toEqual([]);
+  expect([...new Set(files)].filter((f) => !existsSync(`public/voice/${f}`) && !UNRECORDED.includes(f))).toEqual([]);
+  // The list of stops still waiting for a recording holds only stops, none of them the end of a line, and none recorded since.
+  for (const f of UNRECORDED) { expect(files, f).toContain(f); expect(f.endsWith('-end.m4a'), f).toBe(false); expect(existsSync(`public/voice/${f}`), f).toBe(false); }
 });

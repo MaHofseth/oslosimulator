@@ -2,7 +2,7 @@ import type { Link, StopSite } from '../map';
 import { buildTimetable } from './autopilot';
 import { same, type Network } from './network';
 import { RailPath, type Facing } from './railpath';
-import { Tram, TRAM, type Drive, type Weather } from './tram';
+import { SHUNTING, Tram, TRAM, type Drive, type Weather } from './tram';
 import type { Mode, PointsAhead, Pose, StopAhead } from './types';
 
 /** Signal 1088: S, S with a dash (go is next), a bar, and a dash alone (stop is next: pass only if too close to stop). */
@@ -138,7 +138,7 @@ export class Service {
   }
   /** Positive = the marker is still ahead. With no stop ahead, the distance to the end of the path. */
   get toStop(): number { return (this.current?.s ?? this.path.end) - this.tram.s; }
-  get limit(): number { return this.path.limitOver(this.tram.s - this.tram.type.length, this.tram.s); }
+  get limit(): number { const l = this.path.limitOver(this.tram.s - this.tram.type.length, this.tram.s); return this.tram.rear ? Math.min(l, Math.round(SHUNTING * 3.6)) : l; }
   /** Seconds behind (+) or ahead (-) of the timetable, judged at the next stop. */
   get delay(): number {
     const due = this.mode.kind === 'line' ? this.timetable[this.next] : undefined;
@@ -230,7 +230,13 @@ export class Service {
   }
 
   /** For after changing ends: the track it came along belongs to those that come the other way, so the points ahead are set for its own. */
-  ownTrack(): void { const f = this.facing; if (f) this.setPoints(this.network.prefer(this.path.arriving(f))); }
+  ownTrack(): void {
+    const f = this.facing;
+    if (f) return this.setPoints(this.network.prefer(this.path.arriving(f)));
+    // Further off, as from the end of the track at Jar back to Øraker: the first points ahead, all the same.
+    const far = this.path.facing.find((x) => x.s > this.tram.s), way = far && this.network.prefer(this.path.arriving(far));
+    if (far && way !== this.path.chosen(far)) this.path.choose(far, way!, this.tram.s);
+  }
 
   /** Fast travel (travel.ts): the tram now stands with its front at `front` on a path laid out afresh, doors shut. */
   relocate(start: Link, front: number, route?: Link[]): void {

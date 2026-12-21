@@ -61,7 +61,8 @@ export class CityGround implements Ground {
     if (deck !== undefined) return deck;
     const t = this.terrain(x, z);
     if (t === undefined || t - y > STEP) return undefined; // not loaded yet, or the wall of a tunnel
-    if ((ceiling(x, z, t) ?? Infinity) < t + LOW) return undefined;
+    const lid = ceiling(x, z, t);
+    if (lid !== undefined && lid < t + LOW) return y > lid ? deckHeight(x, z, lid + 1) : undefined; // over a low bridge it comes down on it, under one there is no way on
     // Off the side of a bridge: there is a parapet.
     return y - t > STEP && this.over(x, z, y) ? undefined : t;
   }

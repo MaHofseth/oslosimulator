@@ -19,6 +19,7 @@ import { built, land } from './land';
 import { Scenery } from './scenery';
 import { plots, sidewalks, type Laid, type Town } from './sidewalks';
 import { footing, mesh, Walks, type Footing } from './sidewalks/walks';
+import { reserved, verges } from './street/eufemia';
 import { lay } from './street/lay';
 import { marks } from './street/marks';
 import { driven } from './street/roads';
@@ -120,8 +121,9 @@ async function chunk(id: number, key: string, weather: Weather): Promise<void> {
   const own = walksOf(cell), { strips } = own, feet = footing(strips, x0, z0, size), known = !!data?.garden, paved = new Walks();
   paved.open(size, () => {}); paved.add(key, feet);
   const onStreet = (x: number, z: number): boolean => local(x, z).road(x, z, 0.4) || paved.rise(x, z) > 0;
-  if (data?.hedges) add('facade', hedges(data.hedges, x0, z0, size, { height: drawn, street: onStreet, house: surroundings.building, rails: (x, z) => tracks.distance(x, z), platform: (x, z) => tracks.platform(x, z) }));
-  const forests = trees([{ at: data?.trees ?? [], spruce: 0, mapped: 1 }, { at: extra.trees, spruce: 0.35 }, { at: extra.wood, spruce: 0.7 }], x0, z0, size, (x, z) => fortress(x, z) ?? height(x, z), tracks, (x, z, mapped) => built(x, z) || surroundings.building(x, z) || (known && !mapped && onStreet(x, z)), data?.garden);
+  const sown = [...(data?.hedges ?? []), ...verges(x0, z0, size)]; // and those along the tracks in Dronning Eufemias gate
+  if (sown.length) add('facade', hedges(sown, x0, z0, size, { height: drawn, street: onStreet, house: surroundings.building, rails: (x, z) => tracks.distance(x, z), platform: (x, z) => tracks.platform(x, z) }));
+  const forests = trees([{ at: data?.trees ?? [], spruce: 0, mapped: 1 }, { at: extra.trees, spruce: 0.35 }, { at: extra.wood, spruce: 0.7 }], x0, z0, size, (x, z) => fortress(x, z) ?? height(x, z), tracks, (x, z, mapped) => built(x, z) || surroundings.building(x, z) || (known && !mapped && onStreet(x, z)) || reserved(x, z), data?.garden); // areas/eufemia.ts draws those
   add('walk', mesh(strips, x0, z0, drawn));
   const beds = (tracks.touching.get(key) ?? []).filter((r) => !tracks.net.edges[r.edge].depot).flatMap((r) => split(r, tracks, (x, z) => local(x, z).street(x, z))).flatMap((b) => (b.kind === 'street' ? [b.p] : []));
   add('mark', lay(marks(key, { size, cells: terrain.cells, lines: fixed.lines, height: drawn, tracks, laid: own, beds }), x0, z0, (x, z) => { const y = terrain.drawn(x, z); return y === undefined ? y : land(x, z, y); }));

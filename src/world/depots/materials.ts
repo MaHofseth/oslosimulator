@@ -78,6 +78,8 @@ export class Materials {
     const plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
     this.all = {
       plain, small: plain, inner: this.inner, roof: this.roof, setts: this.setts, asphalt: this.asphalt,
+      // Drawn over the paving it lies a centimetre above, whatever the distance.
+      groove: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
       brick: new THREE.MeshStandardMaterial({ map: bricks(), vertexColors: true, roughness: 0.95 }),
       glass: rooms(new THREE.MeshStandardMaterial({ map: panes(), vertexColors: true, roughness: 0.35, metalness: 0.1 }), { pane: 'smoothstep(.1, .2, (diffuseColor.b - diffuseColor.r) / (diffuseColor.b + .02))', many: 0.75 }),
       glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),

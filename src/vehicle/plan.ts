@@ -96,6 +96,8 @@ export interface Plan {
   readonly inside: number;
   /** A cab at one end only: to go back, the whole tram is turned round. */
   readonly oneWay: boolean;
+  /** Where one stands at the small desk at the other end of such a tram, to shunt it back from there: as `eye`, seen from the front. */
+  readonly shunt?: readonly [x: number, d: number];
   /** Height of the floor over the rails. */
   floor(x: number, back: number): number;
 }

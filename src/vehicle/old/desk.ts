@@ -18,8 +18,8 @@ export interface Item extends CabControl {
   /** Metres, where it is not as big as most; a switch's is that of the metal plate behind it, and 0 for none. */
   w?: number; h?: number; round?: boolean;
 }
-/** An instrument: a dial in a square frame, a white meter with its needle hinged at the foot, or a lit green display. */
-export interface Gauge { show: 'speed' | 'pull' | 'press'; look: 'dial' | 'meter' | 'display'; face: string; u: number; v: number; w: number; h: number }
+/** An instrument: a dial in a square frame, a white meter with its needle hinged at the foot, or a lit green display. A `round` dial sits in a ring instead. */
+export interface Gauge { show: 'speed' | 'pull' | 'press' | 'volt'; look: 'dial' | 'meter' | 'display'; face: string; u: number; v: number; w: number; h: number; round?: boolean }
 /** A small stick in a rubber boot, with something to do on either side. It stays over while `keeps` says so. */
 export interface Stick { id: string; face: string; u: number; v: number; tall: number; boot: string; ways: readonly [CabControl, CabControl]; keeps?: 'turn' }
 /** An opening in the body round the cab, as metres round the nose and height. */
@@ -40,8 +40,12 @@ export interface DeskPlan {
   faces: Record<string, Plate>; items: readonly Item[]; gauges: readonly Gauge[]; sticks: readonly Stick[];
   /** The controller's hinge, on the shelf to the left; where one presses to let go of it; and the red button for an emergency stop. */
   pivot: THREE.Vector3; neutral: { face: string; u: number; v: number }; stop: { face: string; u: number; v: number; r: number };
-  /** The screen that was added in the last years. */
-  added: Omit<Plate, 'art'>;
+  /** Where the controller does not stand upright: how far it leans from upright towards the driver, and how far it is turned; and a ball other than the usual one, so far out from the hinge. */
+  tilt?: readonly [lean: number, yaw: number]; knob?: { r: number; reach: number };
+  /** The screen that was added in the last years, where there is one. */
+  added?: Omit<Plate, 'art'>;
+  /** A desk with no cab round it, in among the seats: no sun blind, pedals or walls of its own. Its panels stand in frames as in a cab. */
+  bare?: boolean;
   /** Plain boxes that the panels stand on, also seen from outside: width, height, depth, colour and middle. */
   stands: readonly (readonly [w: number, h: number, d: number, hex: string, x: number, y: number, z: number])[];
   /** All else round the driver, and what is printed on the panels besides the buttons' shadows. */
@@ -67,6 +71,11 @@ const DOES: Record<string, [action: string, label: string, more?: Partial<Item>]
   doorsLeft: ['doors:left', 'Aktivere venstre dører: release the left doors'], doorsRight: ['doors:right', 'Aktivere høyre dører: release the right doors'], doorsOpen: ['doors:open', 'Åpne dører: open doors (D)'], doorsClose: ['doors:close', 'Lukke dører: close doors (D)'],
   washer: ['cab:washer', 'Vindusspyler: washes the windscreen', { hold: true }], wiper: ['cab:wiper', 'Vindusvisker: wiper off, interval, slow, fast', { text: 'VISK' }], lights: ['cab:lights', 'Utvendig lys: headlights off, low or high beam', { text: 'LYS' }], saloon: ['cab:saloon', 'Kupélys: passenger light', { text: 'KUPÉ' }],
   dim: ['cab:dim', 'Dimmer: light of the instruments'], key: ['KeyR', 'Retningsvelger: change ends (R)'], blind: ['cab:blind', 'Solskjerm: sun blind down or up', { text: 'SOL' }],
+  // Only on the SL95's desk.
+  high: ['cab:high', 'Fjernlys: lit with the high beam', { text: 'FJERN' }], dead: ['cab:dead', 'Strømløs: lit while there is no power from the wire', { text: '0 V' }], sos: ['cab:sos', 'SOS: lit while the emergency brake is on', { text: 'SOS' }],
+  park: ['cab:park', 'Holdebrems: let go of the parking brake', { text: 'P' }], outside: ['cab:outside', 'Høyttaler ute: the speaker outside', { text: 'UTE' }], steps: ['cab:steps', 'Trinnlys: light over the steps and the tray', { text: 'TRINN' }],
+  intercom: ['cab:intercom', 'Intercom: talk to the other end', { text: 'INT' }], door1: ['KeyD', 'Dør 1: open or close the doors (D)', { text: '1' }],
+  leftKey: ['doors:left', 'Dørhendel venstre: release the left doors'], doorLever: ['doors:right', 'Dørhendel høyre: release the right doors'],
 };
 export const put = (face: string, id: string, u: number, v: number, colour: Colour, more: Partial<Item> = {}): Item => { const [action, label, own] = DOES[id]; return { id, face, u, v, kind: 'button', colour, action, label, ...own, ...more }; };
 export const lamp = (face: string, id: string, u: number, v: number, colour: Colour, w: number, h: number): Item => put(face, id, u, v, colour, { kind: 'lamp', w, h });
@@ -85,7 +94,7 @@ export const plate = (x: number, y: number, z: number, back: number, yaw: number
 /** The printed page with all panels, then a dark and a lit picture of every button. */
 export const PAGE = [1024, 1024] as const, CAPS = { y: 744, size: 56 };
 /** Pictures that change: the speed and the two smaller instruments, and the little screen that was added later. */
-export const LIVE = [768, 384] as const, DIAL: Rect = [0, 0, 384, 384], DISPLAY: Rect = [0, 0, 384, 216], PULL: Rect = [390, 0, 186, 186], PRESS: Rect = [390, 192, 186, 186];
-export const rectOf = (g: Gauge): Rect => (g.show === 'pull' ? PULL : g.show === 'press' ? PRESS : g.look === 'display' ? DISPLAY : DIAL);
+export const LIVE = [768, 384] as const, DIAL: Rect = [0, 0, 384, 384], DISPLAY: Rect = [0, 0, 384, 216], PULL: Rect = [390, 0, 186, 186], PRESS: Rect = [390, 192, 186, 186], VOLT: Rect = [582, 0, 186, 186];
+export const rectOf = (g: Gauge): Rect => (g.show === 'pull' ? PULL : g.show === 'press' ? PRESS : g.show === 'volt' ? VOLT : g.look === 'display' ? DISPLAY : DIAL);
 export const SLOW = [512, 320] as const;
-export const lever = (p: DeskPlan): THREE.Matrix4 => at(p.pivot.x, p.pivot.y - 0.01, p.pivot.z);
+export const lever = (p: DeskPlan): THREE.Matrix4 => at(p.pivot.x, p.pivot.y - 0.01, p.pivot.z, p.tilt?.[0] ?? 0, p.tilt?.[1] ?? 0);

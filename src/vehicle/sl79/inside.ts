@@ -10,7 +10,7 @@ export const SL79_INSIDE: Fittings = {
       if (s > 0 && SL79.doors.some((q) => q.section === i && Math.abs(q.d - d) < q.leaf + 0.6)) continue;
       m.box(0.08, 0.14, 0.9, '#9ea3a0', s * (HALF - 0.08), FLOOR + 0.12, z(d)).box(0.02, 0.03, 0.12, '#1b1e20', s * (HALF - 0.05), 2.53, z(d));
     }
-    if (i) m.box(1.5, 0.03, 0.2, '#2c5fae', -0.2, FLOOR + 1.12, z(LENGTH - 0.3));
+    if (i) m.box(1.38, 0.03, 0.2, '#2c5fae', -0.26, FLOOR + 1.12, z(LENGTH - 0.3)); // along the last bench, up to the desk in the corner
     else m.box(0.3, 0.22, 0.02, '#f3f4ef', -0.8, 1.95, z(2.19)).box(0.24, 0.06, 0.022, '#c8322b', -0.8, 2.0, z(2.19)).box(0.1, 0.42, 0.1, '#c8322b', 0.02, FLOOR + 0.35, z(2.25));
   },
 };

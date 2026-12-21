@@ -40,6 +40,8 @@ const SLIP_LOSS = 0.9, SETTLED = 15 / 3.6, SCATTERED = 50 / 3.6;
 const SAND_TIME = 3, SAND_REST = 20, SAND_RAMP = 0.2;
 const G = 9.81;
 const NOTCHES = 5;
+/** From the small desk at the back of a tram with one cab it only shunts: traction is cut above this. */
+export const SHUNTING = 15 / 3.6;
 
 /** Friction with `sand` from 0 (none) to 1 (all there is). */
 const friction = (weather: Weather, v: number, sand: number): number =>
@@ -63,6 +65,8 @@ export class Tram {
   boost = false;
   /** Super brake: the same joke the other way. Wins over the boost. */
   superbrake = false;
+  /** Driven from the small desk at the back, where a tram with one cab has one. Its front on the track is then its rear end. */
+  rear = false;
   doorsOpen = false;
   /** How far open the doors are, 0 to 1. No traction until they are shut. */
   doors = 0;
@@ -95,7 +99,7 @@ export class Tram {
     this.s = s;
     this.v = this.a = this.effort = this.doors = this.sandLevel = this.sandLeft = this.sandRest = 0;
     this.notch = -NOTCHES;
-    this.farebrems = this.emergency = this.boost = this.superbrake = this.doorsOpen = this.slipping = this.sanding = this.overspeed = false;
+    this.farebrems = this.emergency = this.boost = this.superbrake = this.doorsOpen = this.slipping = this.sanding = this.overspeed = this.rear = false;
   }
 
   /** The sanding button. Says whether any sand came. */
@@ -117,7 +121,7 @@ export class Tram {
     // Interlock: no traction until the doors are shut, and the brake is held on.
     const shut = !this.doorsOpen && this.doors === 0, danger = this.emergency || this.farebrems;
     const boost = this.boost && !this.superbrake && shut && this.v < type.boostTop;
-    this.overspeed = this.v > type.topSpeed + (this.overspeed ? 0 : 1 / 3.6);
+    this.overspeed = this.v > (this.rear ? Math.min(type.topSpeed, SHUNTING) : type.topSpeed) + (this.overspeed ? 0 : 1 / 3.6);
     const notch = !shut ? Math.min(this.notch, -2) : this.overspeed && !this.boost ? Math.min(this.notch, 0) : this.notch;
 
     const mid = this.s - type.length / 2, slope = -G * this.track.grade(mid);

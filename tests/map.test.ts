@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChunkData, EdgeData, Link, NetworkData } from '../src/map';
-import { voiceFile } from '../src/voicefile';
+import { UNRECORDED, voiceFile } from '../src/voicefile';
 import { suburban } from '../src/sim/rules';
 
 const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8'));
@@ -293,7 +293,7 @@ describe('rules of the line', () => {
 
 describe('announcements', () => {
   it('has a recording for every stop and every terminus', () => {
-    for (const { name } of stops) expect(existsSync(`public/voice/${voiceFile(name, false)}`), name).toBe(true);
+    for (const { name } of stops) if (!UNRECORDED.includes(voiceFile(name, false))) expect(existsSync(`public/voice/${voiceFile(name, false)}`), name).toBe(true);
     for (const d of lines.flatMap((l) => l.dirs)) { const { name } = stops[d.stops.at(-1)!]; expect(existsSync(`public/voice/${voiceFile(name, true)}`), name).toBe(true); }
   });
 });

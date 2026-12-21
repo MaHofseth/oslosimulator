@@ -121,6 +121,7 @@ export class Network {
     const cost = exits.map((l) => Math.abs(this.veer(from, l))
       + (this.run[key(l)] < DEAD_END ? 100 : 0)
       + (this.edge(l).depot && !this.edge(from).depot ? 10 : 0) // never wander into a depot
+      + (this.edge(l).metro && !this.edge(from).metro ? 20 : 0) // nor out onto the metro: at Øraker the points lie for the end of line 13
       + (wrong(l) && !wrong(from) ? 10 : 0)); // nor onto the oncoming track
     return cost.indexOf(Math.min(...cost));
   }
@@ -142,8 +143,9 @@ export class Network {
     let before = from, at = to;
     for (let d = 0; d < 5000;) {
       if (depot(at) && !depot(before)) return depot(at)!;
-      // Against the traffic no stops apply, but those passed still tell where the track leads.
-      const stop = this.stopsOn(at)[0] ?? (this.edge(at).way === -at.dir ? this.stopsOn(flip(at)).at(-1) : undefined);
+      // Against the traffic no stops apply, but those passed still tell where the track leads. Not on the metro, where a tram
+      // on the wrong track is only going back: from the end of line 13 at Øraker the track goes on to Jar that way.
+      const stop = this.stopsOn(at)[0] ?? (this.edge(at).way === -at.dir && !this.edge(at).metro ? this.stopsOn(flip(at)).at(-1) : undefined);
       if (stop) return stop.name;
       const exits = this.exits(at);
       if (!exits.length) break;

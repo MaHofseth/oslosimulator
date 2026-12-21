@@ -43,6 +43,8 @@ export interface EdgeData {
   depot?: DepotId;
   tunnel?: boolean;
   bridge?: boolean;
+  /** Metro track, off the street: Kolsåsbanen to Jar and the link to it from Øraker. It has a third rail; the game hangs the trams' wire over it all the same. */
+  metro?: boolean;
   /**
    * Edges a tram can physically continue onto at each end; anything else is a crossing or too sharp.
    * Ordered left to right as seen by a driver arriving at that end.

@@ -6,7 +6,9 @@ import { CUTOUT, OSLOS, HALL, RAILWAY, STAGES, along, fences, floor, level, port
 import { cross } from '../src/world/areas/oslos/platform';
 import { MASSES } from '../src/world/areas/oslos/station';
 import { CAR, GAP, HALF, HIGH, PARKED, RUNS, long, stance } from '../src/world/areas/oslos/trains';
-import { DECKS, Deck, deckHeight } from '../src/world/decks';
+import { CityGround } from '../src/car/ground';
+import { Car, IDLE } from '../src/car/physics';
+import { DECKS, Deck, KERB, deckHeight, out } from '../src/world/decks';
 import { faceted } from '../src/world/terrain';
 
 const read = (name: string): unknown => JSON.parse(readFileSync(new URL(`../public/map/${name}.json`, import.meta.url), 'utf8'));
@@ -74,6 +76,46 @@ describe('what goes over the railway', () => {
   });
   it('is known to whoever drives or walks', () => {
     for (const d of decks) { const l = d.length / 2, q = d.at(l); expect(DECKS.some((k) => k.plan === d.plan || k.plan.name === d.plan.name), d.plan.name).toBe(true); expect(deckHeight(q.x, q.z, q.y)).toBeCloseTo(q.y, 0); }
+  });
+  it('reaches from Nylandsbrua up into the roundabout, with no gap to fall through', () => {
+    // The carriageways between them as the map has them: out of the roundabout and on down Nylandsbrua, and up from Nylandsbrua into it.
+    for (const way of [[1657, 705, 1656, 713, 1655, 721, 1653, 737, 1651, 759], [1661, 750, 1664, 741, 1665, 736, 1667, 732, 1669, 727, 1672, 724, 1674, 720, 1680, 713]]) {
+      let y = deckHeight(way[0], way[1], 10)!; expect(y).toBeGreaterThan(8.5);
+      for (let i = 2; i < way.length; i += 2) {
+        const n = Math.ceil(Math.hypot(way[i] - way[i - 2], way[i + 1] - way[i - 1]) / 0.5);
+        for (let k = 1; k <= n; k++) { const x = way[i - 2] + ((way[i] - way[i - 2]) * k) / n, z = way[i - 1] + ((way[i + 1] - way[i - 1]) * k) / n, h = deckHeight(x, z, y); expect(h, `road at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeDefined(); expect(Math.abs(h! - y), `step at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.35); expect(drawn(x, z), `ground at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(h! - 1.5); y = h!; }
+      }
+    }
+    // Nor beside the slip road from Vaterland, which joins it there without a railing.
+    const slip = decks.find((d) => d.plan.name === 'Slip road on Nylandsbrua')!;
+    for (const q of slip.stations) if (q.z > 710) { const [x, , z] = out(q, -q.l - 0.3); expect(decks.some((d) => d !== slip && !!d.find(x, z) && Math.abs(d.find(x, z)!.y - q.y) < 0.3), `beside the slip road at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true); }
+  });
+  it('can be driven all over by the van, round the roundabout and over every join, without falling through or sinking in', () => {
+    const ground = new CityGround(net, [], drawn), mine = DECKS.filter((d) => /^(Nylandsbrua|Nylandsveien|Roundabout on Nylandsbrua|Slip road on Nylandsbrua)/.test(d.plan.name));
+    for (const d of DECKS) { const low = Math.min(...d.stations.map((q) => q.y)) - 14; d.walls(ground.walls, net, () => low); }
+    /** What is drawn at a place: the ground, the roads, the kerbs on their edge beams, and the island. */
+    const drawnAt = (x: number, z: number): number[] => [drawn(x, z), ...DECKS.flatMap((d) => {
+      const f = d.find(x, z, d.beam), i = d.island(x, z), q = f && d.at(f.s);
+      return [...(i ? [i.top] : []), ...(f && q ? [Math.abs(f.side) <= (f.side < 0 ? q.l : q.r) ? f.y : f.y + KERB] : [])];
+    })];
+    const wrong: string[] = []; let driven = 0;
+    for (const d of mine) for (const back of [false, true]) for (let off = -9; off <= 9; off += 3) {
+      if (d.stations.every((q) => off < -q.l - 2 || off > q.r + 2)) continue;
+      // Along its line, `off` to the right, coming out to it from the middle over the first 12 m.
+      const l = back ? [...d.stations].reverse() : d.stations, path = l.map((q, i) => { const o = (back ? -off : off) * Math.min(1, (i * 3) / 12), [x, , z] = out(q, o); return [x, z]; });
+      const car = new Car(ground), [x0, z0] = path[0], [x1, z1] = path[2]; car.place(x0, deckHeight(x0, z0, l[0].y) ?? l[0].y, z0, Math.atan2(-(x1 - x0), -(z1 - z0)));
+      let j = 0, top = car.y;
+      for (let t = 0, end = path.length * 12; t < end && j < path.length - 3; t++) {
+        let bd = Infinity; for (let k = j; k < Math.min(path.length, j + 10); k++) { const e = Math.hypot(path[k][0] - car.x, path[k][1] - car.z); if (e < bd) { bd = e; j = k; } }
+        const g = path[Math.min(path.length - 1, j + 2)]; let e = Math.atan2(-(g[0] - car.x), -(g[1] - car.z)) - car.yaw; e -= Math.round(e / (2 * Math.PI)) * 2 * Math.PI;
+        const was = car.airborne; car.step(0.05, { ...IDLE, gas: car.speed < 7 ? 1 : 0, turn: Math.max(-1, Math.min(1, -e * 3)) }); driven += car.speed * 0.05;
+        if (car.airborne && !was) top = car.y; else if (!car.airborne && was && top - car.y > 0.8) wrong.push(`fell ${(top - car.y).toFixed(1)} m to ${car.x.toFixed(1)}, ${car.z.toFixed(1)} on ${d.plan.name} ${off}`);
+        const err = Math.min(...drawnAt(car.x, car.z).map((h) => Math.abs(h - car.y)));
+        if (!car.airborne && err > 0.2) wrong.push(`${err.toFixed(2)} m off what is drawn at ${car.x.toFixed(1)}, ${car.z.toFixed(1)} on ${d.plan.name} ${off}`);
+      }
+    }
+    expect(wrong.slice(0, 12)).toEqual([]);
+    expect(driven, 'metres driven, but for where a railing stops it').toBeGreaterThan(5000);
   });
   it('does not reach the rails of the tram, but for Geitabru which they lie on', () => {
     for (const p of tram) for (const d of decks) { const f = d.find(p.x, p.z, 1.6); if (!f) continue; if (d.plan.name === 'Geitabru') expect(Math.abs(f.y - p.y), `at ${p.x}, ${p.z}`).toBeLessThan(0.25); else expect(Math.abs(f.y - p.y), `${d.plan.name} at ${p.x}, ${p.z}`).toBeGreaterThan(4.5); }

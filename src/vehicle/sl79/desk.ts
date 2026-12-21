@@ -72,7 +72,7 @@ export const DESK: DeskPlan = {
     // To the right a low black box with bolts, where the ticket machine stood.
     round(0.13, 1.42 - FLOOR, 0.42, '#1a1c1d', at(0.49, (1.42 + FLOOR) / 2, -0.4), 0.012); round(0.11, 0.07, 0.2, '#232628', at(0.49, 1.45, -0.42), 0.01); for (const z of [-0.56, -0.24]) to.add(new THREE.CylinderGeometry(0.009, 0.009, 0.006, 6), METAL, at(0.49, 1.424, z));
     // On the pillar to the left: the radio above the small screen, its handset, and a microphone on a bent stalk.
-    const post = p.added.m;
+    const post = p.added!.m; // this desk has one
     round(0.17, 0.06, 0.035, BLACK, post.clone().multiply(at(0.01, 0.125, -0.012)), 0.008); to.add(new THREE.BoxGeometry(0.07, 0.036, 0.002), '#b9c4dc', post.clone().multiply(at(-0.03, 0.125, 0.0065)));
     for (let i = 0; i < 12; i++) to.add(new THREE.BoxGeometry(0.009, 0.007, 0.003), '#4d5357', post.clone().multiply(at(0.03 + (i % 4) * 0.0135, 0.142 - Math.floor(i / 4) * 0.0135, 0.0065)));
     round(0.045, 0.17, 0.035, '#1b1d1e', post.clone().multiply(at(0.16, 0.2, -0.05, 0, 0, 0.1)), 0.014); to.rod([-0.6, 1.5, -0.78], [-0.56, 2.3, -0.8], 0.016, BLACK, 8).rod([-0.57, 1.9, -0.78], [-0.52, 1.92, -0.69], 0.012, BLACK, 6);

@@ -24,7 +24,8 @@ function placeStop(run, at, outline) {
   return { edge: front.edge, dir: front.dir, s: r1(front.s), from: cut[0], to: cut[1], side, outline };
 }
 
-export function buildStops({ index, routes }, geo, graph) {
+/** `own` gives the platform of a stop by hand (OSM node -> way), where it is too long for its corners to be near the marker. */
+export function buildStops({ index, routes }, geo, graph, own = new Map()) {
   const { edges, paths } = graph, stops = [], lines = new Map(), used = new Map(), notes = [];
   const shape = (e) => (e?.type === 'way' ? geo.line(e) : e?.type === 'relation' ? geo.polygons(e)[0]?.outer : undefined);
   const add = (stop, ref) => {
@@ -83,7 +84,7 @@ export function buildStops({ index, routes }, geo, graph) {
     for (const dir of e.way ? [e.way] : [1, -1]) {
       const back = extend([], 60, { edge: i, dir: -dir }).map(other).reverse(), on = extend([{ edge: i, dir }], 60, { edge: i, dir });
       const run = new Run(edges, [...back, { edge: i, dir }, ...on]), hit = run.locate(geo.pos(id), run.offs[back.length], run.offs[back.length + 1]);
-      const near = findPlatform(t.name, geo.pos(id), run, hit.s);
+      const mine = own.has(id) && index.get(`way/${own.get(id)}`), near = mine ? { e: mine, p: shape(mine) } : findPlatform(t.name, geo.pos(id), run, hit.s);
       const n = stops.length;
       add({ name: t.name.replace(/ \([A-Z]\)$/, ''), ...placeStop(run, hit.s, near?.p), shelter: near?.e.tags.shelter === 'yes' || undefined });
       if (stops.length > n) notes.push(`extra stop ${t.name} on edge ${i} dir ${dir}`);
@@ -197,6 +198,13 @@ export function buildSignals(edges, chains, stops, index, geo) {
   }
   return signals.sort((a, b) => a.edge - b.edge || a.s - b.s);
 }
+
+/**
+ * From the end of line 13 at Øraker through the Øraker tunnel to Kolsåsbanen, and on to Jar (docs/metro-plan.md, step 1), by OSM way. The link is
+ * mapped as disused since the trams stopped going on to Jar, and Kolsåsbanen as metro; both are laid for free roam. Kolsåsbanen has a third rail and
+ * the link a wire: the game hangs the wire all the way to Jar. `stops` are the stop positions at Jar with the platform beside each.
+ */
+export const JAR = { ways: [1463653675, 1577653347, 136445294, 136445293, 93046642, 136450003, 136450004, 136449999, 136450007, 257333434], stops: { 25713750: 112089059, 1256626227: 112089079 } };
 
 // Chosen by hand from OSM: which buildings are halls, and heights where none are mapped.
 const DEPOTS = [

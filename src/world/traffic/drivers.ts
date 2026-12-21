@@ -32,7 +32,7 @@ export interface Surroundings {
   barriers?: readonly { x: number; z: number; dx: number; dz: number; arm: number; side?: number }[];
   /** Metres to the middle of the nearest track, or more than 4 m away. */
   rails?(x: number, z: number): number;
-  /** Places on the rails where somebody may have left a scooter. */
+  /** Places on the rails, where nobody parks scooters. */
   tracks: readonly Spot[];
 }
 export type Kind = 'car' | 'van' | 'scooter' | 'bike';
@@ -67,7 +67,7 @@ export interface Met extends Contact { what: Thing; at: number; vx: number; vz: 
 /** Somebody thrown off a scooter: up, then down under a parachute, and on their feet again. */
 export interface Rider { x: number; y: number; z: number; yaw: number; color: number; vx: number; vy: number; vz: number; age: number; landed: boolean }
 
-export const CARS = 80, ROLLING = 40, PARKED = 60, STRAYS = 5;
+export const CARS = 80, ROLLING = 40, PARKED = 60;
 const NEAR = 170, FAR = 360, GONE = 430;
 /** Metres within which bicycles stand about, and beyond which a place forgets that one of them was taken. */
 export const BIKES = 190;
@@ -168,14 +168,6 @@ export class Drivers {
       if (rentals < PARKED) rentals += this.park(x, z, streets);
     }
     if (seen) this.filled = true;
-    // Now and then one is left between the rails.
-    if (this.parked.filter((p) => p.group < 0).length < STRAYS && this.env.tracks.length) for (let i = 0; i < 12; i++) {
-      const p = this.env.tracks[Math.floor(this.random() * this.env.tracks.length)], d = Math.hypot(p.x - eye.x, p.z - eye.z);
-      if (d < near + 40 || d > FAR || this.env.height(p.x, p.z) === undefined || this.parked.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 50)) continue;
-      const lying = this.random() < 0.6;
-      this.parked.push({ kind: 'scooter', color: this.random(), x: p.x + this.random() - 0.5, y: p.y + (lying ? 0.12 : 0), z: p.z + this.random() - 0.5, yaw: this.random() * 7, pitch: 0, roll: lying ? 1.45 : 0.12, group: -1 });
-      break;
-    }
   }
 
   private enter(kind: Kind, x: number, z: number, streets: readonly Street[], tram: TramView, van?: VanView): void {
@@ -189,14 +181,20 @@ export class Drivers {
     };
     const p = this.place(m);
     if (this.env.blocked(p.x, p.z) || this.env.height(p.x, p.z) === undefined) return;
+    // Where the street is a bridge, on it: a bicycle keeps to the right, and the right of a wide street may be off the deck, or on the pavement beside it.
+    let on: number | undefined;
+    if (small(kind)) {
+      const [ax, az, dx, dz] = line(street, seg, dir), deck = this.env.bridge?.(ax + dx * t, az + dz * t, dx, dz, street.low);
+      if (deck !== undefined && Math.abs((on = this.env.height(p.x, p.z, deck) ?? -Infinity) - deck) > 0.5) return;
+    }
     if (this.movers.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 14) || [tram, ...this.others].some((t) => [...t.body, ...t.ahead].some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 9)) || (van && Math.hypot(van.x - p.x, van.z - p.z) < 18)) return;
-    m.y = this.env.bridge?.(p.x, p.z, p.dx, p.dz, street.low) ?? this.env.height(p.x, p.z)!;
+    m.y = this.env.bridge?.(p.x, p.z, p.dx, p.dz, street.low) ?? on ?? this.env.height(p.x, p.z)!;
     m.v = m.cruise; m.hx = p.dx; m.hz = p.dz; m.lx = p.x; m.lz = p.z; m.rx = p.x - p.dx * BASE; m.rz = p.z - p.dz * BASE;
     this.settle(m, p.x, p.z);
     this.movers.push(m);
   }
 
-  /** Two to four rental scooters by the kerb, one of them often on its side. */
+  /** Two to four rental scooters by the kerb, all on their stands. */
   private park(x: number, z: number, streets: readonly Street[]): number {
     const at = closest(streets, x, z, 60);
     if (!at) return 0;
@@ -210,8 +208,7 @@ export class Drivers {
     for (let i = 0; i < n; i++) {
       const px = bx + dx * i * 0.75, pz = bz + dz * i * 0.75, y = this.env.height(px, pz);
       if (y === undefined || this.env.blocked(px, pz) || (this.env.rails?.(px, pz) ?? Infinity) < 3) continue;
-      const lying = this.random() < 0.15;
-      this.parked.push({ kind: 'scooter', color, x: px, y: y + (lying ? 0.12 : 0), z: pz, yaw: yaw + (this.random() - 0.5) * 0.3, pitch: 0, roll: lying ? 1.45 : 0.12, group: 1 }); put++;
+      this.parked.push({ kind: 'scooter', color, x: px, y, z: pz, yaw: yaw + (this.random() - 0.5) * 0.3, pitch: 0, roll: 0.12, group: 1 }); put++;
     }
     return put;
   }

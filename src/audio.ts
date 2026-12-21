@@ -2,7 +2,8 @@ import { CarSound, type CarHeard } from './car/sound';
 import { RideSound, type RideHeard } from './ride/sound';
 import { ShopMusic } from './shop/music';
 import type { Tram, Weather } from './sim/tram';
-import { voiceOf } from './vehicle/voice';
+import type { Drive } from './sim/tram';
+import { voiceOf, type Beep, type Partial } from './vehicle/voice';
 import { voiceFile } from './voicefile';
 
 /** Everything is synthesised here except the stop announcements, which are recorded by tools/voice.mjs. */
@@ -15,6 +16,15 @@ export class Sound {
   private growl!: { filter: BiquadFilterNode; gain: GainNode };
   private roll!: { filter: BiquadFilterNode; gain: GainNode };
   private squeal!: { osc: OscillatorNode; gain: GainNode };
+  /** The discs at the end of a stop. */
+  private grind!: { filter: BiquadFilterNode; gain: GainNode };
+  /** The type of tram last driven, whose bell the B key rings; and how fast it went a frame ago, to hear it come to a stand. */
+  private driven?: Drive;
+  private was = 0;
+  /** An old bell's button is held: when it pings next. */
+  private pinging = false;
+  private pingAt = 0;
+  private braked = false;
   private rain!: GainNode;
   private noise?: AudioBuffer;
   /** Everything that sounds all the time, of the tram and of the fagleder's car. Only one of them is let through. */
@@ -25,6 +35,10 @@ export class Sound {
   private bike!: RideSound;
   private music!: ShopMusic;
   private hooter!: GainNode;
+  /** Its two tones, retuned for a train that has a horn of its own. */
+  private hornTones: OscillatorNode[] = [];
+  /** The metro's horn on the bell's button: when it began, and whether the button is still held; `short` for one quick blast. */
+  private blast?: { at: number; held: boolean; short: boolean };
   private sand!: GainNode;
   /** Another tram going by. */
   private passing!: { filter: BiquadFilterNode; gain: GainNode; osc: OscillatorNode };
@@ -82,16 +96,17 @@ export class Sound {
     const sg = gain(this.train), so = ctx.createOscillator();
     so.type = 'sawtooth'; so.frequency.value = 1900; so.connect(sg); so.start();
     this.squeal = { osc: so, gain: sg };
+    const gg = gain(this.train), discs = loop('bandpass', 300, gg); discs.Q.value = 6; this.grind = { filter: discs, gain: gg };
 
-    const horn = (to: AudioNode, tones: number[], cut: number) => {
+    const horn = (to: AudioNode, tones: number[], cut: number, keep?: OscillatorNode[]) => {
       const g = gain(to), soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = cut; soft.connect(g);
-      for (const f of tones) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(soft); o.start(); }
+      for (const f of tones) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(soft); o.start(); keep?.push(o); }
       return g;
     };
     const by = gain(this.out), song = ctx.createOscillator(), low = ctx.createGain();
     song.type = 'triangle'; low.gain.value = 0.22; song.connect(low).connect(by); song.start();
     this.passing = { filter: loop('lowpass', 260, by), gain: by, osc: song };
-    this.hooter = horn(this.train, [294, 370], 1800);
+    this.hooter = horn(this.train, [294, 370], 1800, this.hornTones);
     this.sand = gain(this.train);
     loop('highpass', 4200, this.sand);
 
@@ -106,7 +121,7 @@ export class Sound {
   private sleep(on: boolean): void {
     if (!this.ctx) return;
     this.quietSince = undefined;
-    if (on) { this.hooting = false; for (const { gain } of [this.hooter, this.van.horn]) { gain.cancelScheduledValues(0); gain.value = 0; } }
+    if (on) { this.hooting = this.pinging = false; this.blast = undefined; for (const { gain } of [this.hooter, this.van.horn]) { gain.cancelScheduledValues(0); gain.value = 0; } }
     if (on === this.asleep) return;
     this.asleep = on;
     void (on ? this.ctx.suspend() : this.ctx.resume());
@@ -179,7 +194,8 @@ export class Sound {
     if (!this.listen('train', quiet)) return;
     const t = this.ctx!.currentTime, set = (p: AudioParam, v: number) => p.setTargetAtTime(quiet ? 0 : v, t, 0.08);
     const speed = Math.min(1, tram.v / 14), work = Math.min(1, Math.abs(tram.effort) / 1.2);
-    const { hum, tones, dull, level, whine, growl } = voiceOf(tram.type);
+    const { hum, tones, dull, level, whine, growl, stop } = voiceOf(tram.type);
+    this.driven = tram.type;
     this.hum.soft.frequency.value = dull;
     this.hum.osc.forEach((o, i) => o.frequency.setTargetAtTime((hum[0] + tram.v * hum[1]) * tones[i], t, 0.05));
     set(this.hum.gain.gain, tram.v > 0.1 ? level[1] + work * level[2] : level[0]);
@@ -191,19 +207,33 @@ export class Sound {
     const tight = Math.max(0, Math.abs(curvature) - 1 / 70) * 40;
     this.squeal.osc.frequency.setTargetAtTime(1700 + tram.v * 50 + Math.sin(t * 9) * 60, t, 0.05);
     set(this.squeal.gain.gain, raining ? 0 : Math.min(0.02, tight * speed * 0.05)); // wet rails are quiet rails
+    // Below about 15 km/h the motors can no longer brake much, and the discs take over: they groan, lower as it slows.
+    const discs = tram.effort < 0 && tram.v > 0.05 ? Math.min(1, -tram.effort / 1.2) * Math.max(0, 1 - tram.v / 4) : 0;
+    this.grind.filter.frequency.setTargetAtTime(stop.groan * (0.7 + tram.v * 0.15), t, 0.05);
+    set(this.grind.gain.gain, loose ? 0 : 0.05 * discs);
+    // Standing: the last jolt, and on the older ones the air of the brakes letting go.
+    if (this.was > 0.15 && this.braked && tram.v <= 0.02 && !quiet && !loose) { this.burst(320, 60, 0.12, 0.25); if (stop.hiss) this.burst(9000, 2600, stop.hiss, 0.7, 0.35); }
+    this.was = tram.v; this.braked = tram.effort < 0;
     set(this.rain.gain, raining ? 0.035 * (1 - within) : 0);
     set(this.echo.gain, 0.5 * within);
     set(this.sand.gain, tram.sanding ? 0.05 : 0);
-    this.hooter.gain.setTargetAtTime(this.hooting ? 0.22 : 0, t, 0.02);
+    // A horn of its own: the button of the bell sounds its two tones in turn, high and low, at least once and for as long as it is held.
+    const own = voiceOf(tram.type).horn, b = this.blast, beat = b?.short ? 0.22 : 0.45, k = b ? Math.floor((t - b.at) / beat) : 0;
+    if (b && !b.held && k >= 2) this.blast = undefined;
+    const blown = own ? (this.blast ? [own[k % 2], own[k % 2] * 1.003] : own) : [294, 370];
+    this.hornTones.forEach((o, i) => o.frequency.setTargetAtTime(blown[i], t, 0.01));
+    this.hooter.gain.setTargetAtTime(this.hooting || this.blast ? 0.22 : 0, t, 0.02);
     if (quiet) return;
     this.beeps(tram);
-    if (tram.farebrems && tram.v > 0 && t >= this.ringAt) { this.bell(true); this.ringAt = t + 0.6; }
+    if (tram.farebrems && tram.v > 0 && t >= this.ringAt && !own) { this.bell(true); this.ringAt = t + 0.6; } // a horn is not sounded by itself
+    const { bell } = voiceOf(tram.type);
+    if (this.pinging && bell.held && t >= this.pingAt - 0.01) { this.stroke(bell.partials, 0.4, 1, 0, true); this.pingAt = t + bell.gap; }
   }
 
   /** The doors say that they move. */
   private beeps(tram: Tram): void {
     const t = this.ctx!.currentTime, opening = tram.doorsOpen && tram.doors < 1, closing = !tram.doorsOpen && tram.doors > 0;
-    if ((opening || closing) && t >= this.beepAt) { this.strike([closing ? 2100 : 1750], 0.07, 0.09); this.beepAt = t + (closing ? 1 / 6 : 1 / 2) - 0.01; }
+    if ((opening || closing) && t >= this.beepAt) { const beep = voiceOf(tram.type).beeps[closing ? 'close' : 'open']; this.tone(beep); this.beepAt = t + beep.every - 0.01; }
   }
 
   /** The nearest of the other trams: how far from the ear, and how fast, and whether walls dull it. Every frame, or it stays as it was. */
@@ -236,6 +266,29 @@ export class Sound {
     });
   }
 
+  /** A steady beep, its tones together, with soft edges so it does not click. */
+  private tone({ tones, on }: Beep): void {
+    const t = this.ctx!.currentTime;
+    for (const f of tones) {
+      const o = this.ctx!.createOscillator(), g = this.ctx!.createGain();
+      o.frequency.value = f; g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.06 / tones.length, t + 0.008); g.gain.setValueAtTime(0.06 / tones.length, t + on - 0.012); g.gain.linearRampToValueAtTime(0, t + on);
+      o.connect(g).connect(this.out); o.start(t); o.stop(t + on + 0.01);
+    }
+  }
+
+  /** One stroke of a bell: each tone dies away in its own time. */
+  private stroke(partials: readonly Partial[], level: number, short: number, delay: number, rings: boolean): void {
+    const t = this.ctx!.currentTime + delay, sum = partials.reduce((s, [, l]) => s + l, 0);
+    for (const [f, l, d] of partials) {
+      const o = this.ctx!.createOscillator(), g = this.ctx!.createGain(), end = t + d * short;
+      o.frequency.value = f; g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime((level * l * 2) / sum, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, end);
+      if (rings) g.connect(this.echo);
+      o.connect(g).connect(this.out); o.start(t); o.stop(end);
+    }
+  }
+
   /** A burst of noise that closes down from one pitch to another. */
   private burst(from: number, to: number, level: number, decay: number, delay = 0): void {
     if (!this.ctx || !this.noise) return;
@@ -251,8 +304,19 @@ export class Sound {
   boom(level: number): void { this.burst(1400, 45, 1.3 * level, 1.5); this.strike([52, 41], 0.8 * level, 0.9); }
 
   // Bell overtones are deliberately not whole multiples; that is what makes metal sound like metal.
-  /** Two strokes, or `fast` for a run of short ones. `level` is less than 1 for another tram's. */
-  bell(fast = false, level = 1): void { for (const d of fast ? [0, 0.12, 0.24, 0.36, 0.48] : [0, 0.17]) this.strike([1050, 2470, 3890, 5670], (fast ? 0.3 : 0.4) * level, fast ? 0.5 : 1.1, d, level === 1); }
+  /**
+   * Two strokes, or `fast` for a run of short ones. `level` is less than 1 for another tram's, which rings the SL18's bell.
+   * `held`: the button stays down, and an old tram's bell pings on until pling(false).
+   */
+  bell(fast = false, level = 1, held = false): void {
+    if (!this.ctx) return;
+    const { bell: { partials, gap, held: pings }, horn } = voiceOf(level === 1 ? this.driven : undefined);
+    if (horn) { this.blast = { at: this.ctx.currentTime, held: held && !fast, short: fast }; return; }
+    if (pings && !fast && level === 1) { this.stroke(partials, 0.4, 1, 0, true); this.pinging = held; this.pingAt = this.ctx.currentTime + gap; return; }
+    for (const d of fast ? [0, 0.12, 0.24, 0.36, 0.48] : [0, gap]) this.stroke(partials, (fast ? 0.3 : 0.4) * level, fast ? 0.45 : 1, d, level === 1);
+  }
+  /** The bell's button is let go. */
+  pling(on: boolean): void { this.pinging &&= on; if (!on && this.blast) this.blast.held = false; }
   /** Sounds from true until false, or until the game is paused or left. */
   horn(on: boolean): void { this.hooting = on; }
   /** The door motors; update() adds the beeps. */

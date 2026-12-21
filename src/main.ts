@@ -27,12 +27,13 @@ import { Rails, type Wants } from './ride/physics';
 import { Rider } from './ride/rider';
 import { FOV as RIDE_FOV, past, RideView } from './ride/view';
 import { Service, startOf, STOP_MARGIN } from './sim/service';
-import type { Weather } from './sim/tram';
+import { SHUNTING, type Weather } from './sim/tram';
 import { spotOf, toTrack } from './sim/travel';
 import type { Mode } from './sim/types';
 import { Travel, type Spot } from './travel';
 import { Vehicle } from './vehicle';
 import { drawnAs, KINDS, oldTimes, type TramKind } from './vehicle/kinds';
+import { voiceOf } from './vehicle/voice';
 import { Areas } from './world/areas';
 import { covers, ZONES } from './world/areas/akershus/ground';
 import { ORIGIN as DIPPER, toPlace } from './world/areas/bigdipper/place';
@@ -44,6 +45,7 @@ import { LineSignals } from './world/linesignals';
 import { realPoints } from './world/pointnumbers';
 import { Traffic } from './world/traffic';
 import { idle, sparing } from './lean';
+import { Limit, SETTINGS, sharpness, Stir, type Graphics } from './frames';
 import { Trams, viewOf, type Player } from './world/trams';
 import type { TramView } from './world/traffic/drivers';
 import { PointSignals } from './world/pointsignals';
@@ -71,7 +73,7 @@ async function main(): Promise<void> {
   const network = new Network(net);
 
   const renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('#view'), antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(sharpness(devicePixelRatio, 'balanced'));
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   sparing(renderer);
@@ -197,8 +199,11 @@ async function main(): Promise<void> {
       stops.use(vehicle.kind.plan);
     }
     vehicle.setLivery(tram);
+    // A train with a horn has no bell: its button says so.
+    for (const b of document.querySelectorAll<HTMLElement>('#buttons [data-key="KeyB"]')) b.firstChild!.textContent = voiceOf(vehicle.kind.drive).horn ? 'Horn ' : 'Bell ';
     // With an older tram it is as it was while the SL18 was coming: every other tram is one of the old ones, each type on its own lines.
-    fleet.drive = kind.kind === 'sl18' ? () => KINDS.sl18.drive : oldTimes;
+    // The metro train is a guest here, and the trams round it are today's.
+    fleet.drive = kind.kind === 'sl79' || kind.kind === 'sl95' ? oldTimes : () => KINDS.sl18.drive;
   }
   const post = new THREE.Vector3(); let postAt = -Infinity;
   /** Free camera: where it looks, and the keys held down. */
@@ -344,7 +349,9 @@ async function main(): Promise<void> {
     // Whatever is held down goes on working.
     const keep = [...down], kick = kicked;
     letGo(); auto = false;
-    const l = new Loose(about.heavy, (back) => path.pose(tram.s - back), tram.v, weather, vehicle.kind.plan);
+    // From the desk at the back it was going backwards. Off the rails it is driven from the cab, and backs if need be.
+    const l = new Loose(about.heavy, (back) => path.pose(tram.s - vehicle.behind(back)), vehicle.rear ? -tram.v : tram.v, weather, vehicle.kind.plan);
+    tram.rear = false;
     l.onBump = (speed) => sound.crash(Math.min(0.9, speed / 14));
     service.derail(l);
     for (const k of keep) { down.add(k); if (DRIVE.test(k)) held.add(k); }
@@ -383,8 +390,8 @@ async function main(): Promise<void> {
       auto = tram.boost = false;
       tram.setNotch(-5);
       w.tram = saloon;
-      saloon.stand((back) => path.pose(tram.s - back), vehicle.doorSide, tram.doorsOpen ? Math.max(0.01, tram.doors) : tram.doors);
-      saloon.rise(w);
+      saloon.stand((back) => path.pose(tram.s - vehicle.behind(back)), vehicle.side, tram.doorsOpen ? Math.max(0.01, tram.doors) : tram.doors);
+      saloon.rise(w, vehicle.rear);
     }
     letGo(); point();
     hands.settle(); // and what is in the hand comes along
@@ -492,7 +499,7 @@ async function main(): Promise<void> {
   /** In the tram: the driver's seat and the doors. Outside: its doors, and where they cannot open, a way in all the same. */
   function tramNear(): Offer | undefined {
     const w = walker!, { tram } = service;
-    if (saloon.atCab(w)) return { key: 'seat', label: 'Take the driver’s seat', use: board };
+    if (saloon.atCab(w, vehicle.rear)) return { key: 'seat', label: vehicle.rear ? 'Take the desk at the back' : 'Take the driver’s seat', use: board };
     if (!saloon.close(w, 3)) return undefined;
     const door = saloon.door(w), there = platform() ?? door.side, way = there === door.side ? '' : there > 0 ? ' on the right' : ' on the left';
     if (saloon.inside) {
@@ -517,7 +524,10 @@ async function main(): Promise<void> {
       if (service.mode.kind === 'line') return hud.notice({ text: 'Changing ends is for free roam', tone: 'info' });
       if (!service.changeEnds()) return hud.notice({ text: 'Stop before changing ends', tone: 'bad' });
       auto = false; look = { yaw: 0, pitch: 0 }; postAt = -Infinity; announced = -1;
-      hud.notice({ text: vehicle.kind.plan.oneWay ? 'This tram has only one cab: it has been turned round' : 'Driving from the other cab', tone: 'info' });
+      // A tram with a desk at the other end stays where it is, and the driver walks through to it. It only shunts from there.
+      const { tram } = service, shunts = !!vehicle.kind.plan.shunt;
+      if (shunts) { tram.rear = !tram.rear; side = tram.rear ? -1 : 1; } // where its doors are, seen from where one drives
+      hud.notice({ text: shunts ? (tram.rear ? `Shunting from the small desk at the back: no faster than ${Math.round(SHUNTING * 3.6)} km/h` : 'Back in the cab') : vehicle.kind.plan.oneWay ? 'This tram has only one cab: it has been turned round' : 'Driving from the other cab', tone: 'info' });
     },
     Escape: () => {
       if (gaze.justLost) return; // the same press has given the cursor back
@@ -528,7 +538,7 @@ async function main(): Promise<void> {
     KeyX: () => { release(); service.tram.setNotch(0); },
     KeyD: () => { auto = false; service.toggleDoors(); },
     Space: () => { auto = false; service.tram.emergency = true; service.tram.setNotch(-5); },
-    KeyB: () => sound.bell(),
+    KeyB: () => sound.bell(false, 1, down.has('KeyB') || grip?.action === 'KeyB'), // the old trams' bells ping for as long as it is held
     KeyZ: () => { if (!service.tram.sand()) hud.notice({ text: 'No more sand for now: it needs 20 s at a standstill', tone: 'info' }); },
     KeyG: () => travel.show(),
     KeyN: () => gaze.toggle(),
@@ -647,13 +657,14 @@ async function main(): Promise<void> {
   for (const b of document.querySelectorAll<HTMLElement>('[data-hold]')) holdable(b, (on) => { const code = b.dataset.hold!; if (code === 'KeyH') horn(on); else if (on) held.add(code); else held.delete(code); });
 
   const FLY = /^(Key[WASDQE]|Arrow\w+|Shift\w+)$/, STROLL = /^(Key[WASD]|Arrow\w+)$/, DRIVE = /^(Key[WASD]|Arrow\w+|Space)$/;
-  function letGo(): void { held.clear(); down.clear(); using = waving = false; clamp(false); boost(false); horn(false); loosen(); }
+  function letGo(): void { held.clear(); down.clear(); using = waving = false; clamp(false); boost(false); horn(false); sound.pling(false); loosen(); }
   addEventListener('keyup', (e) => {
     held.delete(e.code); down.delete(e.code);
     if (e.code === 'KeyU' || (walker && e.code === 'Space')) useHand(false);
     if (e.code === 'KeyY') waveHand(false);
     if (e.key === 'Shift') boost(false);
     if (e.code === 'KeyH') horn(false);
+    if (e.code === 'KeyB') sound.pling(false);
     if (!grip) vehicle.press(undefined, false);
   });
   addEventListener('blur', letGo);
@@ -719,7 +730,8 @@ async function main(): Promise<void> {
     const open = service.tram.doorsOpen;
     if (which === 'close') { if (open) keys.KeyD(); return; }
     if (open) return;
-    if (which === 'left' && vehicle.kind.plan.doors.every((d) => d.side === 1)) return hud.notice({ text: 'This tram has doors on the right only', tone: 'info' });
+    const own = vehicle.rear ? -1 : 1; // from the back, the doors on its right are on the left
+    if (which !== 'open' && vehicle.kind.plan.doors.every((d) => d.side === (which === 'left' ? own : -own))) return hud.notice({ text: `This tram has doors on the ${which === 'left' ? 'right' : 'left'} only`, tone: 'info' });
     const want = which === 'left' ? -1 : 1, there = service.atStop ? service.current!.site.side : undefined;
     if (which !== 'open' && there && there !== want) return hud.notice({ text: `The platform is on the ${there > 0 ? 'right' : 'left'}`, tone: 'info' });
     side = which === 'left' ? -1 : 1;
@@ -741,6 +753,7 @@ async function main(): Promise<void> {
     if (!grip) return;
     if (grip.action === 'boost') boost(false);
     if (grip.action === 'horn') horn(false);
+    if (grip.action === 'KeyB') sound.pling(false);
     grip = undefined;
     vehicle.press(undefined, false);
   }
@@ -836,7 +849,11 @@ async function main(): Promise<void> {
   canvas.addEventListener('wheel', (e) => { if (hands.waving && ownEyes() && handy()) spin(e.deltaY); else if (ridden()) rideView.dist = THREE.MathUtils.clamp(rideView.dist * (1 + e.deltaY * 0.001), 2.6, 12); else if (driving) trail.dist = THREE.MathUtils.clamp(trail.dist * (1 + e.deltaY * 0.001), 4.5, 60); else orbit.dist = THREE.MathUtils.clamp(orbit.dist * (1 + e.deltaY * 0.001), 12, 160); }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden && running && !paused) { letGo(); paused = true; } });
 
+  /** How many pictures a second, and how sharp: see frames.ts. */
+  let graphics: Graphics = 'balanced';
+  const limit = new Limit(SETTINGS[graphics].fps);
   function resize(): void {
+    renderer.setPixelRatio(sharpness(devicePixelRatio, graphics)); // again, as the window may have gone to another screen
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -848,6 +865,7 @@ async function main(): Promise<void> {
   report.addEventListener('cancel', (e) => e.preventDefault());
   menu.onWeather = (w) => { if (w !== weather) setWeather(w); prepare(); };
   menu.onTime = (to) => { sky.setTime(to); lamps(); };
+  menu.onGraphics = (g) => { graphics = g; limit.fps = SETTINGS[g].fps; resize(); };
   menu.onChoice = (mode) => { choice = mode; prepare(); };
   traffic.onSound = (what, level) => sound[what](level);
   menu.onVehicle = (id) => showroom.show(id);
@@ -961,7 +979,7 @@ async function main(): Promise<void> {
     fleet.step(dt, service, watch(walker ?? service.path.pose(service.tram.s)));
     if (walker) {
       const { tram, path } = service;
-      saloon.ride(walker, (back) => path.pose(tram.s - back), vehicle.doorSide, tram.doorsOpen, dt);
+      saloon.ride(walker, (back) => path.pose(tram.s - vehicle.behind(back)), vehicle.side, tram.doorsOpen, dt);
       const about = [{ ...ours(), body: saloon.spine }, ...othersNear(walker)];
       for (let left = dt; left > 1e-6; left -= 0.05) stroll(Math.min(0.05, left), about);
     }
@@ -1025,7 +1043,7 @@ async function main(): Promise<void> {
     else if (mode === 'cab') {
       vehicle.cab.updateMatrixWorld(true);
       camera.position.copy(vehicle.cab.localToWorld(eye.set(0, 2.2, 0)));
-      camera.rotation.set(vehicle.cab.rotation.x - 0.1 + look.pitch, vehicle.cab.rotation.y + look.yaw, 0, 'YXZ');
+      camera.rotation.set(vehicle.cab.rotation.x - (vehicle.rear ? 0.3 : 0.1) + look.pitch, vehicle.cab.rotation.y + look.yaw, 0, 'YXZ'); // the desk at the back is low
     } else if (mode === 'orbit') {
       // Off the rails it stays higher, clear of the houses, and takes its time to come round.
       const off = !!service.loose, turn = Math.atan2(-mid.dx, -mid.dz) - course, pitch = off ? Math.max(0.55, orbit.pitch) : orbit.pitch;
@@ -1150,7 +1168,7 @@ async function main(): Promise<void> {
     const c = walker ? walker : driving ? { x: van!.x + van!.dx * 25, y: van!.y, z: van!.z + van!.dz * 25 } : service.path.pose(tram.s + 25);
     if (driving) sky.beam({ x: van!.x + van!.dx * 2, y: van!.y, z: van!.z + van!.dz * 2, dx: van!.dx, dz: van!.dz }, 1);
     else sky.beam((service.loose ?? service.path).pose(service.loose ? 0 : tram.s), [0, 1, 1.8][vehicle.beam]);
-    sky.update(camera.position, c, still ? 0 : dt, roofed(), running ? dt : 0);
+    sky.update(camera.position, c, still ? 0 : dt, roofed(), running ? dt * Math.min(1, (limit.fps || 60) / 60) : 0); // a picture held back on purpose is not a slow one
     if (walker) {
       const { u, v } = toPlace(camera.position.x, camera.position.z);
       sound.walk(visit.inside ? -1 : Math.hypot(u - 6.5, v), weather, still, driving ? undefined : { tram, inside: inTram(), near: inTram() || awayFrom(walker) < 30 });
@@ -1207,12 +1225,16 @@ async function main(): Promise<void> {
   const warm = () => { for (const to of [mirror, null]) { renderer.setRenderTarget(to); void renderer.compileAsync(scene, camera); } };
   warm();
   let last = performance.now();
+  const stir = new Stir(window);
   renderer.setAnimationLoop((now) => {
+    gaze.update();
+    if (!limit.due(now)) return;
     const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); // the first can be from before now, in a tab that was hidden
     last = now;
-    gaze.update();
     if (home) { if (menu.choosing) { showroom.frame(dt); canvas.style.visibility = ''; } sound.passes(Infinity, 0, true); return sound.update(service.tram, 0, false, true); } // until it has died away
     if (running && !paused && !travel.open) advance(dt);
+    // Under the map nothing shows, and in a pause nothing moves unless the player moves it: the last picture stays up meanwhile.
+    if (travel.covers || (paused && stir.still(1000))) return;
     draw(dt);
   });
   goHome();
@@ -1222,7 +1244,7 @@ async function main(): Promise<void> {
     Object.assign(window, { __sim: {
       get service() { return service; }, get van() { return van; }, get company() { return company; }, get driving() { return driving; }, get walker() { return walker; }, get saloon() { return saloon; }, get vehicle() { return vehicle; }, takeOut, showroom, menu, stops, areas, visit, hands, rideView, get rides() { return rides; }, useHand, waveHand, act, gaze, faced, fleet, trams, held, travel, camera3d: camera, net, network, world, traffic, renderer, scene, sky, begin, patrol, setWeather: (w: Weather) => { setWeather(w); van?.setWeather(w); },
       advance: (t: number) => { for (let i = 0; i < t * 10; i++) advance(0.1); }, draw: (dt = 0.016) => draw(dt),
-      auto: (on = true) => { auto = on; autoUsed ||= on; }, camera: (i: number) => { cam = i; postAt = -Infinity; }, orbit: (o: Partial<typeof orbit>) => { orbit = { ...orbit, ...o }; },
+      auto: (on = true) => { auto = on; autoUsed ||= on; }, camera: (i: number) => { cam = i; postAt = -Infinity; }, aim: (from: number[], to: number[]) => { cam = CAMERAS.indexOf('free'); camera.position.set(from[0], from[1], from[2]); camera.lookAt(to[0], to[1], to[2]); fly.setFromQuaternion(camera.quaternion, 'YXZ'); }, orbit: (o: Partial<typeof orbit>) => { orbit = { ...orbit, ...o }; },
     } });
   }
 }

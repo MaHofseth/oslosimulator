@@ -3,7 +3,7 @@ import { mouths } from './mouths.mjs';
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { area, geometry, inside, loadOsm } from './osm.mjs';
 import { ahead, buildChains, buildGraph, smoothHeights, smoothPlan } from './track.mjs';
-import { DEPOT_WAYS, addLimits, buildDepots, buildSignals, buildStops, depotSites } from './railway.mjs';
+import { DEPOT_WAYS, JAR, addLimits, buildDepots, buildSignals, buildStops, depotSites } from './railway.mjs';
 import { AREAS, PLACES, rows } from './places.mjs';
 import { underBridges } from './underbridge.mjs';
 import { buildWorld, heightGrid, heightOf } from './world.mjs';
@@ -14,6 +14,7 @@ import { viaduct } from './saeter.mjs';
 import { BELOW, underpasses } from './underpasses.mjs';
 import { NORTH, gardens, north, upland } from './north.mjs';
 import { EKLINE, ekebergline, ekgardens, ekland } from './ekebergline.mjs';
+import { eufemia } from './eufemia.mjs';
 import { intown, intowngardens } from './intown.mjs';
 import { tvgardens, tvparts, tveien } from './tveien.mjs';
 import { WEST, west, westgardens, westland } from './west.mjs';
@@ -32,6 +33,10 @@ log(`${osm.tiles.length} tiles, ${osm.index.size} elements`);
 
 // The Briskeby line, line 11's own, is being rebuilt until 2027. Its missing middle is laid already here, or the track would end in the street.
 for (const w of osm.index.values()) if (w.tags?.railway === 'construction' && w.tags.construction === 'tram' && w.tags.name === 'Briskebylinjen') w.tags = { ...w.tags, railway: 'tram' };
+
+// From the end of line 13 at Øraker through the Øraker tunnel to Kolsåsbanen, and on to Jar (JAR in railway.mjs): laid as tram track, marked as metro track.
+for (const id of JAR.ways) { const w = osm.index.get(`way/${id}`); if (w) w.tags = { ...w.tags, railway: 'tram', 'x:metro': 'yes' }; else console.warn(`way ${id} towards Jar is missing from the tiles`); }
+for (const id of Object.keys(JAR.stops)) { const n = osm.index.get(`node/${id}`); if (n) n.tags = { ...n.tags, tram: 'yes' }; }
 
 storo(osm.index); underpasses(osm.index);
 const low = new Set([...LOW, ...BELOW]);
@@ -197,6 +202,7 @@ west(osm.index, geo, area, new Set([...DEPOT_WAYS, ...LANDMARKS.map((l) => l.rel
 
 ekebergline(osm.index, geo, area, new Set([...DEPOT_WAYS, ...LANDMARKS.map((l) => l.relation ?? l.way)]));
 intown(osm.index, geo, area, new Set([...DEPOT_WAYS, ...LANDMARKS.map((l) => l.relation ?? l.way)]));
+eufemia(osm.index, new Set(LANDMARKS.map((l) => l.relation ?? l.way)));
 
 // ---------- railway ----------
 const sites = depotSites(osm.index, geo);
@@ -214,7 +220,7 @@ for (const [i, e] of edges.entries()) { // normal direction: what the lines do, 
   e.way = said.size === 1 ? [...said][0] : 0;
 }
 const chains = buildChains(edges);
-const { stops, lines, notes } = buildStops(osm, geo, graph);
+const { stops, lines, notes } = buildStops(osm, geo, graph, new Map(Object.entries(JAR.stops).map(([n, w]) => [+n, w])));
 addLimits(edges, chains, osm.index, geo);
 const signals = buildSignals(edges, chains, stops, osm.index, geo);
 const { depots, notes: depotNotes } = buildDepots(edges, sites);
@@ -238,7 +244,7 @@ const link = ({ edge, dir }) => ({ edge, dir });
 const network = {
   edges: edges.map((e) => ({
     a: e.a, b: e.b, length: e.length, p: e.xz.flat(), y: e.y, limits: e.limits, way: e.way, lines: e.lines,
-    depot: e.depot, tunnel: e.tunnel || undefined, bridge: e.bridge || undefined, next: { a: e.next.a.map(link), b: e.next.b.map(link) },
+    depot: e.depot, tunnel: e.tunnel || undefined, bridge: e.bridge || undefined, metro: e.metro || undefined, next: { a: e.next.a.map(link), b: e.next.b.map(link) },
   })),
   nodes: plan.nodes.map(([x, z], i) => ({ x, y: nodeY[i], z })),
   stops, lines, depots, signals,

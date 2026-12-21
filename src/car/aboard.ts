@@ -99,8 +99,8 @@ export class Aboard {
     const { yaw, ...to } = this.at(x, back);
     Object.assign(w, to, { yaw: yaw + turn });
   }
-  /** Up from the driver's seat, through the door behind it. */
-  rise(w: Somebody): void { this.enter(w, ...this.plan.up, Math.PI); }
+  /** Up from the driver's seat, through the door behind it; or with `rear` away from the desk at the back, into the saloon. */
+  rise(w: Somebody, rear = false): void { if (rear && this.plan.shunt) this.enter(w, ...this.plan.shunt, 0); else this.enter(w, ...this.plan.up, Math.PI); }
   /** In by a door, whether it is open or not. */
   climb(w: Somebody, { index, side }: Door): void { const { doors, first, last } = this.plan; this.enter(w, side * 0.7, Math.max(first + 0.1, Math.min(last - 0.1, doors[index].d)), (side * Math.PI) / 2); }
 
@@ -189,7 +189,11 @@ export class Aboard {
   /** Which way they look, seen from the front of the tram. */
   private turn(w: Somebody): number { return w.yaw - this.at(this.x, this.back, this.spot).yaw; }
   /** At the door of the cab, and not with their back to it. */
-  atCab(w: Somebody): boolean { return this.inside && this.back < this.plan.cab + 1.3 && Math.cos(this.turn(w)) > 0.3; }
+  atCab(w: Somebody, rear = false): boolean {
+    const { shunt } = this.plan;
+    if (rear && shunt) return this.inside && this.back > shunt[1] - 0.9 && Math.cos(this.turn(w)) < -0.3; // at the desk at the back, looking out at that end
+    return this.inside && this.back < this.plan.cab + 1.3 && Math.cos(this.turn(w)) > 0.3;
+  }
   /** Within `far` metres of the tram. */
   close(w: Somebody, far: number): boolean {
     const { sections, half } = this.plan;

@@ -50,27 +50,42 @@ export interface DeckPlan {
   foot?: boolean;
   /** A road with paths of the map on it as well: these are not painted on the ground below either. */
   walk?: boolean;
+  /** One of a knot of roads that run into each other, as at a roundabout: its railings stop where another of them carries on beside it. */
+  knot?: boolean;
+  /** A closed line, round a roundabout, has an island of grass in it, rising so many metres from its kerb to the middle. */
+  island?: number;
 }
 /** A cross-section: the middle of the road, the direction of the line, and the width to either side. */
 export interface Station { s: number; x: number; y: number; z: number; dx: number; dz: number; l: number; r: number }
 export interface Found { /** Metres along. */ s: number; /** To the right of the line. */ side: number; y: number; dx: number; dz: number }
 
 const STEP = 3; // metres between stations
+/** Height of the kerb along the edges, as decks/model.ts draws it. */
+export const KERB = 0.14;
 /** How much above or below its surface something still counts as being on a deck. */
 export const REACH = 1.3;
+/** Roads that overlap closer together than this are one surface, of which the upper is seen. */
+const SEAM = 0.6;
 
 export class Deck {
   readonly stations: Station[] = [];
   readonly length: number;
   readonly thick: number; readonly beam: number;
   readonly box: readonly [number, number, number, number];
+  /** Whether its line comes back to where it began, as around a roundabout: then it has no ends. */
+  readonly closed: boolean;
+  /** Stretches of each side, left and right, without a railing, in metres along: where another road carries on beside it. See `meet`. */
+  readonly gaps: [number, number][][] = [[], []];
+  /** The island inside a closed line: the outer edge of its kerb all round, level with the top of the kerb, and the middle. */
+  readonly isle?: { rim: Spot3[]; middle: Spot3 };
 
   constructor(readonly plan: DeckPlan) {
     this.thick = plan.thick ?? 1.2; this.beam = plan.beam ?? 0.45;
     const p = plan.line, n = p.length, along = [0], between = (a: Spot3, b: Spot3): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
-    // A curve through the points, so that the map's corners are rounded off.
+    const closed = this.closed = n > 3 && p[0][0] === p[n - 1][0] && p[0][1] === p[n - 1][1] && p[0][2] === p[n - 1][2];
+    // A curve through the points, so that the map's corners are rounded off. Round a closed line it goes on past the seam.
     const at = (i: number, t: number): [number, number, number] => {
-      const a = p[Math.max(0, i - 1)], b = p[i], c = p[i + 1], d = p[Math.min(n - 1, i + 2)], l = between(b, c), ka = l / (l + between(a, b) || 1), kd = l / (l + between(c, d) || 1), t2 = t * t, t3 = t2 * t;
+      const a = closed && i === 0 ? p[n - 2] : p[Math.max(0, i - 1)], b = p[i], c = p[i + 1], d = closed && i + 2 > n - 1 ? p[i + 2 - (n - 1)] : p[Math.min(n - 1, i + 2)], l = between(b, c), ka = l / (l + between(a, b) || 1), kd = l / (l + between(c, d) || 1), t2 = t * t, t3 = t2 * t;
       const one = (k: 0 | 1 | 2): number => (2 * t3 - 3 * t2 + 1) * b[k] + (t3 - 2 * t2 + t) * (c[k] - a[k]) * ka + (3 * t2 - 2 * t3) * c[k] + (t3 - t2) * (d[k] - b[k]) * kd;
       return [one(0), one(1), one(2)];
     };
@@ -82,11 +97,15 @@ export class Deck {
     let k = 0;
     for (const s of [...cuts].sort((a, b) => a - b)) {
       while (k + 2 < fine.length && along[k + 1] < s) k++;
-      const u = Math.max(0, Math.min(1, (s - along[k]) / (along[k + 1] - along[k] || 1))), a = fine[k], b = fine[k + 1], c = fine[Math.max(0, k - 1)], d = fine[Math.min(fine.length - 1, k + 2)], l = between(c, d) || 1, [left, right] = this.half(s);
+      const last = fine.length - 1, u = Math.max(0, Math.min(1, (s - along[k]) / (along[k + 1] - along[k] || 1))), a = fine[k], b = fine[k + 1], c = closed && k < 1 ? fine[last - 1 + k] : fine[Math.max(0, k - 1)], d = closed && k + 2 > last ? fine[k + 2 - last] : fine[Math.min(last, k + 2)], l = between(c, d) || 1, [left, right] = this.half(s);
       this.stations.push({ s, x: a[0] + (b[0] - a[0]) * u, z: a[1] + (b[1] - a[1]) * u, y: a[2] + (b[2] - a[2]) * u, dx: (d[0] - c[0]) / l, dz: (d[1] - c[1]) / l, l: left, r: right });
     }
     const xs = this.stations.map((q) => q.x), zs = this.stations.map((q) => q.z), w = Math.max(...this.stations.map((q) => Math.max(q.l, q.r))) + this.beam + 1;
     this.box = [Math.min(...xs) - w, Math.min(...zs) - w, Math.max(...xs) + w, Math.max(...zs) + w];
+    if (closed && plan.island !== undefined) {
+      const rim = this.stations.map((q): Spot3 => { const [x, y, z] = out(q, -q.l - this.beam, KERB); return [x, z, y]; }), m = (k: 0 | 1 | 2): number => rim.reduce((t, p) => t + p[k], 0) / rim.length;
+      this.isle = { rim, middle: [m(0), m(1), m(2) + plan.island] };
+    }
   }
 
   /** Width left and right of the line at a place along it. */
@@ -107,6 +126,33 @@ export class Deck {
   /** Whether it is a bridge there. */
   open(s: number): boolean { const { span } = this.plan; return span === undefined || (span !== null && s >= span[0] - 0.01 && s <= span[1] + 0.01); }
 
+  /**
+   * The top of its island at a place, if there is one there, and its underside, which meets the foot of the edge beam all round. It is drawn
+   * as triangles from the middle to its rim, and this is the same.
+   */
+  island(x: number, z: number): { top: number; under: number } | undefined {
+    if (!this.isle) return undefined;
+    const { rim, middle: c } = this.isle;
+    for (let i = 1; i < rim.length; i++) {
+      const a = rim[i - 1], b = rim[i], d = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      if (!d) continue;
+      const u = ((x - a[0]) * (c[1] - a[1]) - (z - a[1]) * (c[0] - a[0])) / d, v = ((b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])) / d;
+      if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
+      const k = (p: Spot3, up: number): number => p[2] + up, low = -KERB - Math.min(0.5, this.thick), rise = c[2] - (this.plan.island ?? 0);
+      return { top: k(a, 0) * (1 - u - v) + k(b, 0) * u + c[2] * v, under: k(a, low) * (1 - u - v) + k(b, low) * u + (rise + low) * v };
+    }
+    return undefined;
+  }
+
+  /** The top of what is drawn at a place: the road, and in a knot of roads also the kerb of an edge beam beside it, for whoever is up on the road at y, or the island in the middle. */
+  surface(x: number, z: number, y = Infinity): number | undefined {
+    const f = this.find(x, z);
+    if (f || !this.plan.knot) return f?.y;
+    const k = this.find(x, z, this.beam), side = k && (k.side < 0 ? 0 : 1);
+    if (k && (this.closed || (k.s > 0.01 && k.s < this.length - 0.01)) && !this.gaps[side!].some(([a, b]) => k.s > a && k.s < b)) return k.y - y < SEAM / 2 ? k.y + KERB : undefined;
+    return this.island(x, z)?.top;
+  }
+
   /** Where a place lies on it, if it is between the edges or at most `more` metres outside them. */
   find(x: number, z: number, more = 0): Found | undefined {
     const b = this.box;
@@ -117,10 +163,43 @@ export class Deck {
       if (d >= near) continue;
       const side = ((z - p.z) * ux - (x - p.x) * uz) / l;
       near = d; wide = side < 0 ? p.l + (q.l - p.l) * t : p.r + (q.r - p.r) * t;
-      beyond = (i === 1 && raw < 0) || (i === this.stations.length - 1 && raw > 1) ? Math.abs(raw - t) * l : 0; // past an end
+      beyond = !this.closed && ((i === 1 && raw < 0) || (i === this.stations.length - 1 && raw > 1)) ? Math.abs(raw - t) * l : 0; // past an end
       best = { s: p.s + (q.s - p.s) * t, side, y: p.y + (q.y - p.y) * t, dx: ux / l, dz: uz / l };
     }
     return best && Math.abs(best.side) <= wide + more && beyond <= Math.max(0.05, more) ? best : undefined;
+  }
+
+  /** The cross-sections from `from` to `till`, in runs that stop at the gaps in the railing of a side (0 left, 1 right) if one is given. */
+  runs(side?: 0 | 1, from = 0, till = this.length): Station[][] {
+    const out: Station[][] = [], gaps = side === undefined ? [] : [...this.gaps[side]].sort((p, q) => p[0] - q[0]);
+    let a = from;
+    for (const [g0, g1] of [...gaps, [till, till]]) {
+      const b = Math.min(till, g0);
+      if (b - a > 0.3) out.push([this.at(a), ...this.stations.filter((q) => q.s > a + 0.05 && q.s < b - 0.05), this.at(b)]);
+      a = Math.max(a, g1);
+      if (a >= till) break;
+    }
+    return out;
+  }
+
+  /**
+   * Leaves the railing out along the stretches of its sides where another road carries on beside it at about the same height: where two
+   * decks meet, as the roads into a roundabout do, there is no railing between them. `near` gives the decks around a place.
+   */
+  meet(near: (x: number, z: number) => readonly Deck[]): void {
+    if (!this.plan.knot) return;
+    for (const side of [0, 1] as const) {
+      let from: number | undefined;
+      for (let s = 0; s <= this.length + 0.25; s += 0.5) {
+        const q = this.at(Math.min(s, this.length)), [x, , z] = out(q, side ? q.r + 0.3 : -q.l - 0.3);
+        const on = near(x, z).some((d) => d !== this && d.plan.knot && Math.abs((d.find(x, z)?.y ?? Infinity) - q.y) < SEAM);
+        if (on && from === undefined) from = Math.max(0, s - 0.25);
+        else if (!on && from !== undefined) { this.gaps[side].push([from, s - 0.25]); from = undefined; }
+      }
+      if (from !== undefined) this.gaps[side].push([from, this.length]);
+      const g = this.gaps[side]; // a railing shorter than a car is no railing
+      for (let i = g.length - 1; i > 0; i--) if (g[i][0] - g[i - 1][1] < 2) { g[i - 1][1] = g[i][1]; g.splice(i, 1); }
+    }
   }
 
   /** Parapets and columns, for the van, the walker and the loose tram to bump into. */
@@ -130,9 +209,9 @@ export class Deck {
       const [ax, , az] = out(l[i - 1], side ? l[i - 1].r : -l[i - 1].l), [bx, , bz] = out(l[i], side ? l[i].r : -l[i].l);
       to.add(owner, ax, az, bx, bz, ground(ax, az) - 1, l[i].y - 0.7);
     }
-    for (const side of [0, 1]) if (rails[side] !== 'none') for (let i = 1; i < l.length; i++) {
-      const [ax, , az] = out(l[i - 1], side ? l[i - 1].r : -l[i - 1].l), [bx, , bz] = out(l[i], side ? l[i].r : -l[i].l);
-      to.add(owner, ax, az, bx, bz, Math.min(l[i - 1].y, l[i].y) - 0.6, Math.max(l[i - 1].y, l[i].y) + 1.1);
+    for (const side of [0, 1] as const) if (rails[side] !== 'none') for (const run of this.runs(side)) for (let i = 1; i < run.length; i++) {
+      const [ax, , az] = out(run[i - 1], side ? run[i - 1].r : -run[i - 1].l), [bx, , bz] = out(run[i], side ? run[i].r : -run[i].l);
+      to.add(owner, ax, az, bx, bz, Math.min(run[i - 1].y, run[i].y) - 0.6, Math.max(run[i - 1].y, run[i].y) + 1.1);
     }
     for (const p of this.plan.piers ?? []) {
       const q = this.at(p.s), [w, d] = typeof p.size === 'number' ? [p.size * 2, p.size * 2] : p.size;
@@ -153,15 +232,23 @@ const CELL = 20, grid = new Map<string, Deck[]>(), cell = (x: number, z: number)
 export const DECKS: readonly Deck[] = PLANS.flat().map((p) => {
   const d = new Deck(p), seen = new Set<string>();
   for (const q of d.stations) for (let o = -q.l - 4; o < q.r + 12; o += 8) { const [x, , z] = out(q, Math.min(o, q.r + 4)); for (const a of [-4, 4]) for (const b of [-4, 4]) seen.add(cell(x + a, z + b)); }
+  if (d.isle) for (let x = d.box[0]; x < d.box[2] + CELL; x += CELL) for (let z = d.box[1]; z < d.box[3] + CELL; z += CELL) seen.add(cell(x, z));
   for (const k of seen) { const l = grid.get(k); if (l) l.push(d); else grid.set(k, [d]); }
   return d;
 });
 const NONE: readonly Deck[] = [], here = (x: number, z: number): readonly Deck[] => grid.get(cell(x, z)) ?? NONE;
+for (const d of DECKS) d.meet(here);
 
-/** Height of the road under something now at height y: the nearest deck within `REACH`. Nothing if it is on the ground, under or beside the bridges. */
+/**
+ * Height of the road under something now at height y: the nearest deck within `REACH`. Nothing if it is on the ground, under or beside the
+ * bridges. Where two roads of a knot lie over each other at about the same height, as where one runs into a roundabout, the upper one is what is seen.
+ */
 export function deckHeight(x: number, z: number, y: number): number | undefined {
   let best: number | undefined, off = REACH;
-  for (const d of here(x, z)) { const f = d.find(x, z); if (f && Math.abs(f.y - y) < off) { off = Math.abs(f.y - y); best = f.y; } }
+  const all = here(x, z).flatMap((d) => { const h = d.surface(x, z, y); return h === undefined ? [] : [{ h, knot: d.plan.knot }]; });
+  for (const { h } of all) if (Math.abs(h - y) < off) { off = Math.abs(h - y); best = h; }
+  const knot = all.find((a) => a.h === best)?.knot;
+  if (knot) for (const { h, knot } of all) if (knot && h > best! && h - best! < SEAM) best = h;
   return best;
 }
 /** Height of the street that runs along (dx, dz) through a place, for putting cars on it: of bridges that cross there, the right one. */
@@ -173,7 +260,10 @@ export function streetHeight(x: number, z: number, dx: number, dz: number): numb
 /** The lowest underside above y, for cameras, masts, the wire, and whoever might hit the roof. */
 export function ceiling(x: number, z: number, y: number): number | undefined {
   let best: number | undefined;
-  for (const d of here(x, z)) { const f = d.find(x, z, d.beam); if (f && d.open(f.s) && f.y - d.thick > y && (best === undefined || f.y - d.thick < best)) best = f.y - d.thick; }
+  for (const d of here(x, z)) {
+    const f = d.find(x, z, d.beam), under = f ? (d.open(f.s) ? f.y - d.thick : undefined) : d.island(x, z)?.under;
+    if (under !== undefined && under > y && (best === undefined || under < best)) best = under;
+  }
   return best;
 }
 /** Whether a piece of street on the map runs along one of these, and so is not to be painted on the ground. */

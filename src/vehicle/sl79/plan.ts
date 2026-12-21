@@ -24,6 +24,11 @@ export const DOORS: readonly DoorPlan[] = [
   { section: 0, d: 6.75, leaf: 0.75, side: 1 }, { section: 1, d: 15.15, leaf: 0.75, side: 1 },
   { section: 1, d: 21, leaf: 0.35, side: 1, single: 1, skew: { x: sideAt(LENGTH - 21), yaw: -LEAN }, via: [[0.5, 20.9], [0.35, 20.45]] },
 ];
+/**
+ * At the back, in the corner behind the single door, a small desk for shunting the tram back from there: where the driver's eye is
+ * then, beside the last bench and looking out of the rear window. To the right of the middle as seen from the front, and back from the nose.
+ */
+export const SHUNT = [0.65, 21.05] as const;
 /** The middle of the step well at a door is this far out, and the three treads go down from here. */
 export const TOP_STEP = 0.62, OUTER = 1.2;
 const rows = (section: number, x: number, ...at: number[]) => rowsOf(SECTIONS, section, [x * 0.5, x * 0.94], at.map((d) => [d, -1]));
@@ -45,7 +50,7 @@ export const SL79: Plan = {
     // The walls at either end of the steps, so that nobody walks over the edge.
     ...DOORS.slice(1).flatMap(({ d, leaf }) => [-1, 1].map((e) => ({ x: 0.92, d: d + e * (leaf + 0.11), wide: 0.6, long: 0.04 }))), { x: 0.92, d: 1.82, wide: 0.6, long: 0.04 },
   ],
-  first: 0.7, last: 21.45, up: [0, 2.65], cab: 2.15, eye: CAB_OF.sl79, inside: 0.55, oneWay: true,
+  first: 0.7, last: 21.45, up: [0, 2.65], cab: 2.15, eye: CAB_OF.sl79, inside: 0.55, oneWay: true, shunt: SHUNT,
   floor(x, back) {
     if (x <= TOP_STEP) return FLOOR;
     for (const { d, leaf } of DOORS) if (Math.abs(back - d) < leaf + 0.09) return FLOOR + (STEP - FLOOR) * Math.min(1, (x - TOP_STEP) / (OUTER - TOP_STEP));

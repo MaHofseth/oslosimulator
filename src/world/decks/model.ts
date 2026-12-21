@@ -2,14 +2,13 @@
 import { lamps } from '../../shade/lamps';
 import * as THREE from 'three';
 import type { Weather } from '../../sim/tram';
-import { out, type Deck, type DeckPlan, type Rail, type Station } from '../decks';
+import { KERB, out, type Deck, type DeckPlan, type Rail, type Station } from '../decks';
 import { Mesher, rgb, type Part, type RGB, type Vec } from '../mesh';
 import { PALETTES } from '../palette';
 import { letters } from '../street/letters';
 import { street } from '../street/look';
 
 export const CONCRETE = rgb('#a9a69e'), SHADE = rgb('#8c8982'), /** Undersides get little but the light the street throws back. */ UNDER = rgb('#cfcdc6'), STEEL = rgb('#8f979b'), PAINT = rgb('#e9e9e4'), BLACK = rgb('#2b2e31'), PLAIN = rgb('#ffffff'), GLASS = rgb('#7f9a96');
-const KERB = 0.14;
 export const SKINS = ['road', 'stone', 'steel', 'paint', 'lamp'] as const;
 export type Skin = (typeof SKINS)[number];
 
@@ -29,19 +28,22 @@ export function drawDeck(to: Works, d: Deck, ground: (x: number, z: number) => n
   }
   for (const side of [-1, 1] as const) {
     const rail = rails[side < 0 ? 0 : 1], w = (q: Station): number => (side < 0 ? q.l : q.r) * side, o = beam * side, low = Math.min(0.5, thick);
-    for (let i = 1; i < l.length; i++) {
-      if (!bridge(i) && rail === 'none') continue;
-      // The edge beam: a kerb inside, a top, a face outside, and the slope under the cantilever. Seen from outside, `a` is on the left.
-      const [a, b] = side > 0 ? [l[i - 1], l[i]] : [l[i], l[i - 1]];
+    // The edge beam: a kerb inside, a top and a face outside, but not where another road carries on beside it. Seen from outside, `a` is on the left.
+    for (const run of d.runs(side < 0 ? 0 : 1)) for (let i = 1; i < run.length; i++) {
+      if (!(d.open(run[i - 1].s) && d.open(run[i].s)) && rail === 'none') continue;
+      const [a, b] = side > 0 ? [run[i - 1], run[i]] : [run[i], run[i - 1]];
       to.stone.quad(out(b, w(b), -0.05), out(a, w(a), -0.05), out(a, w(a), KERB), out(b, w(b), KERB), CONCRETE);
       to.stone.quad(out(a, w(a) + o, KERB), out(b, w(b) + o, KERB), out(b, w(b), KERB), out(a, w(a), KERB), CONCRETE);
       to.stone.quad(out(a, w(a) + o, -low), out(b, w(b) + o, -low), out(b, w(b) + o, KERB), out(a, w(a) + o, KERB), CONCRETE);
+    }
+    // The slope under the cantilever.
+    for (let i = 1; i < l.length; i++) {
       if (!bridge(i)) continue;
-      const deep = Math.min(0.62, thick);
+      const [a, b] = side > 0 ? [l[i - 1], l[i]] : [l[i], l[i - 1]], deep = Math.min(0.62, thick);
       to.stone.quad(out(a, w(a) - 1.1 * side, -deep), out(b, w(b) - 1.1 * side, -deep), out(b, w(b) + o, -low), out(a, w(a) + o, -low), UNDER);
       to.stone.quad(out(a, w(a) - 1.4 * side, -thick), out(b, w(b) - 1.4 * side, -thick), out(b, w(b) - 1.1 * side, -deep), out(a, w(a) - 1.1 * side, -deep), UNDER);
     }
-    railing(to, d, rail, (q) => w(q) + o / 2);
+    railing(to, d, rail, (q) => w(q) + o / 2, 0, d.length, side < 0 ? 0 : 1);
   }
   for (const [from, till] of plan.solid ?? []) for (let i = 1; i < l.length; i++) if (l[i].s > from + 0.01 && l[i].s <= till + 0.01) for (const side of [-1, 1] as const) {
     const [a, b] = side > 0 ? [l[i - 1], l[i]] : [l[i], l[i - 1]], foot = (q: Station): Vec => { const p = out(q, (side < 0 ? -q.l - beam : q.r + beam) * 0.995); return [p[0], Math.min(q.y, ground(p[0], p[2])) - 0.6, p[2]]; }, head = (q: Station): Vec => out(q, (side < 0 ? -q.l - beam : q.r + beam) * 0.995, -0.4);
@@ -62,10 +64,12 @@ export function drawDeck(to: Works, d: Deck, ground: (x: number, z: number) => n
   for (const [s, side] of plan.lamps ?? []) lamp(to, d.at(s), side);
 }
 
-/** A railing along a deck, `at` so many metres to the right of its line. */
-export function railing(to: Works, d: Deck, kind: Rail, at: (q: Station) => number, from = 0, till = d.length): void {
+/** A railing along a deck, `at` so many metres to the right of its line. With a `side`, it stops at the gaps in the railing of that side. */
+export function railing(to: Works, d: Deck, kind: Rail, at: (q: Station) => number, from = 0, till = d.length, side?: 0 | 1): void {
   if (kind === 'none') return;
-  const l = d.stations.filter((q) => q.s >= from - 0.01 && q.s <= till + 0.01);
+  for (const run of d.runs(side, from, till)) rails(to, d, kind, at, run);
+}
+function rails(to: Works, d: Deck, kind: Rail, at: (q: Station) => number, l: readonly Station[]): void {
   const bar = (m: Mesher, a: Station, b: Station, low: number, high: number, half: number, c: RGB): void => {
     const p = (q: Station, o: number, y: number): Vec => out(q, at(q) + o, y);
     m.quad(p(a, half, low), p(b, half, low), p(b, half, high), p(a, half, high), c);

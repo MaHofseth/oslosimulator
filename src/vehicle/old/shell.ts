@@ -55,15 +55,20 @@ export function shell(p: DeskPlan): Mesher {
   to.box(0.035, 0.72, back - 0.1, c.lining, right, p.floor + 0.36, (back - 0.1) / 2 + 0.05).rod([right, p.floor + 0.76, 0.08], [right, p.floor + 0.76, back - 0.04], 0.018, '#f2c21c', 8).rod([right, p.floor, 0.08], [right, p.ceiling, 0.08], 0.02, '#f2c21c', 8);
 
   // The panels of the desk, each in a frame, the added screen, and the seat. What else there is only the driver sees (below).
-  for (const f of Object.values(p.faces)) to.add(new RoundedBoxGeometry(f.w + 0.016, f.h + 0.016, 0.07, 2, 0.008), c.plastic, f.m.clone().multiply(at(0, 0, -0.036)));
-  for (const s of p.stands) to.box(...s);
-  to.add(new RoundedBoxGeometry(p.added.w + 0.03, p.added.h + 0.03, 0.03, 2, 0.008), BLACK, p.added.m.clone().multiply(at(0, 0, -0.017)));
+  cases(to, p);
   const pad = (w: number, h: number, d: number, x: number, y: number, z: number, hex: string, rx = 0) => to.add(new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.35), hex, at(x, y, z, rx));
   pad(0.5, 0.12, 0.48, 0.02, 1.44, 0.17, c.cushion); pad(0.48, 0.6, 0.12, 0.02, 1.78, 0.47, c.cushion, 0.12); pad(0.52, 0.5, 0.06, 0.02, 1.76, 0.53, c.seat, 0.12); pad(0.27, 0.18, 0.1, 0.02, 2.19, 0.54, c.seat, 0.1);
   if (c.stripe) { pad(0.27, 0.12, 0.49, 0.02, 1.447, 0.165, c.stripe); pad(0.25, 0.61, 0.12, 0.02, 1.78, 0.462, c.stripe, 0.12); }
   to.add(new RoundedBoxGeometry(0.42, 0.07, 0.4, 2, 0.02), RUBBER, at(0.02, 1.35, 0.18)).add(new THREE.CylinderGeometry(0.1, 0.18, 1.34 - p.floor, 12), RUBBER, at(0.02, (1.34 + p.floor) / 2, 0.2));
   // The body narrows towards the front, and what is square in here must not stick out through it.
   return to.bend((v) => { const over = past(p, v); if (over > 0.004) v.x -= Math.sign(v.x + eye[0]) * (over + 0.03); }).shade(light(p.floor));
+}
+
+/** The panels in their frames, what they stand on, and the added screen's case. */
+function cases(to: Mesher, p: DeskPlan): void {
+  for (const f of Object.values(p.faces)) to.add(new RoundedBoxGeometry(f.w + 0.016, f.h + 0.016, 0.07, 2, 0.008), p.colours.plastic, f.m.clone().multiply(at(0, 0, -0.036)));
+  for (const s of p.stands) to.box(...s);
+  if (p.added) to.add(new RoundedBoxGeometry(p.added.w + 0.03, p.added.h + 0.03, 0.03, 2, 0.008), BLACK, p.added.m.clone().multiply(at(0, 0, -0.017)));
 }
 
 /** The order in which the lights are printed on the page. */
@@ -103,6 +108,12 @@ export function detail(p: DeskPlan) {
   // Instruments behind glass, in their frames.
   for (const g of p.gauges) {
     const m = spot(p.faces[g.face], g.u, g.v), { w, h } = g;
+    if (g.round) { // a disc of the picture, in a ring
+      const [u0, v0, u1, v1] = uv(rectOf(g), LIVE), n = V(0, 0, 1).transformDirection(m), N = 32, at0 = (a: number, r: number) => { const x = Math.cos(a) * r, y = Math.sin(a) * r; live.vertex(V(x * w, y * h, 0.004).applyMatrix4(m), n, '#fff', u0 + (x + 0.5) * (u1 - u0), v0 + (y + 0.5) * (v1 - v0)); };
+      for (let i = 0; i < N; i++) { at0(0, 0); at0((i / N) * 2 * Math.PI, 0.5); at0(((i + 1) / N) * 2 * Math.PI, 0.5); }
+      knobs.add(new THREE.TorusGeometry(w / 2 + 0.004, 0.0055, 8, 40), '#33373a', on(m, 0, 0, 0.004)).add(new THREE.CylinderGeometry(w / 2 + 0.008, w / 2 + 0.008, 0.006, 40, 1, true), '#1d1f21', on(m, 0, 0, 0.001, Math.PI / 2));
+      continue;
+    }
     live.face(w, h, on(m, 0, 0, 0.004), uv(rectOf(g), LIVE));
     for (const [x, y, a, b] of [[0, h / 2 + 0.003, w + 0.012, 0.006], [0, -h / 2 - 0.003, w + 0.012, 0.006], [w / 2 + 0.003, 0, 0.006, h], [-w / 2 - 0.003, 0, 0.006, h]]) knobs.add(new THREE.BoxGeometry(a, b, 0.012), BLACK, on(m, x, y, 0.005));
     if (g.look === 'meter') knobs.add(new THREE.CylinderGeometry(0.0045, 0.0045, 0.005, 12), BLACK, on(m, 0, -h * 0.36, 0.006, Math.PI / 2));
@@ -113,17 +124,18 @@ export function detail(p: DeskPlan) {
     part(k.id, m, () => knobs.add(new THREE.LatheGeometry([[0.021, 0], [0.021, 0.1], [0.015, 0.16], [0.018, 0.24], [0.0125, 0.32], [0.0155, 0.4], [0.01, 0.48], [0.012, 0.55], [0.006, 0.6]].map(([r, y]) => new THREE.Vector2(r, y * t)), 16).rotateX(Math.PI / 2), k.boot, m)
       .add(new THREE.CylinderGeometry(0.0075, 0.006, t * 0.42, 12), k.boot, on(m, 0, 0, t * 0.78, Math.PI / 2)).add(new THREE.SphereGeometry(0.009, 12, 8), k.boot, on(m, 0, 0, t)));
   }
-  slow.face(p.added.w, p.added.h, p.added.m.clone().multiply(at(0, 0, 0.0005)));
+  if (p.added) slow.face(p.added.w, p.added.h, p.added.m.clone().multiply(at(0, 0, 0.0005)));
+  if (p.bare) cases(knobs, p); // there is no shell round it
 
   // The controller: a short lever with a black ball, in its slot.
-  const { pivot } = p, hinge = lever(p);
-  knobs.add(new THREE.CylinderGeometry(0.03, 0.03, 0.034, 24, 1, false, -Math.PI / 2, Math.PI), BLACK, new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(pivot.x, pivot.y - 0.012, pivot.z));
-  part('lever', hinge, () => knobs.add(new THREE.CylinderGeometry(0.007, 0.009, 0.1, 12), METAL, on(hinge, 0, 0.08, 0)).add(new THREE.SphereGeometry(0.0245, 18, 12), c.knob, on(hinge, 0, 0.146, 0)));
+  const hinge = lever(p), { r: ball, reach } = p.knob ?? { r: 0.0245, reach: 0.146 };
+  knobs.add(new THREE.CylinderGeometry(0.03, 0.03, 0.034, 24, 1, false, -Math.PI / 2, Math.PI), BLACK, on(hinge, 0, -0.002, 0, 0, 0, Math.PI / 2));
+  part('lever', hinge, () => knobs.add(new THREE.CylinderGeometry(0.007, 0.009, 0.1, 12), METAL, on(hinge, 0, reach - 0.066, 0)).add(new THREE.SphereGeometry(ball, 18, 12), c.knob, on(hinge, 0, reach, 0)));
   const red = spot(p.faces[p.stop.face], p.stop.u, p.stop.v), r = p.stop.r;
   knobs.add(new THREE.CylinderGeometry(r * 0.64, r * 0.75, 0.014, 18), '#d9b21c', on(red, 0, 0, 0.006, Math.PI / 2));
   part('stopButton', red, () => knobs.add(new THREE.LatheGeometry([[0.01, 0.008], [0.01, 0.026], [r * 0.98, 0.0275], [r, 0.031], [r * 0.9, 0.037], [r * 0.5, 0.042], [0, 0.043]].map(([x, y]) => new THREE.Vector2(x, y)), 24).rotateX(Math.PI / 2), '#cf241c', red));
   // The bell is rung by foot, beside the dead man.
-  for (const [x, w] of [[0.13, 0.16], [-0.1, 0.07], [0.32, 0.06]]) knobs.add(new RoundedBoxGeometry(w, 0.02, 0.1, 2, 0.005), BLACK, at(x, p.floor + 0.05, -0.42, 0.25));
+  if (!p.bare) for (const [x, w] of [[0.13, 0.16], [-0.1, 0.07], [0.32, 0.06]]) knobs.add(new RoundedBoxGeometry(w, 0.02, 0.1, 2, 0.005), BLACK, at(x, p.floor + 0.05, -0.42, 0.25));
   // The mirrors outside. Each picture is flipped, as in a mirror.
   p.mirrors.forEach(({ x, y, d, w, h }, i) => {
     const at0 = V(x - p.eye[0], y, d - p.eye[1]), look = new THREE.Matrix4().lookAt(V(0, 2.2, 0), at0, V(0, 1, 0)).setPosition(at0), s = Math.sign(x);
@@ -133,10 +145,10 @@ export function detail(p: DeskPlan) {
   p.furnish(knobs, p);
   // Sun blind, lamp, and the part of the saloon beside the driver, which is out of sight with the rest of the first section.
   const blind = RUN.map((k) => within(p, k * p.panes[0].s[1], p.panes[0].y[1] - 0.01, 0.06));
-  knobs.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(blind), 16, 0.02, 8), '#8a8f90');
+  if (!p.bare) knobs.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(blind), 16, 0.02, 8), '#8a8f90');
   part('lamp', new THREE.Matrix4(), () => knobs.box(0.3, 0.014, 0.1, '#f4f6f4', 0, p.ceiling - 0.01, -0.05));
   const right = p.right - p.eye[0], wide = within(p, p.nose.reach[p.nose.reach.length - 1], 1.6).x - 0.05, back = p.back - p.eye[1];
-  knobs.box(wide - right, 0.03, back + 0.9, c.floor, (wide + right) / 2, p.floor - 0.32, (back - 0.9) / 2).box(wide - right, p.ceiling - p.floor + 0.3, 0.03, '#59656e', (wide + right) / 2, (p.ceiling + p.floor - 0.3) / 2, back);
+  if (!p.bare) knobs.box(wide - right, 0.03, back + 0.9, c.floor, (wide + right) / 2, p.floor - 0.32, (back - 0.9) / 2).box(wide - right, p.ceiling - p.floor + 0.3, 0.03, '#59656e', (wide + right) / 2, (p.ceiling + p.floor - 0.3) / 2, back);
   knobs.shade((v, n) => Math.max(0.55, light(p.floor)(v, n)));
   return { knobs: new Rig(knobs.build(), parts), caps: new Rig(caps.build(), capParts), faces: faces.build(), live: live.build(), slow: slow.build(), mirror: mirror.build(), triangles: knobs.triangles + caps.triangles + faces.triangles };
 }

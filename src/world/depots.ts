@@ -6,7 +6,7 @@ import { Kit, toRing, type Ring } from './depots/kit';
 import { Materials, signboard } from './depots/materials';
 import { parkTrams } from './depots/parked';
 import { Rails } from './depots/rails';
-import { clutter, fence, markings, masts, paving, sign, signSpots, type Yard } from './depots/yard';
+import { clutter, fence, grooves, markings, masts, paving, sign, signSpots, type Yard } from './depots/yard';
 
 /** Distance at which a depot, and what is inside its halls, stop being drawn. */
 const FAR = 1000, INSIDE = 320;
@@ -90,6 +90,7 @@ export class Depots {
     const yard: Yard = { rails, halls: halls.map((b) => b.ring), buildings: list.map((b) => b.ring), area, surface: d.id === 'grefsen' ? 'setts' : 'asphalt', tint: d.id === 'grefsen' ? '#a39c92' : '#77787a' };
     yards.push(yard);
     paving(out, yard);
+    grooves(out, yard);
     fence(out, yard);
     masts(out, yard);
     clutter(out, inner, yard);

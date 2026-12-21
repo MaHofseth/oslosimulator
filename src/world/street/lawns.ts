@@ -1,7 +1,9 @@
+import { RESERVE } from './eufemia';
+
 /**
  * Where the rails lie in grass between the two halves of a street: Kirkeveien beside Vigelandsparken, and Sognsveien from Adamstuen to
  * John Colletts plass. Worked out from the tracks of the map and everything that crosses them (December 2026); the trees between the
- * rails are measured in Kartverket's models of the surface.
+ * rails are measured in Kartverket's models of the surface. Dronning Eufemias gate has its own, in street/eufemia.ts.
  */
 
 /** The middle of each lawn, three numbers a point: x, z and half the width. */
@@ -30,11 +32,11 @@ export const POPLARS: readonly number[] = [
   107.2,-2337.3,13,106.2,-2348.2,14,105.3,-2358.2,17,104.4,-2369.2,16,
 ];
 
-const BOXES = LAWNS.map((l) => { const x = l.filter((_, i) => i % 3 === 0), z = l.filter((_, i) => i % 3 === 1); return [Math.min(...x) - 5, Math.min(...z) - 5, Math.max(...x) + 5, Math.max(...z) + 5] as const; });
+const ALL = [...LAWNS, ...RESERVE], BOXES = ALL.map((l) => { const x = l.filter((_, i) => i % 3 === 0), z = l.filter((_, i) => i % 3 === 1); return [Math.min(...x) - 5, Math.min(...z) - 5, Math.max(...x) + 5, Math.max(...z) + 5] as const; });
 
 /** Whether there is grass between the rails here. */
 export function lawn(x: number, z: number): boolean {
-  return LAWNS.some((l, k) => {
+  return ALL.some((l, k) => {
     const [a, b, c, d] = BOXES[k]; if (x < a || z < b || x > c || z > d) return false;
     for (let i = 3; i < l.length; i += 3) {
       const ux = l[i] - l[i - 3], uz = l[i + 1] - l[i - 2], n = ux * ux + uz * uz || 1, t = ((x - l[i - 3]) * ux + (z - l[i - 2]) * uz) / n;
@@ -46,7 +48,7 @@ export function lawn(x: number, z: number): boolean {
 
 /** The lawns that touch a square of the map, as outlines. */
 export function lawns(x0: number, z0: number, size: number): number[][] {
-  return LAWNS.filter((_, k) => { const [a, b, c, d] = BOXES[k]; return a < x0 + size && c > x0 && b < z0 + size && d > z0; }).map((l) => {
+  return ALL.filter((_, k) => { const [a, b, c, d] = BOXES[k]; return a < x0 + size && c > x0 && b < z0 + size && d > z0; }).map((l) => {
     const n = l.length / 3, side = (s: number): number[][] => Array.from({ length: n }, (_, i) => { const p = Math.max(0, i - 1) * 3, q = Math.min(n - 1, i + 1) * 3, dx = l[q] - l[p], dz = l[q + 1] - l[p + 1], w = (l[i * 3 + 2] * s) / (Math.hypot(dx, dz) || 1); return [l[i * 3] - dz * w, l[i * 3 + 1] + dx * w]; });
     return [...side(1), ...side(-1).reverse()].flat();
   });

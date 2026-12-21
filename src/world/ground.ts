@@ -5,6 +5,7 @@ import { bilinear, type Cell, type Terrain } from './terrain';
 import type { Laid } from './sidewalks';
 import { kerbed } from './street/roads';
 import { FALL, STRIDE } from './sidewalks/walks';
+import { reserved } from './street/eufemia';
 import { lawn, lawns } from './street/lawns';
 import type { Run, Tracks } from './tracks';
 import { HOLE } from './areas/vestbanen/plan';
@@ -146,7 +147,7 @@ export function split(r: Run, tracks: Tracks, onRoad: (x: number, z: number) => 
   for (let k = 0, last = -1; k < paved.length; k++) if (paved[k]) { if (last >= 0 && k - last <= SHORT) paved.fill(true, last, k); last = k; }
   for (let k = 0; k < road.length; k++) {
     const i = (r.from + k) * 2; if (aloft(e.p[i], e.p[i + 1])) { kind = undefined; continue; }
-    const now = !paved[k] ? 'ballast' : lawn(e.p[i], e.p[i + 1]) ? 'grass' : 'street';
+    const now = reserved(e.p[i], e.p[i + 1]) || (paved[k] && lawn(e.p[i], e.p[i + 1])) ? 'grass' : !paved[k] ? 'ballast' : 'street'; // Dronning Eufemias gate has no street round its lawns
     if (now !== kind) { if (out.length && kind) out[out.length - 1].p.push(e.p[i], e.p[i + 1]); out.push({ kind: kind = now, p: [] }); }
     out[out.length - 1].p.push(e.p[i], e.p[i + 1]);
   }

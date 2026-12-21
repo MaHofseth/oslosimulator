@@ -9,7 +9,7 @@ import { shut } from './crossings';
 import type { NetworkData } from '../map';
 import { Herd, seat, sit, stand } from '../ride/model';
 import { DOCKS, PITCH, type Stands } from '../ride/stands';
-import { CARS, Drivers, PARKED, ROLLING, STRAYS, small, type Mover, type Spot, type Street, type Thing, type TramView, type VanView, type Wreck } from './traffic/drivers';
+import { CARS, Drivers, PARKED, ROLLING, small, type Mover, type Spot, type Street, type Thing, type TramView, type VanView, type Wreck } from './traffic/drivers';
 import { car, parachute, van } from './traffic/models';
 
 const PAINTS = ['#e9ebea', '#e9ebea', '#16181a', '#16181a', '#6f777c', '#a9b0b3', '#23426b', '#8f1d1d', '#2f4a3c', '#c9c2b0'].map((c) => new THREE.Color(c));
@@ -33,7 +33,7 @@ export class Traffic {
   onSound: (what: 'crash' | 'boom', level: number) => void = () => {};
   readonly drivers: Drivers;
   private readonly meshes: Record<'car' | 'van', THREE.InstancedMesh[]>;
-  private readonly herds = { scooter: new Herd('scooter', ROLLING + PARKED + STRAYS + 40), bike: new Herd('bike', 240), rider: new Herd('rider', ROLLING + 40), rack: new Herd('rack', 12, [DOCKS, PITCH]) };
+  private readonly herds = { scooter: new Herd('scooter', ROLLING + PARKED + 40), bike: new Herd('bike', 240), rider: new Herd('rider', ROLLING + 40), rack: new Herd('rack', 12, [DOCKS, PITCH]) };
   /** The player under a parachute: with their own eyes they see only that, from outside themselves, too. */
   flyer?: { x: number; y: number; z: number; yaw: number; age: number; seen: boolean };
   private readonly chutes: THREE.InstancedMesh;

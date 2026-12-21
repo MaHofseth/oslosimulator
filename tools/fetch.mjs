@@ -3,6 +3,7 @@
 import { access, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { TILE, project, tileOf, unproject } from './geo.mjs';
 import { along } from './places.mjs';
+import { JAR } from './railway.mjs';
 
 const UA = { 'User-Agent': 'osm-data-script/1.0' };
 const OVERPASS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter'];
@@ -41,12 +42,13 @@ async function trackNodes(gap = 50) {
   await load('data/raw/routes');
   await load('data/raw/tiles');
   const near = (p) => { for (let a = -BRANCH / 100; a <= BRANCH / 100; a++) for (let b = -BRANCH / 100; b <= BRANCH / 100; b++) if (a * a + b * b <= (BRANCH / 100) ** 2 && grid.has(`${Math.round(p[0] / 100) + a},${Math.round(p[1] / 100) + b}`)) return true; return false; };
-  const ways = [...index.values()].filter((w) => w.type === 'way' && (w.tags?.railway === 'tram' || (served.has(w.id) && w.tags?.railway === 'disused')));
+  // The track on to Jar is no tram's, nor near enough to a route as OSM has them: it is kept whole all the same.
+  const ways = [...index.values()].filter((w) => w.type === 'way' && (w.tags?.railway === 'tram' || JAR.ways.includes(w.id) || (served.has(w.id) && w.tags?.railway === 'disused')));
   for (const w of ways.sort((a, b) => served.has(b.id) - served.has(a.id))) {
     const p = w.nodes.map((id) => project(index.get(`node/${id}`).lat, index.get(`node/${id}`).lon));
     if (served.has(w.id)) p.forEach((q) => grid.add(`${Math.round(q[0] / 100)},${Math.round(q[1] / 100)}`));
     p.forEach((q, i) => {
-      if (!served.has(w.id) && !near(q)) return;
+      if (!served.has(w.id) && !JAR.ways.includes(w.id) && !near(q)) return;
       out.set(`${w.nodes[i]}`, q);
       if (i) { // long straights have few nodes; fill in so nothing is skipped
         const n = Math.ceil(Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) / gap);

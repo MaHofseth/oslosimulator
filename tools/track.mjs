@@ -33,7 +33,7 @@ export function buildGraph({ index, routes }, geo, depotOf, covered) {
   const info = new Map([...ways].map((w) => {
     const t = w.tags, a = {
       lines: [...(routeLines.get(w.id) ?? [])].sort(), depot: routeLines.has(w.id) ? undefined : depotOf(w),
-      tunnel: !!t.tunnel && t.tunnel !== 'no', bridge: !!t.bridge && t.bridge !== 'no',
+      tunnel: !!t.tunnel && t.tunnel !== 'no', bridge: !!t.bridge && t.bridge !== 'no', metro: t['x:metro'] === 'yes' || undefined,
     };
     return [w, { ...a, sig: JSON.stringify(a) }];
   }));
@@ -60,9 +60,9 @@ export function buildGraph({ index, routes }, geo, depotOf, covered) {
         if (isBreak(n)) break;
         arm = arms.get(n).find((a) => !(a.way === way && a.i === i + d && a.d === -d));
       }
-      const id = edges.length, pts = ids.map(geo.pos), { lines, depot, tunnel, bridge } = info.get(first.way);
+      const id = edges.length, pts = ids.map(geo.pos), { lines, depot, tunnel, bridge, metro } = info.get(first.way);
       ids.forEach((n, k) => { if (k) { steps.set(`${ids[k - 1]}>${n}`, { edge: id, dir: 1 }); steps.set(`${n}>${ids[k - 1]}`, { edge: id, dir: -1 }); } });
-      edges.push({ a: node(start), b: node(ids.at(-1)), ids, pts, segs, lines, depot, tunnel, bridge });
+      edges.push({ a: node(start), b: node(ids.at(-1)), ids, pts, segs, lines, depot, tunnel, bridge, metro });
     }
   }
 

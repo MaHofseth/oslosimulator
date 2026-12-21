@@ -46,14 +46,14 @@ export class Desk implements Controls {
     this.parts = detail(plan); this.printed = printed(plan); this.glass = new Glass(glassOf(plan));
     paintPage(this.page.c, plan);
     this.frames = plan.items.map((k) => spot(plan.faces[k.face], k.u, k.v).invert());
-    const { stop, neutral, added } = plan, red = spot(plan.faces[stop.face], stop.u, stop.v);
+    const { stop, neutral, added, knob } = plan, red = spot(plan.faces[stop.face], stop.u, stop.v);
     this.lever = lever(plan);
     this.zones = [
-      { action: 'notch', label: 'Kjørehendel: drag forward for power, back to brake (W, S)', hold: true, m: this.lever.clone().multiply(at(0, 0.09, 0)), half: new THREE.Vector3(0.03, 0.085, 0.034) },
+      { action: 'notch', label: 'Kjørehendel: drag forward for power, back to brake (W, S)', hold: true, m: this.lever.clone().multiply(at(0, knob ? knob.reach * 0.6 : 0.09, 0)), half: new THREE.Vector3(0.03, knob ? knob.reach * 0.6 : 0.085, 0.034) },
       { action: 'Space', label: 'Nødbrems (sopp): emergency brake (Space)', m: red.multiply(at(0, 0, 0.026)), half: new THREE.Vector3(stop.r + 0.004, stop.r + 0.004, 0.022) },
       ...plan.sticks.flatMap(({ face, u, v, tall, ways }) => ways.map((way, i) => ({ ...way, m: spot(plan.faces[face], u, v, tall * 0.7).multiply(at(i ? 0.013 : -0.013, 0, 0)), half: new THREE.Vector3(0.012, 0.014, tall * 0.34) }))),
       { action: 'KeyX', label: 'Nøytral: let it roll (X)', m: spot(plan.faces[neutral.face], neutral.u, neutral.v), half: new THREE.Vector3(0.016, 0.016, 0.006) },
-      { action: 'cab:times', label: 'Radio: the line, the next stops and how late you are', m: added.m, half: new THREE.Vector3(added.w / 2, added.h / 2, 0.003) },
+      ...(added ? [{ action: 'cab:times', label: 'Radio: the line, the next stops and how late you are', m: added.m, half: new THREE.Vector3(added.w / 2, added.h / 2, 0.003) }] : []),
     ];
     const { envMap } = sl18().material.paint, { knobs, caps, faces, live, slow, mirror: pictures } = this.parts;
     this.materials = {
@@ -125,6 +125,7 @@ export class Desk implements Controls {
       doorsLit: !closed, pointsLit: !!points && !points.locked, hazard: s.hazard && !!this.blink, turnLeft: side(-1), turnRight: side(1), horn: this.down.has('horn'), radio: this.down.has('cab:radio'), boost: tram.boost, flash: this.down.has('cab:flash'), sand: !!tram.sanding,
       pa: this.down.has('announce'), washer: this.down.has('cab:washer'), pointsLeft: !!points && !points.locked && (points.right || fast), pointsRight: !!points && !points.locked && (!points.right || fast),
       doorsLeft: shown.doorSide < 0 && releasing, doorsRight: shown.doorSide > 0 && releasing, doorsOpen: tram.doorsOpen, doorsClose: closed, wiper: this.glass.mode > 0, lights: s.lights > 0, saloon: s.saloon > 0, blind: s.blind,
+      high: this.beam === 2, dead: this.raising > 0, sos: tram.emergency,
     };
     // There is no light behind the buttons but their lamps, so they get as dark as the cab.
     const day = { clear: 0.8, rain: 0.66, snow: 0.74 }[tram.weather] * (1 - 0.5 * dark.value);
@@ -137,7 +138,7 @@ export class Desk implements Controls {
       this.shine(caps, k.id, glow || this.over === k.action ? 1 : day);
       if (k.kind === 'button' && this.ease(k.id, inward ? 1 : 0, dt * 18)) { const t = this.at.get(k.id)!; caps.place(k.id, this.plan.rocks ? move.makeRotationX(-0.16 * t).setPosition(0, 0, -0.002 * t) : move.makeTranslation(0, 0, -0.006 * t)); }
     });
-    const turns: Record<string, number> = { lights: [0, 0.82, 1.47][s.lights], wiper: [0, 0.8, 1.57, 2.36][this.glass.mode], saloon: [-0.8, 0, 0.8][s.saloon], dim: 2 - s.dim * 1.2, blind: this.down.has('cab:blind') ? (s.blind ? -0.8 : 0.8) : 0, key: 0 };
+    const turns: Record<string, number> = { lights: [0, 0.82, 1.47][s.lights], wiper: [0, 0.8, 1.57, 2.36][this.glass.mode], saloon: [-0.8, 0, 0.8][s.saloon], dim: 2 - s.dim * 1.2, blind: this.down.has('cab:blind') ? (s.blind ? -0.8 : 0.8) : 0, key: 0, leftKey: this.down.has('doors:left') ? 0.8 : 0, doorLever: tram.doorsOpen ? 0.9 : 0 };
     for (const k of this.plan.items) if (k.kind === 'switch') {
       if (this.ease(k.id, turns[k.id], dt * 14)) knobs.place(k.id, move.makeRotationZ(-this.at.get(k.id)!));
       this.shine(knobs, k.id, this.over === k.action ? 2.2 : 1);

@@ -85,6 +85,8 @@ export class Travel {
   }
 
   get open(): boolean { return this.root.open; }
+  /** Whether the map hides the whole town. Not during a jump, as the new place is drawn behind the curtain. */
+  get covers(): boolean { return this.root.open && !this.going; }
 
   show(): void {
     if (this.open) return;

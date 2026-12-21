@@ -29,7 +29,8 @@ a { color: inherit; }
 #menu[data-page='vehicle'] { background: none; overflow: hidden; }
 #menu .garage { min-height: 0; flex: 1 1 0; }
 #menu .stage { flex: 1 1 0; min-height: 90px; touch-action: pan-y; cursor: grab; } #menu .stage:active { cursor: grabbing; }
-#menu .about { text-align: center; padding: 0 var(--pad) 12px; text-wrap: balance; pointer-events: none; } #menu .about p { color: var(--dim); font-size: 15px; min-height: 2.5em; line-height: 1.25; }
+#menu .about { text-align: center; padding: 0 var(--pad) 12px; text-wrap: balance; pointer-events: none; }
+#menu h2 small { display: inline; margin-left: .6em; font-size: 15px; font-weight: 400; color: var(--dim); } /* what is odd about a vehicle, on the same line as its name */
 #menu .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 760px; margin-inline: auto; padding: 0 var(--pad); }
 #menu .card { display: grid; align-content: start; overflow: hidden; border-radius: 10px; background: var(--field); text-align: center; font-size: 14px; line-height: 1.2; color: var(--dim); }
 #menu .card canvas { width: 100%; aspect-ratio: 2; opacity: 0; transition: opacity .3s; } #menu .card canvas.in { opacity: 1; }
@@ -157,7 +158,7 @@ a { color: inherit; }
   #menu[data-page='vehicle'] #credits { left: 0; text-align: center; }
   #menu .garage { padding-bottom: 42px; } #menu .garage .start { width: 360px; margin: 0 auto; padding: 14px 0 10px; }
   #menu .cards { gap: 10px; } #menu .card { font-size: 15px; } #menu .skins canvas { display: block; width: 84px; } #menu .skins .card span { padding: 4px 16px 4px 6px; } #menu .card span { min-height: 2.2em; }
-  #menu .about h2 { font-size: 30px; } #menu .about p { min-height: 0; font-size: 16px; }
+  #menu .about h2 { font-size: 30px; }
   #menu .trip[data-for='car'] .where { display: grid; } #menu .trip[data-for='car'] .where label { justify-items: start; padding-inline: 14px; }
 }
 @media (min-width: 1400px) and (min-height: 820px) { :root { --pick: 410px; } #menu { --pad: 26px; } #menu h1 { font-size: 25px; } }
@@ -167,7 +168,7 @@ a { color: inherit; }
   #menu { --pad: 16px; --row: 32px; --gap: 8px; }
   #menu .trip:not([hidden]) { grid-template-columns: minmax(0, 1fr) var(--map); }
   #menu header { padding-block: 5px 0; } #menu h1 { font-size: 19px; } #menu .quiet { padding-block: 4px; } #menu .chosen { display: none; } #menu h2, #menu .about h2 { font-size: 17px; }
-  #menu .about { padding-bottom: 6px; } #menu .about p { font-size: 14px; } #menu .card canvas { aspect-ratio: 2.6; object-fit: cover; } #menu .card { font-size: 13px; } #menu .cards { max-width: 560px; } #menu .about p { display: none; } #menu .skins { min-height: 30px; margin-top: 6px; } #menu .skins canvas { display: none; } #menu .skins .card span { padding: 2px 12px; } #menu .garage { padding-bottom: 40px; } #menu .garage .start { padding: 8px 0 4px; }
+  #menu .about { padding-bottom: 6px; } #menu .card canvas { aspect-ratio: 2.6; object-fit: cover; } #menu .card { font-size: 13px; } #menu .cards { max-width: 560px; } #menu .skins { min-height: 30px; margin-top: 6px; } #menu .skins canvas { display: none; } #menu .skins .card span { padding: 2px 12px; } #menu .garage { padding-bottom: 40px; } #menu .garage .start { padding: 8px 0 4px; }
   #menu .choices { padding-top: 0; }
   #menu .what { grid-template-columns: 1fr 1fr; }
   #menu .row { font-size: 13px; line-height: 1.15; gap: 10px; grid-template-columns: 40px minmax(0, 1fr); padding-block: 2px; } #menu .row .badge { line-height: 26px; height: 26px; }

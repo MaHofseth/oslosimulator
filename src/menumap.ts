@@ -66,7 +66,9 @@ export class NetworkMap {
     this.land = new Backdrop(root, (text, font) => { this.text.font = `${font} "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif`; return this.text.measureText(text).width; }, () => this.draw());
     this.lines = stops.map((p) => [...new Set(p.platforms.flatMap((f) => f.lines))].sort());
     this.base = net.edges.filter((e) => !e.depot).map((e) => simplify(pairs(e.p), 8));
-    const all = [...this.base.flat(), ...net.depots.map((d) => this.at(d.start, d.start.s))], xs = all.map((p) => p[0]), zs = all.map((p) => p[1]);
+    // Fitted to the trams' own network: the metro track on to Jar lies in the margin, where the backdrop still has land.
+    const own = net.edges.filter((e) => !e.depot && !e.metro).flatMap((e) => simplify(pairs(e.p), 8));
+    const all = [...own, ...net.depots.map((d) => this.at(d.start, d.start.s))], xs = all.map((p) => p[0]), zs = all.map((p) => p[1]);
     const min = (v: number[]) => v.reduce((a, b) => Math.min(a, b), Infinity), max = (v: number[]) => v.reduce((a, b) => Math.max(a, b), -Infinity);
     this.box = { x0: min(xs), x1: max(xs), z0: min(zs), z1: max(zs) };
     this.listen();

@@ -1,10 +1,10 @@
 /** What stands on the footbridge Akrobaten and on Nordenga bru besides their decks: the lattices of steel tubes they are known for. */
-import type { Works } from '../../decks/model';
+import { UNDER, type Works } from '../../decks/model';
 import { out, type Deck } from '../../decks';
 import { Mesher, rgb, type RGB, type Vec } from '../../mesh';
 import { PILLARS, type Spot2 } from './plan';
 
-const STEEL = rgb('#a9afb1'), WHITE = rgb('#e6e8e6'), GLASS = rgb('#a9c3c6'), RAIL = rgb('#c9ced0'), PILLAR = rgb('#c4c1b8'), GREEN = rgb('#64803f'), KERB = rgb('#a9a69e');
+const STEEL = rgb('#a9afb1'), WHITE = rgb('#e6e8e6'), GLASS = rgb('#a9c3c6'), RAIL = rgb('#c9ced0'), PILLAR = rgb('#c4c1b8'), GREEN = rgb('#64803f');
 /** A round tube between two places. */
 export function tube(m: Mesher, a: Vec, b: Vec, r: number, c: RGB, sides = 6): void {
   const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(d[0], d[1], d[2]) || 1, k = d.map((v) => v / l), h = Math.hypot(k[0], k[2]), u = h > 0.01 ? [k[2] / h, 0, -k[0] / h] : [1, 0, 0], v = [k[1] * u[2] - k[2] * u[1], k[2] * u[0] - k[0] * u[2], k[0] * u[1] - k[1] * u[0]], first = m.count;
@@ -57,20 +57,21 @@ export function nordengaTruss(to: Works, d: Deck): void {
 
 /** Railings as a net with a handrail: these bridges are long, and bars one by one would cost too much. `net` is drawn with the picture of the fences. */
 export function nets(net: Mesher, steel: Mesher, d: Deck, c: RGB): void {
-  const l = d.stations;
-  for (const side of [0, 1]) if ((d.plan.rails ?? [])[side] !== 'none') for (let i = 1; i < l.length; i++) {
+  for (const side of [0, 1] as const) if ((d.plan.rails ?? [])[side] !== 'none') for (const l of d.runs(side)) for (let i = 1; i < l.length; i++) {
     const o = (q: (typeof l)[number], off: number, up: number): Vec => out(q, side ? q.r + off : -q.l - off, up) as Vec, [a, b] = side ? [l[i], l[i - 1]] : [l[i - 1], l[i]];
     net.quad(o(a, 0.2, 0), o(b, 0.2, 0), o(b, 0.2, 1.1), o(a, 0.2, 1.1), c, 255, [0, 0, 1, 1]);
     for (const [u, v, w, x] of [[0.25, 1.06, 0.25, 1.14], [0.25, 1.14, 0.15, 1.14], [0.15, 1.14, 0.15, 1.06]]) steel.quad(o(a, u, v), o(b, u, v), o(b, w, x), o(a, w, x), c);
   }
 }
 
-/** The round island on Nylandsbrua, with grass on it. */
-export function island(to: Works, x: number, z: number, y: number, r: number): void {
-  const n = 24, p = (i: number, k: number, up: number): Vec => [x + Math.cos((i / n) * Math.PI * 2) * r * k, y + up, z + Math.sin((i / n) * Math.PI * 2) * r * k * 0.92];
-  for (let i = 0; i < n; i++) {
-    to.stone.quad(p(i + 1, 1, -0.4), p(i, 1, -0.4), p(i, 1, 0.22), p(i + 1, 1, 0.22), KERB); to.stone.quad(p(i, 0.96, 0.22), p(i, 1, 0.22), p(i + 1, 1, 0.22), p(i + 1, 0.96, 0.22), KERB);
-    to.stone.quad([x, y + 0.75, z], p(i + 1, 0.96, 0.22), p(i, 0.96, 0.22), p(i, 0.96, 0.22), GREEN);
+/** The round island in the roundabout on Nylandsbrua: grass that rises from the kerb all round, and an underside to it like that of the road. */
+export function island(to: Works, d: Deck): void {
+  if (!d.isle) return;
+  const { rim, middle } = d.isle, v = (p: readonly number[]): Vec => [p[0], p[2], p[1]], low = -Math.min(0.5, d.thick), base = middle[2] - (d.plan.island ?? 0);
+  for (let i = 1; i < rim.length; i++) {
+    const a = v(rim[i - 1]), b = v(rim[i]), c = v(middle), up = (b[2] - c[2]) * (a[0] - c[0]) - (b[0] - c[0]) * (a[2] - c[2]) > 0, [p, q] = up ? [b, a] : [a, b];
+    to.stone.quad(c, p, q, q, GREEN);
+    to.stone.quad([c[0], base - 0.14 + low, c[2]], [q[0], q[1] - 0.14 + low, q[2]], [p[0], p[1] - 0.14 + low, p[2]], [p[0], p[1] - 0.14 + low, p[2]], UNDER);
   }
 }
 export type { Spot2 };
