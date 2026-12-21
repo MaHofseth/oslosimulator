@@ -67,6 +67,6 @@ describe('the houses in town and round Ullevål', () => {
     const to = new Mesher(LIGHTS[0][0], LIGHTS[0][1]); lights(to); expect(to.part()!.idx!.length).toBeLessThan(2000); for (const [x, z] of LIGHTS) expect(rails(x, z)).toBeGreaterThan(30);
   });
   it('fit into the size the map may have', () => {
-    const sum = statSync(new URL('network.json', map)).size + readdirSync(new URL('chunks/', map)).reduce((s, f) => s + statSync(new URL(`chunks/${f}`, map)).size, 0); expect(sum).toBeLessThan(13e6);
+    const sum = statSync(new URL('network.json', map)).size + readdirSync(new URL('chunks/', map)).reduce((s, f) => s + statSync(new URL(`chunks/${f}`, map)).size, 0); expect(sum).toBeLessThan(25e6);
   });
 });

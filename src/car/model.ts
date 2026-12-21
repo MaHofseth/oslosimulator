@@ -43,7 +43,9 @@ export class CarModel {
   /** `screen` is drawn on the screen in the middle of the dashboard. */
   constructor(screen: HTMLCanvasElement) {
     this.group.rotation.order = 'YXZ';
-    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.15 }), dull = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
+    // Both sides cast shadows: the body is an open shell with no floor, and with only its back faces the sun saw nothing but
+    // the walls, so its shadow was a few thin streaks.
+    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.15, shadowSide: THREE.DoubleSide }), dull = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
     const glass = new THREE.MeshStandardMaterial({ color: '#3b4c57', roughness: 0.12, metalness: 0.1 }), bright = new THREE.MeshBasicMaterial({ vertexColors: true });
 
     mesh(this.outside, new Shapes().add(shell(), BLACK, [0, 0, 0], true).add(end(FRONT, true), '#0d0e10').add(end(REAR, false), BLACK).build(), paint, true).receiveShadow = true;
@@ -73,8 +75,9 @@ export class CarModel {
       this.body.add(s);
       return s;
     });
-    this.pool = mesh(this.group, new THREE.PlaneGeometry(11, 11).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: light, color: '#ff9a1c', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.5 }));
-    this.pool.position.y = 0.09; this.pool.visible = false;
+    this.pool = mesh(this.group, new THREE.PlaneGeometry(11, 11).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: light, color: '#ff9a1c', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));
+    // Just above the road, pulled forward in depth rather than raised: at 9 cm it lit the bottom of the tyres amber too.
+    this.pool.position.y = 0.015; this.pool.visible = false;
 
     this.mirrors = new CarMirrors(this.body);
     for (const x of [-1, 1] as const) mesh(this.body, this.mirrors.pane(x), this.mirrors.material);
@@ -248,7 +251,13 @@ function trim(): THREE.BufferGeometry {
   for (const x of [-1, 1]) lamp(x, undefined, s);
   s.box(1.84, 0.13, 0.1, PLASTIC, [0, 0.36, 2.48]).box(1.5, 0.06, 0.08, '#2a2d31', [0, 0.44, 2.49]);
   for (const x of [1, -1] as const) {
-    for (const z of AXLES) s.add(new THREE.CylinderGeometry(0.41, 0.41, 0.02, 24).rotateZ(Math.PI / 2), '#08090a', [x * (side(z, 0.6) - 0.004), WHEEL + 0.02, z], true);
+    for (const z of AXLES) {
+      s.add(new THREE.CylinderGeometry(0.41, 0.41, 0.02, 24).rotateZ(Math.PI / 2), '#08090a', [x * (side(z, 0.6) - 0.004), WHEEL + 0.02, z], true);
+      // A black plastic flare round the top of each arch, standing just off the paint, so the tyre sits in an opening instead
+      // of on the side graphics, which would otherwise run down to it (the orange at the back).
+      const flare = new THREE.RingGeometry(0.37, 0.44, 24, 1, -0.12, Math.PI + 0.24).rotateY(x * Math.PI / 2);
+      s.add(flare, '#141517', [x * (side(z, 0.6) + 0.018), WHEEL + 0.02, z]);
+    }
     s.box(0.02, 0.03, 0.14, '#3a3e43', [x * 0.97, 1.0, -0.36]).box(0.02, 0.03, 0.14, '#3a3e43', [x * 0.972, 1.0, 0.08]); // door handles
     for (const z of [-1.45, -0.12, 1.02]) s.add(patch(x, z, z + 0.012, () => 0.32, () => Math.min(1.72, top(z) - 0.12), 0.006), '#000');
     s.add(patch(x, -0.1, 2.3, () => 1.71, () => 1.725, 0.007), '#000'); // the rail of the sliding door

@@ -6,6 +6,7 @@ import { height as fortress } from './areas/akershus/ground';
 import { Network } from '../sim/network';
 import { stands } from '../ride/stands';
 import type { Weather } from '../sim/tram';
+import { owned } from './areas/own';
 import { buildings } from './buildings';
 import { hedges } from './gardens';
 import { Painter, patch, split } from './ground';
@@ -15,7 +16,7 @@ import { placeLineSignals } from './linesignals';
 import { COARSE, Mesher, PLAIN, SHARP, TILE, type ChunkResult, type Part, type Result } from './mesh';
 import { mouthsOf, portal, type Mouth } from './mouths';
 import { placePointSignals } from './pointsignals';
-import { built, land } from './land';
+import { built, digging, land } from './land';
 import { Scenery } from './scenery';
 import { plots, sidewalks, type Laid, type Town } from './sidewalks';
 import { footing, mesh, Walks, type Footing } from './sidewalks/walks';
@@ -113,7 +114,7 @@ async function chunk(id: number, key: string, weather: Weather): Promise<void> {
   const models = new Mesher(x0, z0, true), besides: ChunkData['buildings'] = [];
   for (const w of west) if (Math.floor(w.x / size) === cell.i && Math.floor(w.z / size) === cell.j) w.model.make(new Brush(models, height), w.p, besides);
   add('facade', models.part());
-  for (const p of buildings([...huts(data?.buildings ?? []), ...extra.buildings, ...besides], x0, z0, size, height, town, (w) => shops.push(w))) add('facade', p);
+  for (const p of buildings([...huts((data?.buildings ?? []).filter((b) => !owned(b.p))), ...extra.buildings, ...besides], x0, z0, size, height, town, (w) => shops.push(w))) add('facade', p);
   const close = new Near(halls, x0 - 40, z0 - 40, size + 80);
   const street = streetLamps(data?.roads ?? [], { x: x0, z: z0, size }, {
     road: (x, z, by) => local(x, z).road(x, z, by), building: (x, z, least = 0) => local(x, z).building(x, z, least) || close.has(x, z) || beneath(x, z), height, rails: (x, z) => tracks.distance(x, z), platform: (x, z) => tracks.platform(x, z), town,
@@ -157,6 +158,7 @@ async function handle(m: Request): Promise<void> {
     scenery = new Scenery(m.net, terrain);
     const network = new Network(m.net), platforms = layout(m.net);
     tracks = new Tracks(m.net, [...placePointSignals(network), ...placeLineSignals(network), ...gates(m.net)].flatMap((s) => [s.x, s.z]), platformPoints(platforms));
+    digging((x, z) => tracks.cutting.floor(x, z));
     shelters = platforms.flatMap((p) => p.items.filter((i) => i.kind === 'shelter' || i.kind === 'house').map((i) => ({ x: i.x, z: i.z, at: [i.x + i.nx * i.r, i.z + i.nz * i.r], reach: i.house ? i.along / 2 + 2.5 : 0 })));
     mouths = mouthsOf(m.net.mouths);
     halts = m.net.stops.map((site) => { const { x, z } = tracks.pose(site.edge, site.s); return { x, z, site }; });

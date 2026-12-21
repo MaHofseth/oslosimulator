@@ -129,7 +129,8 @@ describe.skipIf(!hasMap)('starting in Oslo', () => {
       if (!chunks.has(key)) chunks.set(key, existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as ChunkData).roads.filter(driven) : []); // as in chunk.worker.ts
       return chunks.get(key)!;
     };
-    const away = net.stops.map((site) => {
+    // Up in the street over the metro's underground platforms there is no telling from here how high the van stands: fagleder.ts looks.
+    const away = net.stops.filter((site) => !(net.edges[site.edge].third && net.edges[site.edge].tunnel)).map((site) => {
       const to = spotOf(network, site), rails = railsNear(net.edges, to), y = network.height(site.edge, site.s), along = HULL.at;
       const taken = ({ x, z, dx, dz }: typeof to) => along.some((f) => rails.some((r) => Math.hypot(r.x - x - dx * f, r.z - z - dz * f) < 2.5) || !!ground.touch(x + dx * f, z + dz * f, HULL.r, y - 0.5, y + 2));
       const at = besideStreet(streets, to, taken);

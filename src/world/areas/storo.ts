@@ -8,15 +8,13 @@ import { DeckLook, Works, drawDeck, geometry } from '../decks/model';
 import { drawCut, lampsIn } from '../cuts/model';
 import { Mesher } from '../mesh';
 import { Boards } from '../metro/furniture';
-import { line, powder } from '../metro/track';
-import { Metro, Paint } from '../metro/train';
+import { powder } from '../metro/track';
 import { Terrain } from '../terrain';
 import { LIT, Signs, WORDS, centre, offices, petrol, storogarden, type Set, type Spot } from './storo/buildings';
 import { CUTS, RING3 } from './storo/cuts';
 import { SITE } from './storo/land';
 import { bushes, crossings, gantry, noise, signal, station, tracks } from './storo/model';
 import { BRIDGE, DRAWN } from './storo/plan';
-import { RAILS } from './storo/rails';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, MIDDLE = [2830, -2990] as const, SIZE = 190, /** The station and the tracks, which lie low. */ CLOSE = 330;
 /** Milliseconds of building for one frame. */
@@ -36,7 +34,6 @@ export class Storo implements Area {
   /** The bushes over the mouths, white in snow as all other leaves are. */
   private readonly leaves = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
   private wall?: THREE.MeshStandardMaterial;
-  private readonly trains: Metro[] = [];
   private work?: Generator<void>;
   private started = false;
   private weather: Weather = 'clear';
@@ -104,18 +101,14 @@ export class Storo implements Area {
     to = new Works(...MIDDLE); const boards = new Boards(['Storo', 'T'], ...MIDDLE);
     yield* station(to, boards); show(this.near); this.near.add(boards.mesh()); yield;
     for (const m of [...this.group.children, ...this.near.children]) { m.updateMatrix(); m.matrixAutoUpdate = false; }
-    const paint = new Paint(), west = line('Underground, west', RAILS.west), east = line('Underground, east', RAILS.east);
-    // Trains keep to the right: out of the tunnel on the west track, into it on the east one, where one stands at the start.
-    this.trains.push(new Metro(west, west.find(2824.6, -2893, 6)?.s ?? 160, paint, 1, 24)); yield;
-    this.trains.push(new Metro(east, east.find(2836.6, -2893, 6)?.s ?? 160, paint, -1, -1)); this.near.add(...this.trains.map((t) => t.group));
+    // No trains of its own: the metro is driven here now (tools/metro.mjs), and the player's train comes through.
     this.setWeather(this.weather);
   }
 
-  update(camera: THREE.Vector3, dt = 0): void {
+  update(camera: THREE.Vector3): void {
     const far = Math.hypot(camera.x - MIDDLE[0], camera.z - MIDDLE[1]) - SIZE, sight = SIGHT[this.weather];
     this.group.visible = far < sight; this.near.visible = far < CLOSE;
     if (far < SIGHT.clear + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
-    if (this.near.visible && dt) for (const t of this.trains) t.update(dt);
   }
   private toil(budget: number): void {
     const t0 = performance.now(); let t = t0;

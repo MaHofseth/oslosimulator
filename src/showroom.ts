@@ -42,8 +42,12 @@ interface Exhibit { group: THREE.Object3D; size: Size; tick(dt: number, shown: C
 export class Showroom {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 1, 400);
+  /** For the cards: straight at the front, flat. */
+  private readonly face = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 100);
   private readonly light: ReturnType<typeof Sky.studio>;
   private readonly floor = new THREE.Group(); private readonly rails: THREE.Object3D;
+  /** Dark and soft under the vehicle, where little light gets in: without it the lamp lit the floor under the sills, a hole in the shadow. */
+  private readonly under = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blot(), color: '#000', transparent: true, opacity: 0.92, depthWrite: false, fog: false, toneMapped: false }));
   private readonly made = new Map<TramKind | 'car', Exhibit>();
   private shown: Choosable = 'standard';
   private readonly pending: { id: Choosable; to: HTMLCanvasElement }[] = [];
@@ -61,11 +65,12 @@ export class Showroom {
     const rails = this.rails = new THREE.Mesh(track(), new THREE.MeshBasicMaterial({ vertexColors: true, ...plain }));
     glow.renderOrder = -3; rails.renderOrder = -2; shade.renderOrder = -1;
     glow.position.y = -0.02; shade.position.y = 0.01;
-    this.floor.add(glow, rails); this.scene.add(this.floor, shade);
+    this.under.renderOrder = 2; this.under.position.y = 0.012; // after the beacon's glow on the floor, which would light it up
+    this.floor.add(glow, rails, this.under); this.scene.add(this.floor, shade);
 
     let held: number | undefined;
     stage.addEventListener('pointerdown', (e) => { held = e.clientX; stage.setPointerCapture(e.pointerId); });
-    stage.addEventListener('pointermove', (e) => { if (held !== undefined) { this.turned -= (e.clientX - held) * 0.008; held = e.clientX; } });
+    stage.addEventListener('pointermove', (e) => { if (held !== undefined) { this.turned += (e.clientX - held) * 0.008; held = e.clientX; } }); // the model follows the hand: the camera goes round the other way
     for (const end of ['pointerup', 'pointercancel']) stage.addEventListener(end, () => { held = undefined; });
   }
 
@@ -88,6 +93,7 @@ export class Showroom {
     const e = this.exhibit(id);
     for (const other of this.made.values()) other.group.visible = other === e;
     this.rails.visible = id !== 'car';
+    this.under.scale.set(e.size.wide + 0.7, 1, e.size.long + 1); // solid over the whole underside, fading out beyond it
     e.tick(dt, id);
     return e;
   }
@@ -98,7 +104,9 @@ export class Showroom {
     camera.setViewOffset(full[0], full[1], full[0] / 2 + x - at.x, full[1] / 2 + y - at.y, full[0], full[1]);
     camera.position.set(Math.sin(yaw) * Math.cos(TILT) * off, size.high / 2 + Math.sin(TILT) * off, -Math.cos(yaw) * Math.cos(TILT) * off);
     camera.lookAt(0, size.high / 2, 0);
-    this.light.from(Math.sin(yaw + 0.75), 1.15, -Math.cos(yaw + 0.75));
+    // The lamp stays where it is when the view is turned, so the shadow stays put under the vehicle instead of swinging round
+    // it; from where it shone at the first view, a little higher so the shadow lies close.
+    this.light.from(Math.sin(YAW + 0.75), 1.4, -Math.cos(YAW + 0.75));
   }
 
   /** Once a frame while the page is up. */
@@ -119,13 +127,16 @@ export class Showroom {
 
   /** In a corner of the window, and from there onto the card. What is drawn next covers it before anybody has seen it. */
   private take(id: Choosable, to: HTMLCanvasElement, full: [number, number]): void {
-    const { renderer, scene, camera } = this, w = Math.min(200, full[0]), h = w / 2, dots = renderer.getPixelRatio();
-    const { size } = this.place(id, 0), share = id === 'car' ? 0.62 : 0.92;
-    this.aim(size, id === 'car' ? YAW : AHEAD, [w, h], { x: w / 2, y: h / 2, w: w * share, h: h * share * 0.92 });
+    const { renderer, scene } = this, w = Math.min(200, full[0]), h = w / 2, dots = renderer.getPixelRatio();
+    const { size } = this.place(id, 0), face = this.face, half = (size.high / 2) / (id === 'car' ? 0.62 : 0.86);
+    // Its face, flat and straight on, with no perspective: that is what tells them apart. Lit from in front, a little from the right.
+    face.top = half; face.bottom = -half; face.left = -half * (w / h); face.right = half * (w / h); face.far = size.long + 60;
+    face.position.set(0, size.high / 2, -size.long / 2 - 30); face.lookAt(0, size.high / 2, 0); face.updateProjectionMatrix();
+    this.light.from(Math.sin(0.45), 1.1, -Math.cos(0.45));
     this.floor.visible = false; scene.background = tint.set(CARD);
     renderer.setRenderTarget(null);
     renderer.setScissorTest(true); renderer.setScissor(0, 0, w, h); renderer.setViewport(0, 0, w, h);
-    renderer.render(scene, camera);
+    renderer.render(scene, face);
     to.width = Math.round(w * dots); to.height = Math.round(h * dots);
     to.getContext('2d')!.drawImage(renderer.domElement, 0, renderer.domElement.height - to.height, to.width, to.height, 0, 0, to.width, to.height);
     renderer.setScissorTest(false); renderer.setViewport(0, 0, ...full);
@@ -165,6 +176,14 @@ function spot(): THREE.Texture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+/** A rounded patch that fades out to its edges, blurred by a canvas shadow (which every browser draws). */
+function blot(): THREE.Texture {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!, far = 1000;
+  c.width = c.height = 128;
+  Object.assign(g, { shadowColor: '#000', shadowBlur: 12, shadowOffsetX: far, fillStyle: '#000' });
+  g.beginPath(); g.roundRect(18 - far, 16, 92, 96, 14); g.fill();
+  return new THREE.CanvasTexture(c);
 }
 /** Two rails that fade out ahead and behind. */
 function track(): THREE.BufferGeometry {

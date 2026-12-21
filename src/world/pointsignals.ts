@@ -15,18 +15,21 @@ const RANGE = 420, HEIGHT = 2.75, PITCH = 0.17, LAMP = 0.058, BOARD = 0.6;
 /** Lit lamps as [column, row] from the middle: signals 20, 21 and 22 in Sporveien's signal rules. */
 const RIGHT = [[-1, -1], [0, 0], [1, 1]], LEFT = [[1, -1], [0, 0], [-1, 1]], LOCKED = [...RIGHT, [1, -1], [-1, 1]];
 
-/** Measures from a place to the middle of the nearest track; Infinity when none is within 8 m. */
-export function toTrack(network: Network): (x: number, z: number) => number {
+/** Track this far above or below a place is out of its way: the metro under the streets. */
+const LEVEL = 3;
+/** Measures from a place to the middle of the nearest track; Infinity when none is within 8 m. Given a height, only track near it counts. */
+export function toTrack(network: Network): (x: number, z: number, y?: number) => number {
   const cells = new Map<string, number[]>();
-  for (const { p } of network.data.edges) for (let k = 2; k < p.length; k += 2) {
-    const c = `${Math.floor(p[k] / 8)},${Math.floor(p[k + 1] / 8)}`, l = cells.get(c);
-    if (l) l.push(p[k - 2], p[k - 1], p[k], p[k + 1]); else cells.set(c, [p[k - 2], p[k - 1], p[k], p[k + 1]]);
+  for (const { p, y } of network.data.edges) for (let k = 2; k < p.length; k += 2) {
+    const c = `${Math.floor(p[k] / 8)},${Math.floor(p[k + 1] / 8)}`, l = cells.get(c), h = (y[k / 2 - 1] + y[k / 2]) / 2;
+    if (l) l.push(p[k - 2], p[k - 1], p[k], p[k + 1], h); else cells.set(c, [p[k - 2], p[k - 1], p[k], p[k + 1], h]);
   }
-  return (x, z) => {
+  return (x, z, y) => {
     let best = Infinity;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const l = cells.get(`${Math.floor(x / 8) + i},${Math.floor(z / 8) + j}`) ?? [];
-      for (let k = 0; k < l.length; k += 4) {
+      for (let k = 0; k < l.length; k += 5) {
+        if (y !== undefined && Math.abs(l[k + 4] - y) > LEVEL) continue;
         const ux = l[k + 2] - l[k], uz = l[k + 3] - l[k + 1], t = Math.max(0, Math.min(1, ((x - l[k]) * ux + (z - l[k + 1]) * uz) / (ux * ux + uz * uz || 1)));
         best = Math.min(best, Math.hypot(l[k] + ux * t - x, l[k + 1] + uz * t - z));
       }
@@ -35,21 +38,21 @@ export function toTrack(network: Network): (x: number, z: number) => number {
   };
 }
 
-/** Says whether a place is on a platform, or right at its edge. A quick estimate of what src/world/stops/layout.ts works out. */
-export function onPlatform(network: Network): (x: number, z: number) => boolean {
+/** Says whether a place is on a platform, or right at its edge. A quick estimate of what src/world/stops/layout.ts works out. Given a height, only platforms near it count. */
+export function onPlatform(network: Network): (x: number, z: number, y?: number) => boolean {
   const cells = new Map<string, number[]>();
   for (const { edge, dir, side, from, to } of network.data.stops) for (let s = Math.min(from, dir === 1 ? to - 36 : from) - 1, end = Math.max(to, dir === 1 ? to : from + 36) + 1; s <= end; s += 1.5) {
     if (s < 0 || s > network.edge({ edge }).length) continue;
     const p = network.pose(edge, s, dir);
     for (const r of [2, 3.2, 4.2]) {
       const x = p.x - p.dz * r * side, z = p.z + p.dx * r * side, k = `${Math.floor(x / 4)},${Math.floor(z / 4)}`, l = cells.get(k);
-      if (l) l.push(x, z); else cells.set(k, [x, z]);
+      if (l) l.push(x, z, p.y); else cells.set(k, [x, z, p.y]);
     }
   }
-  return (x, z) => {
+  return (x, z, y) => {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const l = cells.get(`${Math.floor(x / 4) + i},${Math.floor(z / 4) + j}`) ?? [];
-      for (let k = 0; k < l.length; k += 2) if (Math.hypot(l[k] - x, l[k + 1] - z) < 1.3) return true;
+      for (let k = 0; k < l.length; k += 3) if (Math.hypot(l[k] - x, l[k + 1] - z) < 1.3 && (y === undefined || Math.abs(l[k + 2] - y) <= LEVEL)) return true;
     }
     return false;
   };
@@ -72,8 +75,8 @@ export function placePointSignals(network: Network): PointSignal[] {
       search: for (const anywhere of [false, true]) for (const d of anywhere && best && best.free > 1.6 ? [] : spots) {
         const p = network.pose(edge, dir === 1 ? e.length - d : d, dir);
         for (const side of SIDES) {
-          const x = p.x - p.dz * side, z = p.z + p.dx * side, free = gap(x, z);
-          if (taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < 1) || (!anywhere && platform(x, z))) continue;
+          const x = p.x - p.dz * side, z = p.z + p.dx * side, free = gap(x, z, p.y);
+          if (taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < 1) || (!anywhere && platform(x, z, p.y))) continue;
           if (!best || free > best.free) best = { free, x, z, p };
           if (free >= CLEAR) { best = { free, x, z, p }; break search; }
         }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FADE, type BackdropData } from '../src/backdrop';
 import type { NetworkData } from '../src/map';
+import { boxOf, pads } from '../src/menumap';
 
 type Point = [number, number];
 const text = readFileSync('public/map/backdrop.json', 'utf8'), map: BackdropData = JSON.parse(text), net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8'));
@@ -29,26 +30,30 @@ const stop = (name: string) => spot(net.stops.find((s) => s.name === name)!);
 const rails = net.edges.filter((e) => !e.depot).flatMap((e) => e.p.flatMap((x, i): Point[] => (i % 2 ? [] : [[x, e.p[i + 1]]])));
 const fitted = net.edges.filter((e) => !e.depot && !e.metro).flatMap((e) => e.p.flatMap((x, i): Point[] => (i % 2 ? [] : [[x, e.p[i + 1]]]))); // as NetworkMap fits it
 const span = (i: 0 | 1) => fitted.reduce(([a, b], p) => [Math.min(a, p[i]), Math.max(b, p[i])], [Infinity, -Infinity]);
-const [x0, x1] = span(0), [z0, z1] = span(1), [west, north, east, south] = map.box;
+const [west, north, east, south] = map.box;
+/** What the tram map is fitted to, and the metro map. */
+const fits = [{ x0: span(0)[0], x1: span(0)[1], z0: span(1)[0], z1: span(1)[1] }, boxOf(net, true)];
 
 describe('the map of Oslo behind the tram network', () => {
   it('is a small file of whole, simple paths', () => {
-    expect(text.length).toBeLessThan(61_000);
+    expect(text.length).toBeLessThan(110_000); // 61 kB until it was widened for the metro out to Vestli and given the whole T-bane (the user had both downloaded)
     for (const l of layers) expect(map[l], l).toMatch(/^(M-?\d+ -?\d+l-?\d+[ -]\d+(?:[ -]-?\d+)*z?)+$/);
   });
   it('has nothing beyond its box, where the fade ends', () => {
     for (const l of layers) for (const [x, z] of lines[l].flat()) expect(x >= west && x <= east && z >= north && z <= south, `${l} ${x} ${z}`).toBe(true);
   });
   // The size of the map and how far in it is zoomed, as in NetworkMap.draw. Beside the choices the land goes on 34 px below it, under the credits.
-  const seen = (w: number, h: number, zoom: number, dragged: boolean) => {
-    const [px, pz] = w < 400 || h < 400 ? [30, 22] : [48, 40], k = zoom * Math.min((w - 2 * px) / (x1 - x0), (h - 2 * pz) / (z1 - z0)), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+  const seen = (w: number, h: number, zoom: number, dragged: boolean, fit = fits[0]) => {
+    const { x0, x1, z0, z1 } = fit, [px, pz] = pads(w, h), k = zoom * Math.min((w - 2 * px) / (x1 - x0), (h - 2 * pz) / (z1 - z0)), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
     return [(dragged ? x0 : mx) - w / 2 / k, (dragged ? z0 : mz) - h / 2 / k, (dragged ? x1 : mx) + w / 2 / k, (dragged ? z1 : mz) + (h / 2 + (w > 440 ? 34 : 0)) / k];
   };
   const whole = ([a, b, c, d]: number[]) => a >= west + FADE && b >= north + FADE && c <= east - FADE && d <= south - FADE;
   it('fills the window before it begins to fade, also when dragged to a corner once zoomed in', () => {
-    for (const [w, h] of [[908, 686], [1510, 1046], [1068, 866], [2150, 1406], [375, 469], [650, 950], [396, 734]]) {
-      expect(whole(seen(w, h, 1, false)), `${w}x${h}`).toBe(true);
-      for (const zoom of [3, 8]) expect(whole(seen(w, h, zoom, true)), `${w}x${h} at ${zoom}`).toBe(true);
+    // The trams' map on any screen; the metro's, the whole T-bane, on desktop windows (the user does not mind phones).
+    const desktop = [[908, 686], [1510, 1046], [1068, 866], [2150, 1406]];
+    for (const fit of fits) for (const [w, h] of fit === fits[0] ? [...desktop, [375, 469], [650, 950], [396, 734], [396, 495]] : desktop) {
+      expect(whole(seen(w, h, 1, false, fit)), `${w}x${h}`).toBe(true);
+      for (const zoom of [3, 8]) expect(whole(seen(w, h, zoom, true, fit)), `${w}x${h} at ${zoom}`).toBe(true);
     }
   });
 

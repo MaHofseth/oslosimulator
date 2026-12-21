@@ -13,7 +13,7 @@ import { thing } from './hands/kit';
 import { Hud } from './hud';
 import { Look, steady, turn } from './look';
 import type { NetworkData } from './map';
-import { color, Menu, type CarShift } from './menu';
+import { color, Menu, VIEW, type CarShift } from './menu';
 import type { Livery } from './livery';
 import { lineFile } from './shop/lines';
 import { Visit, type Offer } from './shop/visit';
@@ -79,6 +79,8 @@ async function main(): Promise<void> {
   sparing(renderer);
   const scene = idle(new THREE.Scene());
   const camera = new THREE.PerspectiveCamera(FOV.orbit, 1, 0.15, 2500);
+  /** How much wider than usual the player wants every view, from the field of view chosen on the start menu. */
+  let widen = 0;
 
   const sky = new Sky(scene);
 
@@ -537,7 +539,7 @@ async function main(): Promise<void> {
     KeyW: () => notch(1), ArrowUp: () => notch(1), KeyS: () => { if (!kicked) notch(-1); }, ArrowDown: () => { if (!kicked) notch(-1); }, // with Shift it is the super brake
     KeyX: () => { release(); service.tram.setNotch(0); },
     KeyD: () => { auto = false; service.toggleDoors(); },
-    Space: () => { auto = false; service.tram.emergency = true; service.tram.setNotch(-5); },
+    Space: () => { auto = false; const { tram } = service; if (tram.emergency) { tram.emergency = false; hud.notice({ text: tram.v > 0 ? 'Emergency brake released: full brake until you move the controller' : 'Emergency brake released', tone: 'info' }); } else { tram.emergency = true; tram.setNotch(-5); } }, // pressed, or pulled back up again, also before a standstill
     KeyB: () => sound.bell(false, 1, down.has('KeyB') || grip?.action === 'KeyB'), // the old trams' bells ping for as long as it is held
     KeyZ: () => { if (!service.tram.sand()) hud.notice({ text: 'No more sand for now: it needs 20 s at a standstill', tone: 'info' }); },
     KeyG: () => travel.show(),
@@ -611,11 +613,11 @@ async function main(): Promise<void> {
     camera.position.y += (on('KeyE') - on('KeyQ')) * speed;
     camera.position.y = Math.min(400, held.size ? clearOf(0.5) : camera.position.y);
   }
-  /** An emergency stop must run to a standstill before the controller works again. */
+  /** While the red button is down the controller does nothing: pull it back up (Space, or click it) first. */
   function release(): boolean {
     auto = false;
     if (service.tram.emergency && service.tram.v > 0) return false;
-    service.tram.emergency = false;
+    service.tram.emergency = false; // at a standstill moving the controller lets it go, as before
     return true;
   }
   function notch(by: number): void { if (release()) service.tram.setNotch(service.tram.notch + by); }
@@ -866,6 +868,7 @@ async function main(): Promise<void> {
   menu.onWeather = (w) => { if (w !== weather) setWeather(w); prepare(); };
   menu.onTime = (to) => { sky.setTime(to); lamps(); };
   menu.onGraphics = (g) => { graphics = g; limit.fps = SETTINGS[g].fps; resize(); };
+  menu.onView = (fov) => { widen = fov - VIEW.normal; };
   menu.onChoice = (mode) => { choice = mode; prepare(); };
   traffic.onSound = (what, level) => sound[what](level);
   menu.onVehicle = (id) => showroom.show(id);
@@ -1033,7 +1036,7 @@ async function main(): Promise<void> {
     // The view stretches in a boost, and eases back.
     const riding = mode !== 'free' && ridden(), push = riding ? (kicked && riding.v > 4 ? 0.5 : 0) : mode === 'free' || walker ? 0 : driving ? (clamping() ? (van!.car.speed > 1 ? -0.5 : 0) : Number(kicked)) : tram.superbrake ? (tram.v > 1 ? -0.5 : 0) : Number(tram.boost);
     rush += (push - rush) * Math.min(1, dt * 5);
-    const fov = (riding && ownEyes() ? RIDE_FOV : FOV[mode]) + (Math.abs(rush) > 0.01 ? rush * 16 : 0);
+    const fov = (riding && ownEyes() ? RIDE_FOV : FOV[mode]) + widen + (Math.abs(rush) > 0.01 ? rush * 16 : 0);
     const near = riding ? 0.07 : inTram() && mode !== 'free' ? 0.09 : 0.15; // the walls in the saloon are close
     if (camera.fov !== fov || camera.near !== near) { camera.fov = fov; camera.near = near; camera.updateProjectionMatrix(); }
     if ((driving || walker) && mode !== 'free') return follow(dt);

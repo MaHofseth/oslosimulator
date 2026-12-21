@@ -17,7 +17,8 @@ describe('signals at points', () => {
     const tight: string[] = [];
     for (const s of signals) {
       let gap = Infinity;
-      for (const e of net.edges) for (let k = 0; k < e.p.length; k += 2) if (Math.abs(e.p[k] - s.x) < 9) gap = Math.min(gap, Math.hypot(e.p[k] - s.x, e.p[k + 1] - s.z));
+      // Track well above or below is out of the way: the metro under the streets.
+      for (const e of net.edges) for (let k = 0; k < e.p.length; k += 2) if (Math.abs(e.p[k] - s.x) < 9 && Math.abs(e.y[k / 2] - s.y) < 3) gap = Math.min(gap, Math.hypot(e.p[k] - s.x, e.p[k + 1] - s.z));
       const end = network.exit(s.approach), away = Math.hypot(end.x - s.x, end.z - s.z);
       if (gap < 1.7 || away > 22) tight.push(`${s.approach.edge}/${s.approach.dir}${net.edges[s.approach.edge].depot ? ' depot' : ''}: gap ${gap.toFixed(2)}, ${away.toFixed(1)} m before`);
     }

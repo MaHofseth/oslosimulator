@@ -148,8 +148,9 @@ describe('the types of tram', () => {
 describe.skipIf(!hasMap)('doors at the platforms', () => {
   const net = hasMap ? loadMap().data : undefined!;
   it.each(each(OLD))('%s stands with every door at the platform at every stop where the SL18 does', (_, { plan }) => {
-    const short = (p: typeof plan) => layout(net).flatMap((platform) => { const { s, from, to, dir } = platform.site; return p.doors.filter((d) => opens(d, platform.site.side)).filter((d) => { const at = s - dir * d.d; return at - d.leaf < from - 0.01 || at + d.leaf > to + 0.01; }).map((d) => `${platform.site.name} ${platform.site.id}: ${d.d}`); });
-    const none = (p: typeof plan) => layout(net).filter((q) => !p.doors.some((d) => opens(d, q.site.side))).length;
+    const tram = layout(net).filter((q) => !net.edges[q.site.edge].third); // the metro's island platforms are on the left, where the old trams have no doors
+    const short = (p: typeof plan) => tram.flatMap((platform) => { const { s, from, to, dir } = platform.site; return p.doors.filter((d) => opens(d, platform.site.side)).filter((d) => { const at = s - dir * d.d; return at - d.leaf < from - 0.01 || at + d.leaf > to + 0.01; }).map((d) => `${platform.site.name} ${platform.site.id}: ${d.d}`); });
+    const none = (p: typeof plan) => tram.filter((q) => !p.doors.some((d) => opens(d, q.site.side))).length;
     expect(none(plan)).toBe(0); expect(short(plan).length).toBeLessThanOrEqual(short(SL18).length);
   });
 });
@@ -157,7 +158,8 @@ describe.skipIf(!hasMap)('doors at the platforms', () => {
 describe.skipIf(!hasMap)('platforms in bends', () => {
   it.each(each(ALL))('%s passes every platform on every line without its sides reaching in over it, but for a corner here and there', (_, { plan, model, drive }) => {
     const net = loadMap(), grid = new Map<number, { x: number; z: number; tx: number; tz: number; nx: number; nz: number; e: number; w: number; name: string }[]>(), key = (x: number, z: number) => Math.floor(x / 4) * 100003 + Math.floor(z / 4);
-    for (const p of layout(net.data)) for (const q of p.runs.flat()) { const k = key(q.x, q.z), list = grid.get(k) ?? grid.set(k, []).get(k)!; list.push({ ...q, name: `${p.site.name} ${p.site.id}` }); }
+    // The metro's platforms lie under the lines or away from them.
+    for (const p of layout(net.data).filter((q) => !net.data.edges[q.site.edge].third)) for (const q of p.runs.flat()) { const k = key(q.x, q.z), list = grid.get(k) ?? grid.set(k, []).get(k)!; list.push({ ...q, name: `${p.site.name} ${p.site.id}` }); }
     /** How far out the skirt is, every quarter of a metre along each section. */
     const skirt = model().parts.map(({ paint, turned }) => { const m = new Map<number, number>(), a = paint.attributes.position, t = turned ? -1 : 1; for (let j = 0; j < a.count; j++) if (a.getY(j) < 0.95 && a.getY(j) > 0.2) { const z = Math.round(a.getZ(j) * t * 4) / 4; m.set(z, Math.max(m.get(z) ?? 0, Math.abs(a.getX(j)))); } return m; });
     const over = new Map<string, number>(), lies = frames(plan);

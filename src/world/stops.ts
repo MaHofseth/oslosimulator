@@ -72,6 +72,7 @@ export class Stops {
     const atlas = new Atlas(), solid = this.paving(), glass = this.panes();
     const groups = new Map<string, Platform[]>();
     for (const p of this.platforms) {
+      if (p.site.own) continue; // the scenery has built this one, where it models a metro station by hand
       const m = middle(p), key = `${Math.floor(m.x / AREA)}_${Math.floor(m.z / AREA)}`;
       groups.set(key, [...(groups.get(key) ?? []), p]);
     }

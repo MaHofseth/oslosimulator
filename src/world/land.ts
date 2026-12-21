@@ -20,11 +20,16 @@ import { ceiling, deckHeight } from './decks';
 export const SITES: readonly Site[] = [SINSEN, STORO, FORSKNINGSPARKEN, TYRIHANSVEIEN, SAETER, SKOYEN, FILIPSTAD];
 const site = (x: number, z: number): Site | undefined => { for (const s of SITES) if (s.has(x, z)) return s; return undefined; };
 const inBox = (x: number, z: number): boolean => site(x, z) !== undefined, floor = (x: number, z: number, covered = false): ReturnType<Site['floor']> => site(x, z)?.floor(x, z, covered);
+let dug: ((x: number, z: number) => number | undefined) | undefined;
+/** The floor of the metro's cuttings (metro/cutting.ts), known once the network is: whoever has that says so here. */
+export function digging(floor: (x: number, z: number) => number | undefined): void { dug = floor; }
+
 /** The land without anything dug into it. `h` is the map's. */
 export const surface = (x: number, z: number, h: number): number => site(x, z)?.surface(x, z, h) ?? h;
 
 /** The height of the land at a place open to the sky: of the floor in a cutting, and of what is on top over a tunnel. `h` is the map's. */
 export function land(x: number, z: number, h: number): number {
+  const d = dug?.(x, z); if (d !== undefined) return d;
   if (inBox(x, z)) return floor(x, z)?.y ?? surface(x, z, h);
   const m = majorstuen(x, z, h); if (m !== undefined) return m;
   const b = bank(x, z); return b !== undefined && b > h ? b : h;
@@ -70,7 +75,7 @@ export function buried(x: number, z: number, y: number, up = 3.4): boolean {
   const r = roof(x, z, y + 1); return r !== undefined && r < y + up;
 }
 /** No trees and no houses made up here: they would stand in a cutting or grow through a bridge. */
-export function built(x: number, z: number): boolean { return swept(x, z) || ceiling(x, z, -1e3) !== undefined || yard(x, z) || clear(x, z) || platform(x, z) !== undefined || besideRails(x, z) || kept(x, z) || (inBox(x, z) && [0, 2, -2].some((a) => [0, 2, -2].some((b) => floor(x + a, z + b)))); }
+export function built(x: number, z: number): boolean { return dug?.(x, z) !== undefined || swept(x, z) || ceiling(x, z, -1e3) !== undefined || yard(x, z) || clear(x, z) || platform(x, z) !== undefined || besideRails(x, z) || kept(x, z) || (inBox(x, z) && [0, 2, -2].some((a) => [0, 2, -2].some((b) => floor(x + a, z + b)))); }
 
 /** Squares of the map's grid that are drawn finer, and cut open: see cuts/site.ts. */
 export const FINE = SITES.map((s) => s.box);

@@ -1,14 +1,17 @@
 // The rail network: OSM tram ways -> a graph of smooth edges with heights.
 // Everything is solved on the whole graph at once, so edges meet exactly and bend smoothly through junctions.
 
-const STEP = 2; // metres between samples
+const STEPS = 2; // metres between samples
 const ARM = 8; // directions at a junction are judged over this distance
 const MAX_TURN = (60 * Math.PI) / 180; // sharper than this is not a continuation
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export const other = (l) => ({ edge: l.edge, dir: -l.dir });
 
-/** Splits the tram ways into raw edges. `depotOf(way)` labels depot tracks; the network ends where `covered` (terrain data) does. */
-export function buildGraph({ index, routes }, geo, depotOf, covered) {
+/**
+ * Splits the tram ways into raw edges. `depotOf(way)` labels depot tracks; the network ends where `covered` (terrain data) does.
+ * `metro` are the metro's own ways (tools/metro.mjs): they come after all the trams', so the trams' edges and nodes keep their numbers.
+ */
+export function buildGraph({ index, routes }, geo, depotOf, covered, metro = []) {
   const routeLines = new Map(); // way id -> line refs
   for (const r of routes) for (const m of r.members) if (m.type === 'way' && m.role === '') {
     if (!routeLines.has(m.ref)) routeLines.set(m.ref, new Set());
@@ -29,11 +32,12 @@ export function buildGraph({ index, routes }, geo, depotOf, covered) {
   // Keep only what hangs together with the route network.
   const ways = new Set(all.filter((w) => routeLines.has(w.id))), queue = [...ways];
   while (queue.length) for (const n of queue.pop().nodes) for (const w of users.get(n)) if (!ways.has(w)) { ways.add(w); queue.push(w); }
+  for (const w of metro) ways.add(w);
 
   const info = new Map([...ways].map((w) => {
     const t = w.tags, a = {
       lines: [...(routeLines.get(w.id) ?? [])].sort(), depot: routeLines.has(w.id) ? undefined : depotOf(w),
-      tunnel: !!t.tunnel && t.tunnel !== 'no', bridge: !!t.bridge && t.bridge !== 'no', metro: t['x:metro'] === 'yes' || undefined,
+      tunnel: !!t.tunnel && t.tunnel !== 'no', bridge: !!t.bridge && t.bridge !== 'no', metro: t['x:metro'] === 'yes' || undefined, third: t['x:third'] === 'yes' || undefined,
     };
     return [w, { ...a, sig: JSON.stringify(a) }];
   }));
@@ -60,9 +64,9 @@ export function buildGraph({ index, routes }, geo, depotOf, covered) {
         if (isBreak(n)) break;
         arm = arms.get(n).find((a) => !(a.way === way && a.i === i + d && a.d === -d));
       }
-      const id = edges.length, pts = ids.map(geo.pos), { lines, depot, tunnel, bridge, metro } = info.get(first.way);
+      const id = edges.length, pts = ids.map(geo.pos), { lines, depot, tunnel, bridge, metro, third } = info.get(first.way);
       ids.forEach((n, k) => { if (k) { steps.set(`${ids[k - 1]}>${n}`, { edge: id, dir: 1 }); steps.set(`${n}>${ids[k - 1]}`, { edge: id, dir: -1 }); } });
-      edges.push({ a: node(start), b: node(ids.at(-1)), ids, pts, segs, lines, depot, tunnel, bridge, metro });
+      edges.push({ a: node(start), b: node(ids.at(-1)), ids, pts, segs, lines, depot, tunnel, bridge, metro, third });
     }
   }
 
@@ -279,8 +283,8 @@ function even(pts, count) {
   return { pts: out, length: s.at(-1) };
 }
 
-/** Replaces raw polylines by smooth, evenly spaced samples in e.xz; sets e.length and graph node positions. */
-export function smoothPlan(edges, nodeCount) {
+/** Replaces raw polylines by smooth, evenly spaced samples in e.xz, `STEP` metres apart; sets e.length and graph node positions. */
+export function smoothPlan(edges, nodeCount, STEP = STEPS) {
   const coords = edges.map((e) => {
     const L = even(e.pts, 1).length, n = Math.max(1, Math.round(L / STEP));
     return { n, h: L / n, pts: even(e.pts, n).pts };
@@ -337,8 +341,9 @@ function plane(points) {
  * Rail heights: follows the measured ground smoothly, spans bridges and tunnels, keeps gradients drivable.
  * `indoors(x, z)` marks depot halls, where ground measurements mean nothing. Each depot yard is laid on one sloping plane.
  * `points` are heights measured on the track itself ([x, z, h]); `terrain` is the coarse grid, used where there are none.
+ * With `deep`, tunnels lie that far below the ground once they are `slope` metres in, instead of only spanning between their mouths.
  */
-export function smoothHeights(edges, nodeCount, terrain, points, indoors, { reach = 20, maxGrade = 0.07 } = {}) {
+export function smoothHeights(edges, nodeCount, terrain, points, indoors, { reach = 20, maxGrade = 0.07, deep = 0, slope = 150 } = {}) {
   const coords = edges.map((e) => ({ n: e.xz.length - 1, h: Math.max(0.05, e.length / (e.xz.length - 1)) }));
   const { n, vars, triples, order } = sampleGraph(edges, nodeCount, coords);
   const target = new Float64Array(n), weight = new Float64Array(n), px = new Float64Array(n), pz = new Float64Array(n), owner = new Int32Array(n).fill(-1);
@@ -361,6 +366,12 @@ export function smoothHeights(edges, nodeCount, terrain, points, indoors, { reac
   for (let v = 0; v < n; v++) if (off[v]) { depth[v] = 0; queue.push(v); }
   while (queue.length) { const v = queue.shift(); for (const [u, h] of near[v]) if (depth[v] + h < Math.min(depth[u], 20)) { depth[u] = depth[v] + h; queue.push(u); } }
   for (let v = 0; v < n; v++) weight[v] *= sure.has(v) ? 1 : off[v] ? 1e-5 : depth[v] < 20 ? 0.02 + 0.3 * (depth[v] / 20) : 1;
+  if (deep) { // how far into the tunnel each sample is, from the nearest piece in the open
+    const into = new Float64Array(n).fill(Infinity), line = [];
+    edges.forEach((e, i) => { if (!e.tunnel) for (const v of vars[i]) { into[v] = 0; line.push(v); } });
+    while (line.length) { const v = line.shift(); for (const [u, h] of near[v]) if (into[v] + h < Math.min(into[u], slope)) { into[u] = into[v] + h; line.push(u); } }
+    edges.forEach((e, i) => { if (e.tunnel) for (const v of vars[i]) if (!sure.has(v) && into[v] > 0) { target[v] -= deep * Math.min(1, into[v] / slope); weight[v] = coords[i].h * 0.05 * Math.min(1, into[v] / 40); } });
+  }
   for (const id of new Set(edges.map((e) => e.depot).filter(Boolean))) {
     const yard = new Set(edges.flatMap((e, i) => (e.depot === id ? vars[i] : [])));
     const level = plane([...yard].filter((v) => measured.has(v)).map((v) => [px[v], pz[v], target[v]]));
@@ -368,13 +379,15 @@ export function smoothHeights(edges, nodeCount, terrain, points, indoors, { reac
     while (line.length) { const v = line.shift(); for (const [u, h] of near[v]) if (yard.has(u) && way.get(v) + h < Math.min(way.get(u) ?? Infinity, 40)) { way.set(u, way.get(v) + h); line.push(u); } }
     for (const v of yard) { target[v] = level(px[v], pz[v]); weight[v] = 20 * Math.min(1, (way.get(v) ?? 40) / 40) ** 2 + 1e-3; } // free near the exits, to join the main line
   }
-  // Tracks side by side in the same street lie at the same height.
-  const springs = [];
-  for (let v = 0; v < n; v++) if (!off[v]) {
+  // Tracks side by side in the same street lie at the same height. So do the metro's two tracks side by side in a tunnel, where they share
+  // one hall or tube: those that only cross, one over the other, run at an angle there.
+  const springs = [], heading = (v) => { const [u] = near[v][0] ?? [v]; return Math.atan2(pz[v] - pz[u], px[v] - px[u]); };
+  const tube = (v, u, d) => deep && d < 7.5 && Math.abs(Math.cos(heading(v) - heading(u))) > 0.98;
+  for (let v = 0; v < n; v++) if (!off[v] || deep) {
     const best = new Map();
     for (const u of around(px[v], pz[v])) {
       const d = Math.hypot(px[u] - px[v], pz[u] - pz[v]);
-      if (u > v && !off[u] && d < 10 && owner[u] !== owner[v] && !near[v].some(([q]) => q === u) && d < (best.get(owner[u])?.d ?? Infinity)) best.set(owner[u], { u, d });
+      if (u > v && (off[u] || off[v] ? tube(v, u, d) : d < 10) && owner[u] !== owner[v] && !near[v].some(([q]) => q === u) && d < (best.get(owner[u])?.d ?? Infinity)) best.set(owner[u], { u, d });
     }
     for (const { u, d } of best.values()) springs.push([v, u, d < 6 ? 20 : 6]);
   }

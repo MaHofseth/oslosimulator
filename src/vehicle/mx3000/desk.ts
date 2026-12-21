@@ -1,83 +1,89 @@
 /**
- * The cab of the MX3000, simplified: the driver sits in the middle, behind a wide grey desk. Ahead a sloping panel with a row of
- * lamps, the speed on a lit display and the screen with the stops; a console on either side, turned in to the driver, with the
- * doors of that side on it; and to the left, on a flat shelf, the controller, a short lever pushed forward for power and pulled
- * back to brake. Layout and colours are judged from photographs of metro cabs of its kind; what each button does is the game's.
- * The bell is a horn here: the metro has no bell.
+ * The cab of the MX3000, after photographs of the real one: a narrow light grey room, the seat in the middle, and two consoles
+ * in dark petrol blue. Ahead to the left a panel turned in to the driver, with an instrument and rows of round lamps and
+ * buttons; ahead to the right a raised console with a big touch screen in a black bezel, a block of push buttons and a small
+ * meter beside it and a strip of buttons with the red mushroom below, a gooseneck microphone over it and the radio on its lid.
+ * Under the windscreen a sill with notices; high in the corner to the right two monitors with the cameras' pictures. At the
+ * left hand a pedestal with the joystick, pushed forward for power and pulled back to brake; at the right hand a box of buttons.
+ * What each button does is the game's. The bell is a horn here: the metro has no bell. The shell of the room is in cab.ts.
  */
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import type { Colour } from '../cab/layout';
 import { at } from '../mesh';
-import { WAYS, lamp, plate, put, spot, turn, type DeskPlan } from '../old/desk';
+import { WAYS, put, spot, turn, type DeskPlan, type Item } from '../old/desk';
 import { BESIDE, CENTRE, NOSE, SCREEN } from './nose';
 import { CAB, CEILING, FLOOR, MX3000 } from './plan';
+import { FACES, MONITORS, PICTURE, RIGHT_AT, SUN, light } from './layout';
+import { paintScreen, screenKey } from './screen';
 
-const GREY = '#3a3e42', DARK = '#1c1e20', LAMP = [0.026, 0.02] as const, ROUND = { round: true }, SHELF = 1.8;
-/** The panel ahead, and the screen with the stops in its right half. */
-const MIDDLE = plate(0, 1.8, -0.62, 0.72, 0, 0.62, 0.24, [0, 0, 620, 240]), SCREEN_AT = { u: 0.72, v: 0.55, w: 0.19 };
-const top = (i: number) => 0.1 + i * 0.1, low = (i: number) => 0.1 + i * 0.114;
-const HORN = { label: 'Tyfon: the two-tone horn, for as long as it is held (B)' };
+const DARK = '#1c1e20', ROUND = { round: true }, HORN = { label: 'Tyfon: the two-tone horn, for as long as it is held (B)' };
+/** A small round lamp. */
+const dot = (face: string, id: string, u: number, v: number, colour: Colour): Item => put(face, id, u, v, colour, { kind: 'lamp', w: 0.016, h: 0.016, round: true });
+const knob = (face: string, id: string, u: number, v: number, colour: Colour, more: Partial<Item> = {}): Item => put(face, id, u, v, colour, { ...ROUND, ...more });
+/** The big screen, in the left part of the right console's face. */
+const SCREEN_AT = { u: 0.3, v: 0.5, w: 0.26 };
+const SHELF = FACES.shelf, JOY = spot(SHELF, 0.5, 0.2);
 
 export const DESK: DeskPlan = {
-  nose: NOSE, eye: MX3000.eye, floor: FLOOR, ledge: 1.66, ceiling: CEILING - 0.06, back: CAB, right: 1.45,
+  nose: NOSE, eye: MX3000.eye, floor: FLOOR, ledge: 1.58, ceiling: CEILING - 0.06, back: CAB, right: 1.45,
   panes: [{ s: [-CENTRE.s, CENTRE.s], y: CENTRE.y }, { s: [-SCREEN.s[1], -SCREEN.s[0]], y: SCREEN.y }, { s: SCREEN.s, y: SCREEN.y }, { s: [-BESIDE.s[1], -BESIDE.s[0]], y: BESIDE.y }, { s: BESIDE.s, y: BESIDE.y }],
   // One big wiper on the middle pane, hinged at its foot to the right, sweeping up and to the left.
   wipers: [{ s: 0.24, y: 1.7, near: 0.25, far: 1.1 }], swing: [-1.25, 0.15], mirrors: [],
-  faces: {
-    middle: MIDDLE,
-    /** The two consoles, sloping and turned in to the driver. */
-    left: plate(-0.48, 1.74, -0.55, 1.0, 0.55, 0.34, 0.26, [0, 250, 340, 260]),
-    right: plate(0.5, 1.74, -0.5, 1.0, -0.55, 0.34, 0.26, [350, 250, 340, 260]),
-    /** The shelf to the left with the controller in its slot. */
-    shelf: plate(-0.5, SHELF, -0.15, Math.PI / 2, 0, 0.3, 0.42, [700, 250, 120, 168]),
-    /** A small panel on the wall to the right: radio, intercom and what the real train has not got. */
-    side: plate(0.76, 1.72, -0.12, 1.1, -1.15, 0.26, 0.13, [830, 250, 180, 90]),
-  },
+  faces: FACES,
   items: [
-    // Lamps along the top of the panel ahead, and the switches for lights and glass along its foot.
-    ...(([['dead', 'red'], ['tcu', 'yellow'], ['brake', 'red'], ['pointsLit', 'white'], ['high', 'blue'], ['traction', 'green'], ['stop', 'yellow'], ['doorsLit', 'yellow'], ['sos', 'red']] as const).map(([id, c], i) => lamp('middle', id, top(i), 0.11, c, ...LAMP))),
-    ...(['lights', 'saloon', 'wiper', 'washer', 'defrost', 'fan', 'light', 'test'] as const).map((id, i) => put('middle', id, low(i), 0.9, id === 'test' ? 'white' : 'black')),
-    // The left console: power and the key, then the left doors, the blind and the light of the desk.
-    put('left', 'power', 0.15, 0.2, 'red'), put('left', 'shutdown', 0.35, 0.2, 'black'), turn('left', 'key', 0.6, 0.2, 0), put('left', 'hazard', 0.85, 0.2, 'red'),
-    put('left', 'doorsLeft', 0.15, 0.5, 'yellow', { label: 'Dører venstre: let go of the doors on the left' }), put('left', 'doorsOpen', 0.35, 0.5, 'green'), put('left', 'blind', 0.6, 0.5, 'black'), turn('left', 'dim', 0.85, 0.5, 0),
-    // The right console: the right doors, the horn and the rest that sound, and two small sticks.
-    put('right', 'doorsRight', 0.15, 0.2, 'yellow', { label: 'Dører høyre: let go of the doors on the right' }), put('right', 'doorsClose', 0.35, 0.2, 'red'), put('right', 'door1', 0.55, 0.2, 'white', { ...ROUND, w: 0.03, h: 0.03 }),
-    put('right', 'horn', 0.12, 0.5, 'white', { ...ROUND, label: 'Tyfon: horn, sounds while held (H)' }), put('right', 'bell', 0.3, 0.5, 'yellow', { ...HORN, text: 'TYF' }), put('right', 'bellFast', 0.48, 0.5, 'black', { label: 'Tyfon: short blasts', text: 'TYF+' }), put('right', 'flash', 0.66, 0.5, 'black'),
-    put('right', 'sand', 0.56, 0.8, 'black'), put('right', 'pa', 0.72, 0.8, 'black'), put('right', 'outside', 0.88, 0.8, 'black'),
-    put('side', 'radio', 0.14, 0.3, 'white'), put('side', 'intercom', 0.38, 0.3, 'black'), put('side', 'steps', 0.62, 0.3, 'black'), put('side', 'park', 0.86, 0.3, 'black'),
-    put('side', 'auto', 0.22, 0.74, 'blue'), put('side', 'sound', 0.5, 0.74, 'white'), put('side', 'boost', 0.78, 0.74, 'orange'),
+    // The left console: the lamps in three rows beside the instrument, then the doors on that side, the hazard lights and the
+    // blind, and below them power, the pause and the key.
+    ...(([['dead', 'red'], ['tcu', 'yellow'], ['brake', 'red'], ['pointsLit', 'white'], ['high', 'blue'], ['traction', 'green'], ['stop', 'yellow'], ['doorsLit', 'yellow'], ['sos', 'red']] as const).map(([id, c], i) => dot('left', id, 0.44 + (i % 3) * 0.11, 0.17 + Math.floor(i / 3) * 0.14, c))),
+    knob('left', 'doorsLeft', 0.1, 0.66, 'yellow', { label: 'Dører venstre: let go of the doors on the left' }), knob('left', 'doorsOpen', 0.24, 0.66, 'green'), knob('left', 'hazard', 0.4, 0.66, 'red'), knob('left', 'blind', 0.54, 0.66, 'black'),
+    knob('left', 'power', 0.1, 0.87, 'red'), knob('left', 'shutdown', 0.24, 0.87, 'black'), turn('left', 'key', 0.8, 0.66, 0), turn('left', 'dim', 0.8, 0.87, 0),
+    // Beside the screen, round the small meter: lights, glass and the cab.
+    knob('right', 'lights', 0.79, 0.22, 'white'), knob('right', 'saloon', 0.91, 0.22, 'white'),
+    ...(['wiper', 'washer', 'defrost', 'fan', 'light', 'test'] as const).map((id, i) => knob('right', id, 0.67 + (i % 3) * 0.12, 0.5 + Math.floor(i / 3) * 0.28, id === 'test' || id === 'light' ? 'white' : 'black')),
+    // The strip below the screen: the horn and the rest that sound or are heard, and the doors.
+    knob('sill', 'horn', 0.07, 0.5, 'white', { label: 'Tyfon: horn, sounds while held (H)' }), knob('sill', 'bell', 0.17, 0.5, 'yellow', { ...HORN, text: 'TYF' }), knob('sill', 'bellFast', 0.27, 0.5, 'black', { label: 'Tyfon: short blasts', text: 'TYF+' }),
+    knob('sill', 'flash', 0.37, 0.5, 'black'), knob('sill', 'sand', 0.47, 0.5, 'black'), knob('sill', 'pa', 0.57, 0.5, 'black'), knob('sill', 'outside', 0.67, 0.5, 'black'), knob('sill', 'door1', 0.77, 0.5, 'white'),
+    // The box at the right hand: the doors on that side, the radio, and what the real train has not got.
+    knob('box', 'doorsRight', 0.12, 0.32, 'yellow', { label: 'Dører høyre: let go of the doors on the right' }), knob('box', 'doorsClose', 0.31, 0.32, 'red'), knob('box', 'radio', 0.5, 0.32, 'white'), knob('box', 'intercom', 0.69, 0.32, 'black'), knob('box', 'steps', 0.88, 0.32, 'black'),
+    knob('box', 'park', 0.12, 0.7, 'black'), knob('box', 'auto', 0.31, 0.7, 'blue'), knob('box', 'sound', 0.5, 0.7, 'white'), knob('box', 'boost', 0.69, 0.7, 'orange', { round: false }),
   ],
   gauges: [
-    { show: 'speed', look: 'display', face: 'middle', u: 0.27, v: 0.55, w: 0.2, h: 0.1125 },
-    { show: 'press', look: 'dial', face: 'left', u: 0.22, v: 0.8, w: 0.075, h: 0.075, round: true }, { show: 'volt', look: 'meter', face: 'left', u: 0.5, v: 0.8, w: 0.065, h: 0.065 },
+    { show: 'press', look: 'dial', face: 'left', u: 0.19, v: 0.3, w: 0.09, h: 0.09, round: true },
+    { show: 'pull', look: 'dial', face: 'right', u: 0.67, v: 0.22, w: 0.05, h: 0.05, round: true },
   ],
   sticks: [
-    { id: 'turning', face: 'right', u: 0.14, v: 0.8, tall: 0.05, boot: DARK, ways: WAYS.turn, keeps: 'turn' }, { id: 'points', face: 'right', u: 0.34, v: 0.8, tall: 0.045, boot: DARK, ways: WAYS.points },
-    { id: 'mirrors', face: 'left', u: 0.8, v: 0.8, tall: 0.04, boot: DARK, ways: WAYS.camera },
+    { id: 'mirrors', face: 'left', u: 0.42, v: 0.87, tall: 0.04, boot: DARK, ways: WAYS.camera },
+    { id: 'turning', face: 'shelf', u: 0.5, v: 0.66, tall: 0.04, boot: DARK, ways: WAYS.turn, keeps: 'turn' }, { id: 'points', face: 'shelf', u: 0.5, v: 0.86, tall: 0.04, boot: DARK, ways: WAYS.points },
   ],
-  pivot: new THREE.Vector3(-0.5, SHELF + 0.008, -0.15), neutral: { face: 'shelf', u: 0.85, v: 0.3 }, stop: { face: 'right', u: 0.85, v: 0.3, r: 0.024 },
-  added: { m: spot(MIDDLE, SCREEN_AT.u, SCREEN_AT.v, 0.012), w: SCREEN_AT.w, h: SCREEN_AT.w / 1.6 },
-  // The body of the desk under the panel ahead, and those of the shelf and the two consoles.
-  stands: [[0.66, 1.72 - FLOOR, 0.16, GREY, 0, (1.72 + FLOOR) / 2, -0.66], [0.3, SHELF - 0.07 - FLOOR, 0.4, GREY, -0.52, (SHELF - 0.07 + FLOOR) / 2, -0.13], [0.26, 1.62 - FLOOR, 0.22, GREY, -0.48, (1.62 + FLOOR) / 2, -0.58], [0.26, 1.62 - FLOOR, 0.22, GREY, 0.5, (1.62 + FLOOR) / 2, -0.53]],
+  pivot: new THREE.Vector3().setFromMatrixPosition(JOY).add(new THREE.Vector3(0, 0.01, 0)), neutral: { face: 'shelf', u: 0.5, v: 0.44 }, stop: { face: 'sill', u: 0.9, v: 0.5, r: 0.019 },
+  grip: true, knob: { r: 0.017, reach: 0.11 }, rim: '#8d9396', dusk: 0.85, indoors: SUN,
+  added: { m: spot(FACES.right, SCREEN_AT.u, SCREEN_AT.v, 0.022), w: SCREEN_AT.w, h: SCREEN_AT.w / 1.6 },
+  screen: { key: screenKey, paint: paintScreen, label: 'Skjerm: the speed and the limit, the line and the next stops' },
+  monitors: [1, -1].map((e) => ({ m: MONITORS.clone().multiply(at(0, e * PICTURE.apart, 0.0045)), w: PICTURE.w, h: PICTURE.h })),
+  stands: [],
+  shade: (p, n) => Math.max(0.45, light(p, n)),
   print(on, c, word) {
-    const frame = (f: string, u: number, v: number, w: number, h: number) => { const [x, y, k] = on(f, u, v); c.strokeStyle = '#5a6066'; c.lineWidth = 2; c.strokeRect(x - (w * k) / 2, y - (h * k) / 2, w * k, h * k); };
-    // A dark strip for the lamps, frames round the door buttons, and the marks of the controller's slot.
-    { const [x, y, k] = on('middle', 0.5, 0.11); c.fillStyle = '#141617'; c.fillRect(x - 0.29 * k, y - 0.02 * k, 0.58 * k, 0.04 * k); }
-    frame('left', 0.25, 0.5, 0.1, 0.05); frame('right', 0.25, 0.2, 0.1, 0.05);
-    { const [x, y, k] = on('left', 0.25, 0.5); word('DØR V', x, y - 0.037 * k, 0.011 * k); } { const [x, y, k] = on('right', 0.25, 0.2); word('DØR H', x, y + 0.037 * k, 0.011 * k); }
-    const [x, y, k] = on('shelf', 0.5, 0.3); c.fillStyle = '#050606'; c.fillRect(x - 0.006 * k, y - 0.1 * k, 0.012 * k, 0.2 * k);
-    word('KJØR', x + 0.06 * k, y - 0.085 * k, 0.016 * k); word('0', x + 0.03 * k, y, 0.016 * k); word('BREMS', x + 0.07 * k, y + 0.085 * k, 0.016 * k);
+    // Under the lamps a darker field; marks by the doors' buttons and the joystick's way.
+    { const [x, y, k] = on('left', 0.55, 0.31); c.fillStyle = '#1d2023'; c.beginPath(); c.roundRect(x - 0.075 * k, y - 0.07 * k, 0.15 * k, 0.14 * k, 0.01 * k); c.fill(); }
+    { const [x, y, k] = on('left', 0.17, 0.66); word('DØR V', x, y - 0.032 * k, 0.011 * k); } { const [x, y, k] = on('box', 0.21, 0.32); word('DØR H', x, y - 0.03 * k, 0.011 * k); }
+    { const [x, y, k] = on('right', 0.79, 0.5); c.strokeStyle = '#4c5257'; c.lineWidth = 2; c.strokeRect(x - 0.105 * k, y - 0.12 * k, 0.21 * k, 0.24 * k); }
+    const [x, y, k] = on('shelf', 0.5, 0.2); c.fillStyle = '#0b0c0d'; c.fillRect(x - 0.005 * k, y - 0.05 * k, 0.01 * k, 0.1 * k);
+    word('+', x + 0.03 * k, y - 0.04 * k, 0.016 * k); word('–', x + 0.03 * k, y + 0.04 * k, 0.016 * k);
+    // The notices under the windscreen: on paper, in plastic sleeves, on a grey ground.
+    const [nx, ny, nk] = on('notes', 0, 0), at0 = (u: number, v: number): [number, number] => [nx + u * 0.6 * nk, ny + v * 0.34 * nk];
+    c.fillStyle = '#9fa5a5'; c.fillRect(nx, ny, 0.6 * nk, 0.34 * nk);
+    for (const [u, w] of [[0.06, 0.26], [0.38, 0.24], [0.7, 0.22]]) { const [a, b] = at0(u, 0.12); c.fillStyle = '#eceee9'; c.fillRect(a, b, w * 0.6 * nk, 0.72 * 0.34 * nk); }
+    c.fillStyle = '#6f7576'; for (let i = 0; i < 9; i++) { const [a, b] = at0(0.09, 0.2 + i * 0.065); c.fillRect(a, b, (0.2 - (i % 3) * 0.04) * 0.6 * nk, 3); }
+    { const [a, b] = at0(0.43, 0.3); c.strokeStyle = '#2b3033'; c.lineWidth = 4; c.strokeRect(a, b, 0.14 * 0.6 * nk, 0.3 * 0.34 * nk); for (const u of [0.45, 0.5]) { const [p0, q0] = at0(u, 0.36); c.fillStyle = '#2b3033'; c.fillRect(p0, q0, 0.025 * 0.6 * nk, 0.06 * 0.34 * nk); } }
+    { const [a, b] = at0(0.73, 0.2); c.fillStyle = '#1e8a4c'; c.fillRect(a, b, 0.16 * 0.6 * nk, 0.16 * 0.34 * nk); c.fillStyle = '#c8281c'; const [r0, s0] = at0(0.73, 0.5); c.fillRect(r0, s0, 0.16 * 0.6 * nk, 0.1 * 0.34 * nk); }
   },
-  furnish(to, p) {
-    const round = (w: number, h: number, d: number, hex: string, m: THREE.Matrix4, r = 0.012) => to.add(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.1, h / 2.1, d / 2.1)), hex, m);
-    // A hood over the panel ahead, and a lighter rim round both consoles.
-    const mid = p.faces.middle.m; round(0.68, 0.03, 0.12, '#4b5055', mid.clone().multiply(at(0, 0.128, 0.02)), 0.01);
-    for (const f of ['left', 'right']) { const { m, w, h } = p.faces[f]; for (const [x, y, a, b] of [[0, h / 2 + 0.015, w + 0.05, 0.014], [0, -h / 2 - 0.015, w + 0.05, 0.014]]) round(a, b, 0.02, '#5a6066', m.clone().multiply(at(x, y, -0.01)), 0.004); }
-    // The footrest, an armrest by the shelf, and the handset of the radio on the wall.
-    to.add(new THREE.BoxGeometry(0.62, 0.02, 0.26), '#55595d', at(0, FLOOR + 0.12, -0.55, 0.5));
-    round(0.08, 0.05, 0.3, '#26292c', at(-0.36, 1.72, 0.14), 0.022); to.rod([-0.36, 1.7, 0.22], [-0.27, 1.5, 0.28], 0.014, DARK, 8);
-    round(0.05, 0.18, 0.04, DARK, at(0.9, 1.95, -0.02, 0, -1.15), 0.016);
+  furnish(to) {
+    // The gooseneck microphone, rising from the lid at the left end of the screen and bending over to the driver.
+    const path = [[-0.25, 2.07, -0.12], [-0.27, 2.25, -0.1], [-0.24, 2.34, 0.0], [-0.19, 2.32, 0.1]].map(([x, y, z]) => new THREE.Vector3(x, y, z).applyMatrix4(RIGHT_AT));
+    to.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 14, 0.005, 5), '#26292b').add(new THREE.SphereGeometry(0.016, 8, 6), DARK, at(...path[3].toArray()));
+    // The radio on the lid, with its little green display, and its handset beside it.
+    const lid = (x: number, y: number, z: number) => RIGHT_AT.clone().multiply(at(x, y, z));
+    to.add(new THREE.BoxGeometry(0.2, 0.06, 0.1), DARK, lid(0.17, 2.1, -0.24)).add(new THREE.BoxGeometry(0.06, 0.022, 0.004), '#9bd860', lid(0.12, 2.11, -0.188)).add(new THREE.BoxGeometry(0.05, 0.04, 0.17), '#202325', lid(-0.05, 2.09, -0.3));
   },
-  colours: { panel: '#2c2f33', plastic: '#3d4146', lining: '#dadcdb', low: '#4c5156', ceiling: '#e8eae8', frame: '#4c5156', seat: '#30353f', cushion: '#3b4352', knob: '#121314', floor: '#4f5254', ink: '#e3e6e6' },
-  button: [0.024, 0.024], rocks: false, scale: 80,
+  colours: { panel: '#2c3034', plastic: '#285a78', lining: '#aeb3b2', low: '#999e9e', ceiling: '#bbbfbe', frame: '#8f9496', seat: '#43484c', cushion: '#5c6165', knob: '#141516', floor: '#474b4d', ink: '#dfe3e4' },
+  button: [0.022, 0.022], rocks: false, scale: 80,
 };

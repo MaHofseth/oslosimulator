@@ -1,6 +1,6 @@
 /** The working controls of an older tram's cab. They do what those in cab.ts do, with needles, lamps and switches instead of screens. */
 import * as THREE from 'three';
-import { dark, duskOn } from '../../shade/dark';
+import { dark, duskOn, indoors } from '../../shade/dark';
 import type { Tram } from '../../sim/tram';
 import { Glass } from '../cab/glass';
 import { uv, type CabControl } from '../cab/layout';
@@ -53,11 +53,11 @@ export class Desk implements Controls {
       { action: 'Space', label: 'Nødbrems (sopp): emergency brake (Space)', m: red.multiply(at(0, 0, 0.026)), half: new THREE.Vector3(stop.r + 0.004, stop.r + 0.004, 0.022) },
       ...plan.sticks.flatMap(({ face, u, v, tall, ways }) => ways.map((way, i) => ({ ...way, m: spot(plan.faces[face], u, v, tall * 0.7).multiply(at(i ? 0.013 : -0.013, 0, 0)), half: new THREE.Vector3(0.012, 0.014, tall * 0.34) }))),
       { action: 'KeyX', label: 'Nøytral: let it roll (X)', m: spot(plan.faces[neutral.face], neutral.u, neutral.v), half: new THREE.Vector3(0.016, 0.016, 0.006) },
-      ...(added ? [{ action: 'cab:times', label: 'Radio: the line, the next stops and how late you are', m: added.m, half: new THREE.Vector3(added.w / 2, added.h / 2, 0.003) }] : []),
+      ...(added ? [{ action: 'cab:times', label: plan.screen?.label ?? 'Radio: the line, the next stops and how late you are', m: added.m, half: new THREE.Vector3(added.w / 2, added.h / 2, 0.003) }] : []),
     ];
-    const { envMap } = sl18().material.paint, { knobs, caps, faces, live, slow, mirror: pictures } = this.parts;
+    const { envMap } = sl18().material.paint, { knobs, caps, faces, live, slow, mirror: pictures } = this.parts, inside = <M extends THREE.Material>(m: M) => (plan.indoors ? indoors(m, plan.indoors) : m);
     this.materials = {
-      knobs: duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, envMap, envMapIntensity: 0.3 })), faces: duskOn(new THREE.MeshStandardMaterial({ map: this.page.texture, roughness: 0.62, envMap, envMapIntensity: 0.16 })),
+      knobs: inside(duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, envMap, envMapIntensity: 0.3 }))), faces: inside(duskOn(new THREE.MeshStandardMaterial({ map: this.page.texture, roughness: 0.62, envMap, envMapIntensity: 0.16 }))),
       live: new THREE.MeshBasicMaterial({ map: this.live.texture, toneMapped: false, fog: false }), slow: new THREE.MeshBasicMaterial({ map: this.slow.texture, toneMapped: false, fog: false }),
     };
     const add = (g: THREE.BufferGeometry, m: THREE.Material, order = 0) => { const o = new THREE.Mesh(g, m); o.renderOrder = order; this.group.add(o); return o; };
@@ -128,7 +128,7 @@ export class Desk implements Controls {
       high: this.beam === 2, dead: this.raising > 0, sos: tram.emergency,
     };
     // There is no light behind the buttons but their lamps, so they get as dark as the cab.
-    const day = { clear: 0.8, rain: 0.66, snow: 0.74 }[tram.weather] * (1 - 0.5 * dark.value);
+    const day = { clear: 0.8, rain: 0.66, snow: 0.74 }[tram.weather] * (1 - (this.plan.dusk ?? 0.5) * dark.value);
     this.printed.forEach((k, i) => {
       const black = k.colour === 'black', glow = test || (!!on[k.id] && !black), inward = this.down.has(k.action) || (k.id === 'light' && s.light) || (k.id === 'hazard' && s.hazard) || (black && k.id !== 'power' && !!on[k.id]); // the black ones have no lamp
       if (this.lit.get(k.id) !== glow) {
@@ -144,7 +144,7 @@ export class Desk implements Controls {
       this.shine(knobs, k.id, this.over === k.action ? 2.2 : 1);
     }
     for (const { id, ways, keeps } of this.plan.sticks) if (this.ease(id, this.down.has(ways[0].action) ? -1 : this.down.has(ways[1].action) ? 1 : keeps ? s.turn : 0, dt * 16)) knobs.place(id, move.makeRotationZ(-0.34 * this.at.get(id)!));
-    if (this.ease('lever', tram.farebrems ? 0.95 : tram.notch * -0.14, dt * 14)) knobs.place('lever', move.makeRotationX(this.at.get('lever')!));
+    if (this.ease('lever', (tram.farebrems ? 0.95 : tram.notch * -0.14) * (this.plan.grip ? 0.4 : 1), dt * 14)) // a joystick goes less far knobs.place('lever', move.makeRotationX(this.at.get('lever')!));
     if (this.ease('stopButton', tram.emergency ? 1 : 0, dt * 20)) knobs.place('stopButton', move.makeTranslation(0, 0, -0.012 * this.at.get('stopButton')!));
     this.shine(knobs, 'lever', this.over === 'notch' ? 1.8 : 1); this.shine(knobs, 'stopButton', this.over === 'Space' ? 1.35 : 1); this.shine(knobs, 'lamp', s.light ? 1.6 : 0.7);
     if (this.ease('cloth', s.blind ? 1 : 0, dt * 2.2)) {
@@ -158,8 +158,8 @@ export class Desk implements Controls {
 
     const key = [Math.round(tram.kmh * 2), Math.round(tram.s / 100), Math.round(tram.effort * 8), tram.notch, tram.emergency, tram.farebrems, tram.holding, shown.limit].join('|');
     if (key !== this.liveKey) { this.liveKey = key; paintGauges(this.live.c, this.plan, tram, shown.limit); this.live.texture.needsUpdate = true; }
-    const slow = radioKey(shown);
-    if (slow !== this.slowKey) { this.slowKey = slow; paintRadio(this.slow.c, shown); this.slow.texture.needsUpdate = true; }
+    const own = this.plan.screen, slow = own ? own.key(tram, shown) : radioKey(shown);
+    if (slow !== this.slowKey) { this.slowKey = slow; if (own) own.paint(this.slow.c, tram, shown, this.plan); else paintRadio(this.slow.c, shown); this.slow.texture.needsUpdate = true; }
   }
 
   private ease(id: string, goal: number, by: number): boolean {

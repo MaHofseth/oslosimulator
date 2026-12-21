@@ -9,7 +9,6 @@ import type { Deck } from '../decks';
 import { DECKS } from '../decks';
 import { DeckLook, Works as Steel } from '../decks/model';
 import type { Layer } from '../landmarks/builder';
-import { Metro, Paint } from '../metro/train';
 import { walks } from '../sidewalks/walks';
 import { Terrain } from '../terrain';
 import type { KarlJohan } from './karljohan';
@@ -24,6 +23,7 @@ import { LAWN, squares, station, type Height } from './majorstuen/ground';
 import { HOUSES, church, rear, town, towers, vinkel, type Glow, type House } from './majorstuen/houses';
 import { MAJORSTUEN, ground, square, toStation, type Square } from './majorstuen/plan';
 import { Leaves, ROUNDS, TABLES, TREES, bear, beds, furniture, racks, trees } from './majorstuen/squares';
+import { faces, stands } from './majorstuen/screens';
 import { FRAME, Yard, bridge, houses, lay, platforms, roofs, signs, tracks, walls } from './majorstuen/station';
 import { decals } from './majorstuen/textures';
 import { crown, type Home } from './sentrum/fronts';
@@ -82,7 +82,7 @@ export class Majorstuen implements Area {
   private readonly yards: THREE.Mesh[];
   private readonly look = new DeckLook();
   private mat?: Record<Material, THREE.MeshStandardMaterial>;
-  private trains: Metro[] = []; private folk?: Strollers;
+  private folk?: Strollers;
   private weather: Weather = 'clear';
   private work?: Generator<void>;
   private started = false; private back: 0 | 1 | 2 = 0;
@@ -119,11 +119,11 @@ export class Majorstuen implements Area {
 
     // The station.
     const turn = new THREE.Matrix4().makeRotationY(FRAME.turn).setPosition(FRAME.x, 0, FRAME.z), solid: THREE.BufferGeometry[] = [], keep = (b: Works, m?: THREE.Matrix4): void => { if (!b.solid.length) return; const g = b.collider(); if (m) g.applyMatrix4(m); solid.push(g); };
-    const shell = new Yard(land), shops = new Yard(land), near = new Yard(land), far = new Yard(land); walls(shell); yield; houses(shops); yield; roofs(near, true); yield; roofs(far, false); yield;
+    const shell = new Yard(land), shops = new Yard(land), near = new Yard(land), far = new Yard(land); walls(shell); stands(shell); yield; houses(shops); yield; roofs(near, true); yield; roofs(far, false); yield;
     this.back = 2; yield* this.draw([shell], 0, 320, turn, undefined, ALWAYS, false); this.back = 1; yield* this.draw([shops], 0, Infinity, turn); const round = yield* this.draw([near], 0, 70, turn); yield* this.draw([far], 70, Infinity, turn, round); for (const b of [shell, shops, near]) keep(b, turn);
     const ways = tracks(land), rail = new Steel(FRAME.x, FRAME.z), span = new Steel(FRAME.x, FRAME.z), names = new Set(MAJORSTUEN.map((p) => p.name)), decks: Deck[] = DECKS.filter((d) => names.has(d.plan.name)); lay(rail, ways); yield; bridge(span, decks, floor); yield;
-    const boards = signs(span, platforms()), g1 = new THREE.Group(), g2 = new THREE.Group(); g1.add(...this.look.meshes(rail)); g1.traverse((o) => { o.castShadow = false; }); yield; g2.add(...this.look.meshes(span), boards.mesh()); this.back = 2; this.add(g1, 0, 420); this.back = 1; this.add(g2, 0, 600); yield;
-    const dye = new Paint(); this.trains = [new Metro(ways[0], 140, dye, -1, 12, 95), new Metro(ways[1], 141, dye, 1, -1, 80)]; yield; for (const t of this.trains) this.group.add(t.group);
+    const boards = signs(span, platforms()), g1 = new THREE.Group(), g2 = new THREE.Group(); g1.add(...this.look.meshes(rail)); g1.traverse((o) => { o.castShadow = false; }); yield; g2.add(...this.look.meshes(span), boards.mesh(), faces()); this.back = 2; this.add(g1, 0, 420); this.back = 1; this.add(g2, 0, 600); yield;
+    // No trains of its own: the metro is driven here now (tools/metro.mjs), and the player's train comes through.
 
     this.back = 0;
 
@@ -204,7 +204,6 @@ export class Majorstuen implements Area {
     if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
     const shut = hidden(camera.x, camera.y, camera.z);
     for (const p of this.parts) { const d = Math.max(0, camera.distanceTo(p.sphere.center) - p.sphere.radius); p.group.visible = !(shut && p.back >= shut) && d >= p.from && d < Math.min(p.to, sight) && p.when.includes(this.weather); }
-    const close = away < 240 && !shut; for (const t of this.trains) { t.group.visible = close; if (close) t.update(dt); }
     if (this.folk) { this.folk.mesh.visible = away < 90; if (away < 90) this.folk.update(camera, dt, passing); }
   }
 }

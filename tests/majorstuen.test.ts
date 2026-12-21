@@ -5,6 +5,7 @@ import { HOUSES, church, rear, vinkel } from '../src/world/areas/majorstuen/hous
 import { BRIDGE, CUT, END, HOLE, MAJORSTUEN, RINGS, SQUARES, TRACKS, at, exact, ground, inYard, kept, rails as railsOf, square, toStation, track, within, type Spot } from '../src/world/areas/majorstuen/plan';
 import { BEAR, BEDS, BENCHES, BINS, BOLLARDS, COLUMN, LAMPS, Leaves, MAST, RACKS, ROUNDS, SHELTERS, TABLES, TREES, bear, beds, furniture, racks, trees } from '../src/world/areas/majorstuen/squares';
 import { FRAME, Yard, houses, roofs, walls } from '../src/world/areas/majorstuen/station';
+import { SCREENS } from '../src/world/areas/majorstuen/screens';
 import { OWN } from '../src/world/areas/majorstuen/textures';
 import { Works, type Plan } from '../src/world/areas/karljohan/kit';
 import { corners } from '../src/world/areas/karljohansgate/houses';
@@ -20,7 +21,7 @@ import * as THREE from 'three';
 
 const CELLS = ['-2_-3', '-2_-2', '-1_-3', '-1_-2', '-2_-4', '-1_-4', '-3_-4', '-3_-3'];
 const land = (x: number, z: number): number => terrain.drawn(x, z) ?? NaN, floor = (x: number, z: number): number => ground(x, z, land(x, z)) ?? land(x, z);
-const lines = net.edges.filter((e) => !e.tunnel).map((e) => e.y.map((_, i): [number, number] => [e.p[i * 2], e.p[i * 2 + 1]])).filter((t) => t.some(([x, z]) => Math.hypot(x + 690, z + 1180) < 400));
+const lines = net.edges.filter((e) => !e.tunnel && !e.third).map((e) => e.y.map((_, i): [number, number] => [e.p[i * 2], e.p[i * 2 + 1]])).filter((t) => t.some(([x, z]) => Math.hypot(x + 690, z + 1180) < 400));
 /** Distance to the middle of the nearest tram track. */
 const rails = (x: number, z: number): number => Math.min(...lines.map((t) => Math.abs(nearest(t, x, z).d)));
 for (const name of [...Object.keys(NAMES), ...Object.keys(OWN)]) SIGN[name as Name] = { cell: [0, 0, 1, 1], wide: 0.6 * name.length }; // there is no canvas to write them on here
@@ -34,6 +35,17 @@ beforeAll(async () => {
 });
 
 describe('Majorstuen', () => {
+  it('has its advertising screens between the tracks, each facing a platform and clear of the trains', () => {
+    // A train is 3.2 m wide: its side passes 1.6 m from the middle of its track. The screens are 3.3 m wide and 0.22 m deep.
+    for (const [s, side] of SCREENS) {
+      const own = track(side < 0 ? 0 : 1, s), other = track(side < 0 ? 1 : 0, s), front = side < 0 ? 0.06 - 0.22 : 0.24 + 0.22;
+      expect(Math.abs(own - front), `${s}`).toBeGreaterThan(1.6 + 0.3); // room before the train it faces
+      expect(Math.sign(own - front)).toBe(side); // and that train is the one in front of it
+      expect(Math.abs(other) - 1.6, `${s}`).toBeGreaterThan(Math.max(0.24 + 0.22, 0.06 + 0.22)); // the train behind clears its back
+      for (const f of [-1.65, 1.65]) expect(s + f > 41 && s + f < 161.5, `${s}`).toBe(true); // along the platforms
+    }
+    expect(SCREENS.filter(([, side]) => side < 0)).toHaveLength(4); expect(SCREENS.filter(([, side]) => side > 0)).toHaveLength(4);
+  });
   it('has a model for every house the map leaves out, and nobody else draws them', () => {
     const own = new Set(net.landmarks!.filter((l) => l.id.startsWith('mj-')).map((l) => Number(l.id.slice(3))));
     for (const h of HOUSES) { expect(own.has(h.id), h.at).toBe(true); for (const [name] of h.names ?? []) expect(SIGN[name as Name], h.at).toBeDefined(); }

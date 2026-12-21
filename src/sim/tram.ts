@@ -59,7 +59,7 @@ export class Tram {
   notch = -NOTCHES;
   /** The far end of the controller: every brake there is, and sand. Lets go when the controller does. */
   farebrems = false;
-  /** The red mushroom: held until the tram stands still. */
+  /** The red mushroom: held down until it is pulled back up, or the controller moves at a standstill. */
   emergency = false;
   /** Super boost: shoves the tram forward whatever the controller, the power and the grip say. */
   boost = false;

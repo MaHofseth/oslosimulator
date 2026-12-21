@@ -15,6 +15,8 @@ export const EDGE = 1.45;
 export const EDGE_GAP = 0.11, GAP = 0.16;
 /** Platform height above rail. */
 export const RISE = 0.28;
+/** On the metro, platforms are as high as the trains' floors, and their edges further out, as the trains are wider. They have no ramps. */
+export const METRO = { rise: 1.0, edge: 1.62 };
 /** Furniture and other tracks' platforms keep this far from every track centreline. */
 export const CLEAR = 1.5;
 const RAMP = 1.8;
@@ -64,6 +66,8 @@ export interface Platform {
   letter?: string;
   /** Set for a stop with its own look. */
   design?: Design;
+  /** Set for the metro's platforms underground, which nothing up in the street need make room for. */
+  deep?: boolean;
 }
 
 const BIG = /^(Majorstuen|Jernbanetorget|Storo|Nationaltheatret|Stortorvet|Aker brygge|Stortinget|Tinghuset|Grefsen stasjon|Bjørvika|Kirkeristen|Olaf Ryes plass|Ljabru|Rikshospitalet|Skøyen)\b/i;
@@ -216,13 +220,13 @@ export function layout(net: NetworkData): Platform[] {
     const length = pieces.reduce((n, p) => n + p.to - p.from, 0), own = pieces[pieces.length - 1];
     const at = (q: number): Frame => along(net.edges, pieces, q);
     const marker = length - Math.max(0, Math.min(own.to - own.from, site.dir === 1 ? own.to - site.s : site.s - own.from));
-    const family = named.get(site.name)!, lines = new Set(family.flatMap((f) => f.lines));
+    const family = named.get(site.name)!, lines = new Set(family.flatMap((f) => f.lines)), metro = !!net.edges[site.edge].third;
     const big = BIG.test(site.name) || family.length > 4 || lines.size > 3;
 
     /** The inner edge at a section, and how far the platform can reach from there: up to its neighbours. */
     const reach = (f: Frame, want: number): [number, number] => {
       const near = tracks.near(f.x + f.nx * 4, f.z + f.nz * 4, f.y, 12);
-      let e = EDGE;
+      let e = metro ? METRO.edge : EDGE;
       while (e < 4 && near.gap(f.x + f.nx * e, f.z + f.nz * e) < EDGE_GAP) e += 0.03;
       let r = e;
       for (; r <= want + 1e-6; r += 0.1) {
@@ -256,8 +260,8 @@ export function layout(net: NetworkData): Platform[] {
       for (let k = -2; k <= 2; k++) w += wish[Math.max(0, Math.min(count, i + k))] / 5;
       // The neighbours' limits count too, so that the straight line between sections stays clear as well.
       const a = limit[Math.max(0, i - 1)], b = limit[Math.min(count, i + 1)], room = Math.min(limit[i][1], a[1], b[1]), e = Math.max(limit[i][0], a[0], b[0]);
-      const ramp = Math.min(1, f.q / RAMP, (length - f.q) / RAMP);
-      return { ...f, e, w: Math.min(Math.max(w, e + 1.2), room), h: 0.04 + (RISE - 0.04) * ramp };
+      const ramp = metro ? 1 : Math.min(1, f.q / RAMP, (length - f.q) / RAMP);
+      return { ...f, e, w: Math.min(Math.max(w, e + 1.2), room), h: metro ? METRO.rise : 0.04 + (RISE - 0.04) * ramp };
     });
     // Paved up to the front of a house that stands further back.
     const row = spot(site.name, calls[site.id] ?? []);
@@ -274,7 +278,7 @@ export function layout(net: NetworkData): Platform[] {
     }
     if (run.length > 1) runs.push(run);
 
-    const platform: Platform = { site, length, marker, runs, items: [], slots: [], calls: calls[site.id] ?? [], big, look: row?.look ?? look(site.name), letter: LETTERED.has(site.name) ? 'ABCDEF'[family.indexOf(site)] : undefined, design: DESIGNS[site.name] };
+    const platform: Platform = { site, length, marker, runs, items: [], slots: [], calls: calls[site.id] ?? [], big, look: row?.look ?? look(site.name), letter: LETTERED.has(site.name) ? 'ABCDEF'[family.indexOf(site)] : undefined, design: DESIGNS[site.name], deep: (metro && net.edges[site.edge].tunnel) || undefined };
     furnish(platform, tracks, at);
     platform.slots = standing(platform, at);
     return platform;

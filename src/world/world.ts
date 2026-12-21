@@ -8,7 +8,8 @@ import { height as fortress } from './areas/akershus/ground';
 import { bilinear, faceted } from './terrain';
 import { exact } from './areas/majorstuen/plan';
 import { harbour, onPaving } from './areas/vestbanen/plan';
-import { land } from './land';
+import { digging, land } from './land';
+import { Cutting } from './metro/cutting';
 import { airAt } from '../shade/air';
 import { around, extent } from '../lean';
 import { lamps } from '../shade/lamps';
@@ -81,6 +82,7 @@ export class World {
   constructor(net: NetworkData, private readonly opts: { anisotropy: number; baseUrl: string }) {
     this.size = net.chunkSize;
     this.known = new Set(net.chunks);
+    const cutting = new Cutting(net); digging((x, z) => cutting.floor(x, z)); // the floor of the metro's cuttings is the land there
     walks.open(this.size, (key) => this.send({ type: 'walks', id: 0, key }));
     this.materials = new Materials(opts.anisotropy);
     this.send({ type: 'init', net, base: new URL(opts.baseUrl, document.baseURI).href });

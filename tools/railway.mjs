@@ -6,16 +6,16 @@ const r1 = (v) => Math.round(v * 10) / 10;
 const TRAM = 34.2; // length of an SL18
 const isPlatform = (t) => t?.public_transport === 'platform' || t?.railway === 'platform';
 
-/** Where the platform lies along a run near position `at`, for trams driving the run. */
-function placeStop(run, at, outline) {
-  let from = at - 20, to = at + 20, side = 1;
+/** Where the platform lies along a run near position `at`, for trams driving the run; `half` its length either side where the map has none. */
+export function placeStop(run, at, outline, half = 20) {
+  let from = at - half, to = at + half, side = 1;
   if (outline?.length > 1) {
     const hits = outline.map((p) => run.locate(p, at - 100, at + 100)).filter((h) => h.d < 25);
     if (hits.length) {
       const a = Math.min(...hits.map((h) => h.s)), b = Math.max(...hits.map((h) => h.s));
       side = Math.sign(hits.reduce((q, h) => q + h.side, 0)) || 1;
       if (b - a > 20) [from, to] = [a, b];
-      else [from, to] = [(a + b) / 2 - 20, (a + b) / 2 + 20];
+      else [from, to] = [(a + b) / 2 - half, (a + b) / 2 + half];
     }
   }
   from = Math.max(0, from); to = Math.min(run.length, to);
@@ -132,10 +132,12 @@ export function addLimits(edges, chains, index, geo) {
       return (s) => { const at = (s / e.length) * marks.at(-1); let k = 0; while (k < e.segs.length - 1 && marks[k + 1] < at) k++; return parseInt(e.segs[k].way.tags.maxspeed) || 0; };
     });
     const slow = links.map((l) => { const e = edges[l.edge]; return e.depot || e.segs.some((s) => s.way.tags.service === 'yard') ? 15 : 0; });
-    let carry = 30;
+    // The metro is off the streets: their limits do not count, and it runs at 70 where nothing says otherwise.
+    const metro = links.every((l) => edges[l.edge].third);
+    let carry = metro ? 70 : 30;
     const heading = (a, b) => Math.atan2(b.xz[1] - a.xz[1], b.xz[0] - a.xz[0]);
     const raw = pts.map((p, i) => {
-      const known = slow[p.i] || own[p.i](run.local(p.i, p.s)) || p.street.v;
+      const known = slow[p.i] || own[p.i](run.local(p.i, p.s)) || (metro ? 0 : p.street.v);
       if (known) carry = Math.max(slow[p.i] ? 10 : 15, known);
       const a = pts[Math.max(0, i - 4)], c = pts[Math.min(n - 1, i + 4)];
       let turn = i < 4 || i > n - 5 ? 0 : heading(p, c) - heading(a, p);
@@ -190,7 +192,7 @@ export function buildSignals(edges, chains, stops, index, geo) {
         if (stop) at = stop.s + 6; // never put a signal where it would block a correct stop
         if (at > 5 && at < run.length - 5) {
           const p = run.at(at), e = edges[p.edge];
-          if (!e.depot && !e.tunnel && (e.way === 0 || e.way === p.dir)) signals.push({ edge: p.edge, s: r1(p.s), dir: p.dir });
+          if (!e.depot && !e.tunnel && !e.third && (e.way === 0 || e.way === p.dir)) signals.push({ edge: p.edge, s: r1(p.s), dir: p.dir });
         }
       }
       group = s;

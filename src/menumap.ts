@@ -8,12 +8,14 @@ import type { Mode } from './sim/types';
 /** Line colours as tagged on the OpenStreetMap route relations. A line that is not listed gets the interface accent. */
 const COLORS: Record<string, string> = { 11: '#82c341', 12: '#a066aa', 13: '#00b26b', 15: '#82c341', 17: '#ed1b2f', 18: '#fdb913', 19: '#f7942a' };
 export const ACCENT = '#5aa9e6';
+/** The metro's track on the map, and its colour in the menu. */
+export const METRO = '#f08a3c';
 /** How far from a stop, in px, one can point and still mean it. Fingers are less exact than a mouse. */
 const REACH = 18, TOUCH = 22;
 const ZOOM = 8;
 
 type Point = [number, number];
-type Box = [number, number, number, number];
+export type Box = [number, number, number, number];
 type Spot = { x: number; y: number };
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -25,7 +27,34 @@ export function settled(mid: number, from: number, to: number, size: number, pad
   return from + room >= to - room ? (from + to) / 2 : Math.max(from + room, Math.min(to - room, mid));
 }
 
-/** The network to scale, north up, for picking where to start. Redrawn in pixels on every change so that text and strokes keep their size. */
+/** The edges of the tram network, or of the metro, as drawn. */
+const drawn = (net: NetworkData, metro: boolean) => net.edges.filter((e) => !e.depot && !!e.third === metro).map((e) => simplify(pairs(e.p), 8));
+/** The whole T-bane as public/map/backdrop.json draws it, from Kolsås to Vestli and Frognerseteren to Mortensrud: the metro's map shows all of it, the part still to come grey. */
+export const TBANE = { x0: -12700, z0: -7086, x1: 11282, z1: 7849 } as const;
+/**
+ * What the map is fitted to: the trams' own network and their depots, or the whole T-bane with the metro's track. The metro
+ * on to Jar lies in the trams' margin, where the backdrop still has land.
+ */
+export function boxOf(net: NetworkData, metro: boolean): { x0: number; z0: number; x1: number; z1: number } {
+  const own = metro ? drawn(net, true).flat() : net.edges.filter((e) => !e.depot && !e.metro).flatMap((e) => simplify(pairs(e.p), 8));
+  const all = [...own, ...(metro ? [] : net.depots.map((d) => spot(net, d.start, d.start.s)))], xs = all.map((p) => p[0]), zs = all.map((p) => p[1]);
+  const min = (v: number[]) => v.reduce((a, b) => Math.min(a, b), Infinity), max = (v: number[]) => v.reduce((a, b) => Math.max(a, b), -Infinity);
+  if (metro) { xs.push(TBANE.x0, TBANE.x1); zs.push(TBANE.z0, TBANE.z1); }
+  return { x0: min(xs), x1: max(xs), z0: min(zs), z1: max(zs) };
+}
+function spot(net: NetworkData, link: Link, s: number): Point {
+  const { p, length } = net.edges[link.edge], n = p.length / 2 - 1;
+  const t = Math.max(0, Math.min(n, (s / length) * n)), i = Math.min(n - 1, Math.floor(t)), f = t - i;
+  return [p[i * 2] + (p[i * 2 + 2] - p[i * 2]) * f, p[i * 2 + 1] + (p[i * 2 + 3] - p[i * 2 + 1]) * f];
+}
+
+/** What each of the two maps shows: its stops, the lines at each, and what it is fitted to. */
+interface Sheet { stops: Place[]; lines: string[][]; box: ReturnType<typeof boxOf> }
+
+/**
+ * The network to scale, north up, for picking where to start. Redrawn in pixels on every change so that text and strokes
+ * keep their size. On the metro its track and stations come to the front, and the trams' network stays faint behind.
+ */
 export class NetworkMap {
   onStop: (name: string) => void = () => {};
   onDepot: (id: string) => void = () => {};
@@ -38,10 +67,12 @@ export class NetworkMap {
   private readonly tip: SVGGElement;
   private readonly zooms: HTMLButtonElement[];
   private readonly base: Point[][];
-  private readonly box: { x0: number; z0: number; x1: number; z1: number };
+  /** The metro's own track. */
+  private readonly tube: Point[][];
+  private readonly sheets: [Sheet, Sheet];
   private readonly text = document.createElement('canvas').getContext('2d')!;
-  private readonly lines: string[][];
   private mode?: Mode | CarShift;
+  private metro = false;
   /** Where the stops are on the screen, then the pins of the depots. */
   private spots: Spot[] = [];
   private pins: { id: string; name: string }[] = [];
@@ -56,32 +87,31 @@ export class NetworkMap {
   private scale = 1;
   private frame = 0;
 
-  /** `stops` are the places of the network without the depots. */
-  constructor(private readonly net: NetworkData, private readonly stops: Place[], private readonly bases: Base[], private readonly root: HTMLElement) {
+  /** `trams` and `stations` are the places of the two networks, without the depots. */
+  constructor(private readonly net: NetworkData, trams: Place[], stations: Place[], private readonly bases: Base[], private readonly root: HTMLElement) {
     root.innerHTML = `<svg role="group" aria-label="Map of the tram network"><g></g><g class="tip"></g></svg>
       <div class="zoom"><button type="button" aria-label="Zoom in" title="Zoom in">+</button><button type="button" aria-label="Zoom out" title="Zoom out">−</button></div>`;
     this.svg = root.querySelector('svg')!;
     [this.world, this.tip] = this.svg.querySelectorAll('g');
     this.zooms = [...root.querySelectorAll('button')];
     this.land = new Backdrop(root, (text, font) => { this.text.font = `${font} "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif`; return this.text.measureText(text).width; }, () => this.draw());
-    this.lines = stops.map((p) => [...new Set(p.platforms.flatMap((f) => f.lines))].sort());
-    this.base = net.edges.filter((e) => !e.depot).map((e) => simplify(pairs(e.p), 8));
-    // Fitted to the trams' own network: the metro track on to Jar lies in the margin, where the backdrop still has land.
-    const own = net.edges.filter((e) => !e.depot && !e.metro).flatMap((e) => simplify(pairs(e.p), 8));
-    const all = [...own, ...net.depots.map((d) => this.at(d.start, d.start.s))], xs = all.map((p) => p[0]), zs = all.map((p) => p[1]);
-    const min = (v: number[]) => v.reduce((a, b) => Math.min(a, b), Infinity), max = (v: number[]) => v.reduce((a, b) => Math.max(a, b), -Infinity);
-    this.box = { x0: min(xs), x1: max(xs), z0: min(zs), z1: max(zs) };
+    const sheet = (stops: Place[], metro: boolean): Sheet => ({ stops, lines: stops.map((p) => [...new Set(p.platforms.flatMap((f) => f.lines))].sort()), box: boxOf(net, metro) });
+    this.sheets = [sheet(trams, false), sheet(stations, true)];
+    this.base = drawn(net, false); this.tube = drawn(net, true);
     this.listen();
     new ResizeObserver(() => this.draw()).observe(this.svg);
   }
 
-  show(mode: Mode | CarShift, animate: boolean): void { this.mode = mode; this.draw(animate); this.reveal(this.chosen); }
-
-  private at(link: Link, s: number): Point {
-    const { p, length } = this.net.edges[link.edge], n = p.length / 2 - 1;
-    const t = Math.max(0, Math.min(n, (s / length) * n)), i = Math.min(n - 1, Math.floor(t)), f = t - i;
-    return [p[i * 2] + (p[i * 2 + 2] - p[i * 2]) * f, p[i * 2 + 1] + (p[i * 2 + 3] - p[i * 2 + 1]) * f];
+  /** `metro` turns to the metro's map, or back, as a fresh view of the whole of it. */
+  show(mode: Mode | CarShift, animate: boolean, metro = false): void {
+    if (metro !== this.metro) { this.metro = metro; this.zoom = 1; this.middle = undefined; this.roam = this.hover = -1; }
+    this.mode = mode; this.draw(animate); this.reveal(this.chosen);
   }
+
+  private get stops(): Place[] { return this.sheets[Number(this.metro)].stops; }
+  private get lines(): string[][] { return this.sheets[Number(this.metro)].lines; }
+  private get box(): Sheet['box'] { return this.sheets[Number(this.metro)].box; }
+  private at(link: Link, s: number): Point { return spot(this.net, link, s); }
 
   // --- pointing at it ---
 
@@ -157,7 +187,7 @@ export class NetworkMap {
   private pan(x: number, y: number): void {
     if (this.middle) { this.middle = [this.middle[0] - x / this.scale, this.middle[1] - y / this.scale]; this.later(); }
   }
-  private pads(w: number, h: number): Point { return w < 400 || h < 400 ? [30, 22] : [48, 40]; }
+  private pads(w: number, h: number): Point { return pads(w, h); }
   /** Brings a stop into view. */
   private reveal(i: number): void {
     const { width: w, height: h } = this.svg.getBoundingClientRect(), { x, y } = this.spots[i] ?? {}, edge = 16;
@@ -174,7 +204,7 @@ export class NetworkMap {
     const at = this.spots[i], { width: w } = this.svg.getBoundingClientRect();
     this.svg.style.cursor = this.hover >= 0 ? 'pointer' : '';
     if (!at) return void (this.tip.innerHTML = '');
-    const stop = this.stops[i], name = stop?.name ?? this.pins[i - this.stops.length].name, lines = stop ? this.lines[i].join(' ') || 'no line' : '';
+    const stop = this.stops[i], name = stop?.name ?? this.pins[i - this.stops.length].name, lines = stop ? this.lines[i].join(' ') || (this.metro ? '' : 'no line') : ''; // the metro has no lines yet
     const size = (text: string, font: string) => { this.text.font = `${font} "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif`; return this.text.measureText(text).width; };
     const a = size(name, '600 15px'), b = lines ? size(lines, '500 13px') + 10 : 0, width = a + b + 20, gap = stop ? 14 : 18;
     const x = Math.max(4, Math.min(w - width - 4, at.x - width / 2)), y = at.y - gap - 28 < 4 ? at.y + gap : at.y - gap - 28;
@@ -185,7 +215,7 @@ export class NetworkMap {
   // --- drawing ---
 
   private draw(animate = false): void {
-    const { width: w, height: h } = this.svg.getBoundingClientRect(), { mode, net } = this;
+    const { width: w, height: h } = this.svg.getBoundingClientRect(), { mode, net, metro } = this;
     if (w < 50 || h < 50 || !mode) return;
     const { x0, x1, z0, z1 } = this.box, small = w < 400 || h < 400, [padX, padY] = this.pads(w, h);
     const k = this.zoom * Math.min((w - 2 * padX) / (x1 - x0 || 1), (h - 2 * padY) / (z1 - z0 || 1));
@@ -216,7 +246,8 @@ export class NetworkMap {
     const marks = this.stops.map((p) => px([p.x, p.z]));
     dir?.stops.forEach((i, n) => { const s = net.stops[i]; marks[this.route[n]] = px(this.at(s, s.s)); }); // on the route exactly, not between the platforms
 
-    const out = [`<path class="base${dir ? '' : ' lit'}" d="${this.base.map(path).join('')}"/>`], rails = this.base.flatMap(dotted);
+    const out = [`<path class="base${dir ? '' : metro ? ' faint' : ' lit'}" d="${this.base.map(path).join('')}"/>`], rails = (metro ? this.tube : this.base).flatMap(dotted);
+    if (metro) out.push(`<path class="tube" d="${this.tube.map(path).join('')}"/>`);
     let track: Point[] = [];
     if (dir) {
       const raw: Point[] = [];
@@ -237,7 +268,7 @@ export class NetworkMap {
     }
 
     // The depots stand beside the rails with a stroke to where they are, as both are next to a stop and one must be able to point at either.
-    const taken: Box[] = [], depots = net.depots.map((d) => ({ id: d.id as string, name: d.name, p: px(this.at(d.start, d.start.s)) }));
+    const taken: Box[] = [], depots = (metro ? [] : net.depots).map((d) => ({ id: d.id as string, name: d.name, p: px(this.at(d.start, d.start.s)) }));
     const pinned = depots.map((d): Spot => {
       let best = Infinity, spot = { x: d.p[0], y: d.p[1] };
       for (const r of [24, 30, 38]) for (let i = 0; i < 16; i++) {
@@ -257,7 +288,7 @@ export class NetworkMap {
     const order = marks.map((_, i) => i).sort((a, b) => Number(a === this.chosen) - Number(b === this.chosen) || Number(onRoute.has(a)) - Number(onRoute.has(b)));
     out.push(`<g role="listbox" aria-label="Stops to start from">${order.map((i) => {
       const on = i === this.chosen, [x, y] = marks[i];
-      return `<circle class="${on ? 'on' : i === last ? 'last' : dir && !onRoute.has(i) ? 'far' : 'halt'}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${on ? 7.5 : i === last ? 6 : small ? 2.8 : 3.4}" data-at="${i}" role="option" aria-selected="${on}" tabindex="${i === tab ? 0 : -1}" aria-label="${esc(this.stops[i].name)}${on ? ', chosen' : ''}"/>`;
+      return `<circle class="${on ? 'on' : i === last ? 'last' : dir && !onRoute.has(i) ? 'far' : 'halt'}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${on ? 7.5 : i === last ? 6 : metro ? 4.5 : small ? 2.8 : 3.4}" data-at="${i}" role="option" aria-selected="${on}" tabindex="${i === tab ? 0 : -1}" aria-label="${esc(this.stops[i].name)}${on ? ', chosen' : ''}"/>`;
     }).join('')}</g>`);
     depots.forEach(({ id, name, p }, i) => {
       const { x, y } = pinned[i], on = this.chosen < 0 && (mode.kind === 'free' ? mode.depot === id : mode.kind === 'car' && mode.from === id);
@@ -267,44 +298,48 @@ export class NetworkMap {
 
     const km = [5, 2, 1, 0.5, 0.2, 0.1].find((v) => v * 1000 * k < Math.min(140, w * 0.22)) ?? 0.1, bar = km * 1000 * k;
     taken.push([8, h - 34, bar + 70, h], [0, h - 84, 108, h - 34]); // the scale, and the buttons above it
-    /** Sizes of the names. They must agree with style.css, where `small` is the class on the map. */
-    const sizes = { main: small ? 14 : 16, stop: small ? 12 : 14, depot: small ? 12 : 14, other: small ? 11 : 12.5 };
+    /** Sizes of the names. They must agree with style.css, where `small` is the class on the map. The whole T-bane on a smaller window gets the small names too. */
+    const fine = small || tight(w, h, metro), sizes = { main: fine ? 14 : 16, stop: fine ? 12 : 14, depot: fine ? 12 : 14, other: fine ? 11 : 12.5 };
     /** Puts a name beside a point where it covers no other name, preferring spots clear of the route. Left out if it would cover more than `most`: a bit of the route or a stop is 1, the edge 50, another name 100. */
-    const name = (text: string, { x, y }: Spot, cls: keyof typeof sizes, gap: number, most = Infinity) => {
+    const name = (text: string, { x, y }: Spot, cls: keyof typeof sizes, gap: number, most = Infinity, far = false) => {
       if (!inside(x, y)) return;
       this.text.font = `${cls === 'main' ? 700 : 500} ${sizes[cls]}px "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif`;
-      const tw = this.text.measureText(text).width, hh = sizes[cls] * 0.62, up = gap * 0.7 + hh * 0.6;
-      let best: { cost: number; x: number; y: number; anchor: string; box: Box } | undefined;
-      const mid = Math.max(tw / 2 + 6, Math.min(w - tw / 2 - 6, x)); // above and below there is room to slide in from the edge
-      for (const [anchor, lx, ly] of [['start', x + gap, y], ['end', x - gap, y], ['middle', mid, y - gap - hh], ['middle', mid, y + gap + hh],
-        ['start', x + gap * 0.7, y - up], ['start', x + gap * 0.7, y + up], ['end', x - gap * 0.7, y - up], ['end', x - gap * 0.7, y + up]] as const) {
-        const l = anchor === 'start' ? lx : anchor === 'end' ? lx - tw : lx - tw / 2, box: Box = [l - 4, ly - hh - 2, l + tw + 4, ly + hh + 2];
+      const best = beside(x, y, this.text.measureText(text).width, sizes[cls] * 0.62, gap, w, h, taken, (box) => {
         const covers = ([a, b]: Point) => a > box[0] && a < box[2] && b > box[1] && b < box[3];
-        let cost = box[0] < 2 || box[2] > w - 2 || box[1] < 2 || box[3] > h - 2 ? 50 : 0;
-        for (const t of taken) if (box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1]) cost += 100;
-        if (best && cost >= best.cost) continue;
+        let cost = 0;
         for (const p of track) if (covers(p)) cost += 1;
         for (const p of rails) if (covers(p)) cost += 0.1;
+        if (far) return cost + covered(box, marks, x, y, 12); // and keeps clear of the stations beside it, which need room for their own
         marks.forEach((p, i) => { if ((p[0] !== x || p[1] !== y) && covers(p)) cost += dir && !onRoute.has(i) && cls !== 'other' ? 0.3 : 1; });
-        if (!best || cost < best.cost) best = { cost, x: lx, y: ly, anchor, box };
-      }
+        return cost;
+      }, far);
       if (!best || best.cost > most) return;
       taken.push(best.box);
       out.push(`<text class="${cls}" x="${best.x.toFixed(1)}" y="${best.y.toFixed(1)}" text-anchor="${best.anchor}" dy=".35em">${esc(text)}</text>`);
     };
-    for (const i of [this.chosen, last]) if (i >= 0) name(this.stops[i].name, this.spots[i], 'main', 13);
+    for (const i of [this.chosen, last]) if (i >= 0) name(this.stops[i].name, this.spots[i], 'main', 13, Infinity, metro);
     depots.forEach((d, i) => name(d.name, pinned[i], 'depot', 17, dir ? 3 : 30));
     // Then as many stops as there is room for: those of the line first, then where lines end, and those with most lines.
     const weight = (i: number) => this.lines[i].length + (net.lines.some((l) => l.dirs[0].from === this.stops[i].name || l.dirs[0].to === this.stops[i].name) ? 9 : 0);
-    const rest = order.filter((i) => i !== this.chosen && i !== last).sort((a, b) => Number(onRoute.has(b)) - Number(onRoute.has(a)) || weight(b) - weight(a));
-    for (const i of rest) name(this.stops[i].name, this.spots[i], dir && !onRoute.has(i) ? 'other' : 'stop', 9, dir ? 0.9 : 1.5);
+    const rest = order.filter((i) => i !== this.chosen && i !== last).sort((a, b) => Number(onRoute.has(b)) - Number(onRoute.has(a)) || (metro ? crowd(marks, b) - crowd(marks, a) : weight(b) - weight(a)));
+    // The stations of the metro all get their names, unless one would cover another or run off the map.
+    for (const i of rest) name(this.stops[i].name, this.spots[i], dir && !onRoute.has(i) ? 'other' : 'stop', metro ? 10 : 9, metro ? 49 : dir ? 0.9 : 1.5, metro);
 
+    const clear = (b: Box) => b[0] > 6 && b[2] < w - 6 && b[1] > 6 && b[3] < h - 6 && !taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1])
+      && ![...rails, ...marks].some(([x, y]) => x > b[0] - 6 && x < b[2] + 6 && y > b[1] - 6 && y < b[3] + 6);
+    if (metro) {
+      // The rest of the T-bane, grey, as coming: its stations under everything else, their names where there is room, and a word on what grey means.
+      const key: Box = [w - 152, 10, w - 10, 30];
+      if (clear(key)) { taken.push(key); out.push(`<g class="coming-key" transform="translate(${w - 146} 20)"><path d="M0 0h18"/><text x="26" dy=".35em">Coming later</text></g>`); }
+      const { dots, names } = this.land.coming(px, new Set(this.stops.map((p) => p.name)), fine ? 10 : 11, clear, taken);
+      out.unshift(dots); out.push(names);
+    }
     // Last of all the words of the land behind, where nothing at all is in their way.
-    out.push(this.land.words(px, small ? 10.5 : 12, (b) => b[0] > 6 && b[2] < w - 6 && b[1] > 6 && b[3] < h - 6 && !taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1])
-      && ![...rails, ...marks].some(([x, y]) => x > b[0] - 6 && x < b[2] + 6 && y > b[1] - 6 && y < b[3] + 6)));
+    out.push(this.land.words(px, fine ? 10.5 : 12, clear));
     out.push(`<g class="scale" transform="translate(16 ${h - 14})"><path d="M0-4V0H${bar.toFixed(1)}V-4"/><text x="${(bar + 8).toFixed(1)}">${km < 1 ? `${km * 1000} m` : `${km} km`}</text></g>`);
     const focus = this.world.contains(document.activeElement) ? document.activeElement!.getAttribute('data-at') : null;
-    this.svg.setAttribute('class', `${small ? 'small ' : ''}${mode.kind}`);
+    this.svg.setAttribute('class', `${fine ? 'small ' : ''}${mode.kind}${metro ? ' metro' : ''}`); this.land.metro(metro);
+    this.svg.setAttribute('aria-label', metro ? 'Map of the metro' : 'Map of the tram network');
     this.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     this.svg.style.touchAction = this.zoom > 1 || innerWidth >= 820 ? 'none' : 'pan-y'; // on phones the page scrolls under a finger until the map is zoomed in
     this.world.innerHTML = out.join('');
@@ -313,6 +348,44 @@ export class NetworkMap {
     this.point();
   }
 }
+
+/**
+ * Where to put a name `tw` px long and `hh` px half high, `gap` px beside a point in a `w` by `h` view: of eight places
+ * around it, the one that covers least. The edge costs 50, any of `taken` 100, and `under` says what else it covers.
+ * `far` adds six more, a line further away, for stations close in a row where every one must have its name.
+ */
+export function beside(x: number, y: number, tw: number, hh: number, gap: number, w: number, h: number, taken: Box[], under: (box: Box) => number, far = false): { cost: number; x: number; y: number; anchor: string; box: Box } | undefined {
+  const up = gap * 0.7 + hh * 0.6, mid = Math.max(tw / 2 + 6, Math.min(w - tw / 2 - 6, x)); // above and below there is room to slide in from the edge
+  let best: ReturnType<typeof beside>;
+  const around = [['start', x + gap, y], ['end', x - gap, y], ['middle', mid, y - gap - hh], ['middle', mid, y + gap + hh],
+    ['start', x + gap * 0.7, y - up], ['start', x + gap * 0.7, y + up], ['end', x - gap * 0.7, y - up], ['end', x - gap * 0.7, y + up]] as const;
+  const away = gap + hh * 3.4, aside = up + hh * 2.2;
+  const further = [['middle', mid, y - away], ['middle', mid, y + away], ['start', x + gap * 0.5, y - aside], ['start', x + gap * 0.5, y + aside], ['end', x - gap * 0.5, y - aside], ['end', x - gap * 0.5, y + aside]] as const;
+  for (const [anchor, lx, ly] of far ? [...around, ...further] : around) {
+    const l = anchor === 'start' ? lx : anchor === 'end' ? lx - tw : lx - tw / 2, box: Box = [l - 4, ly - hh - 2, l + tw + 4, ly + hh + 2];
+    let cost = box[0] < 2 || box[2] > w - 2 || box[1] < 2 || box[3] > h - 2 ? 50 : 0;
+    for (const t of taken) if (box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1]) cost += 100;
+    if (best && cost >= best.cost) continue;
+    cost += under(box) + (Math.abs(ly - y) > (gap + hh) * 2 ? 2 : 0); // a line away only where it must
+    if (!best || cost < best.cost) best = { cost, x: lx, y: ly, anchor, box };
+  }
+  return best;
+}
+
+/** What a name's box covers of the points but the one at `x`, `y` that it names: 1 each, and half for each less than `room` px beside it. */
+export function covered(box: Box, points: readonly Point[], x: number, y: number, room = 0): number {
+  const within = ([a, b]: Point, r: number) => a > box[0] - r && a < box[2] + r && b > box[1] - r && b < box[3] + r;
+  return points.reduce((n, p) => (p[0] === x && p[1] === y ? n : n + (within(p, 0) ? 1 : within(p, room) ? 0.5 : 0)), 0);
+}
+
+/** How many other points lie within 60 px of one: the most crowded stations are named first, while there is room. */
+export const crowd = (points: readonly Point[], i: number): number => points.filter((p, j) => j !== i && Math.hypot(p[0] - points[i][0], p[1] - points[i][1]) < 60).length;
+
+/** The metro's map, the whole T-bane, on a window smaller than this has the small names, as on a phone. */
+export const tight = (w: number, h: number, metro: boolean): boolean => metro && (w < 1000 || h < 760);
+
+/** The room left round the network when it is fitted to the map. */
+export const pads = (w: number, h: number): Point => (w < 400 || h < 400 ? [30, 22] : [48, 40]);
 
 export const color = (line: string) => COLORS[line] ?? ACCENT;
 /** Dark or white text, whichever reads better on the line colour. */

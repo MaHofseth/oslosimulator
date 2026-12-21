@@ -14,10 +14,10 @@ export interface Place { name: string; x: number; z: number; platforms: Platform
 const front = (network: Network, at: { edge: number; dir: 1 | -1; s: number }) => (at.dir === 1 ? at.s : network.edge(at).length - at.s);
 export const spotOf = (network: Network, at: { edge: number; dir: 1 | -1; s: number }): Spot => network.pose(at.edge, at.s, at.dir);
 
-/** Every stop by name, then the depots. */
-export function places(network: Network): Place[] {
+/** Every stop by name, then the depots. `keep` leaves some platforms out, as the start menu's tram and metro maps do. */
+export function places(network: Network, keep: (site: StopSite) => boolean = () => true): Place[] {
   const { stops, lines, depots } = network.data, by = new Map<string, StopSite[]>();
-  for (const site of stops) by.set(site.name, [...(by.get(site.name) ?? []), site]);
+  for (const site of stops) if (keep(site)) by.set(site.name, [...(by.get(site.name) ?? []), site]);
   const out: Place[] = [...by].sort(([a], [b]) => a.localeCompare(b, 'nb')).map(([name, sites]) => {
     const at = sites.map((site) => spotOf(network, site)), mean = (k: 'x' | 'z') => at.reduce((sum, p) => sum + p[k], 0) / at.length;
     return { name, ...onTrack(mean('x'), mean('z')), platforms: sites.map((site) => platform(site)) };

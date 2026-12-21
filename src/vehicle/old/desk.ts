@@ -5,7 +5,9 @@
  * the real desks was for: kinds, places and colours are from photographs, and most functions are guessed.
  */
 import * as THREE from 'three';
+import type { Tram } from '../../sim/tram';
 import type { CabControl, Colour, Rect } from '../cab/layout';
+import type { Shown } from '../cab/screens';
 import { at, type Mesher } from '../mesh';
 import type { Nose } from './nose';
 
@@ -56,6 +58,20 @@ export interface DeskPlan {
   button: readonly [number, number]; rocks: boolean;
   /** Top of the scale on the speedometer. */
   scale: number;
+  /** Screens on a wall with the pictures of the two cameras, left and right, as they are and not as in a mirror. */
+  monitors?: readonly { m: THREE.Matrix4; w: number; h: number }[];
+  /** The controller is a joystick: a black grip in a round boot, not a lever with a ball. */
+  grip?: boolean;
+  /** A flat rim of this colour round every round button, in place of the black ring: cheaper, for desks with many. */
+  rim?: string;
+  /** How much of their brightness the buttons that are not lit lose at night, where not half: they have no light of their own. */
+  dusk?: number;
+  /** The share of the sun that gets in, where the cab's own materials take less of it than the rest of the tram. */
+  indoors?: number;
+  /** Light and shade baked into the finer parts, where not as in the trams. */
+  shade?: (p: THREE.Vector3, n: THREE.Vector3) => number;
+  /** A screen of its own in place of the radio's: when it has to be drawn again, how, and what pointing at it says. */
+  screen?: { key(tram: Tram, shown: Shown): string; paint(c: CanvasRenderingContext2D, tram: Tram, shown: Shown, p: DeskPlan): void; label: string };
 }
 
 /** Everything there is to do, by id. The plans pick a place and a colour for each. */

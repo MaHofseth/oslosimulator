@@ -46,6 +46,8 @@ function unsunk(p: number[]): number[][] {
 export class Painter {
   private shapes: Shape[] = [];
   private readonly holes: ReturnType<typeof toPath>[];
+  /** Land not to cut away: the bridges over the metro's cuttings. */
+  private readonly kept: ReturnType<typeof toPath>[];
   private readonly size: number;
 
   constructor(private readonly cell: Cell, tracks: Tracks, private readonly density: Float32Array, onRoad: (x: number, z: number) => boolean, height: (x: number, z: number) => number, laid?: Laid) {
@@ -53,6 +55,7 @@ export class Painter {
     this.size = tracks.net.chunkSize;
     // Round Pipervika the sea has its exact edge, and the 10 m grid must not stick out of it as a bank: see areas/vestbanen/quay.ts.
     this.holes = [...tracks.holes(cell.key, height), HOLE.flat(), STATION, ...CUTOUT].map((h) => toPath([h], true));
+    this.kept = tracks.cutting.kept(cell.key, this.size).map((h) => toPath([h], true));
     if (!data) return;
     const fill = (rings: number[][], color: keyof Palette) =>
       this.shapes.push({ ...toPath(rings, true), draw: (c, p, pal) => { c.fillStyle = pal[color]; c.fill(p, 'evenodd'); } });
@@ -117,6 +120,8 @@ export class Painter {
     c.lineJoin = 'round';
     for (const s of this.shapes) if (hits(s.box)) s.draw(c, s.path, pal);
     c.globalCompositeOperation = 'destination-out';
+    const kept = this.kept.filter((h) => hits(h.box));
+    if (holes.length) for (const k of kept) { const clip = new Path2D(); clip.rect(x0 - 10, z0 - 10, span + 20, span + 20); clip.addPath(k.path); c.clip(clip, 'evenodd'); } // all but those
     for (const h of holes) c.fill(h.path);
     return canvas.transferToImageBitmap();
   }

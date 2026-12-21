@@ -29,11 +29,11 @@ export interface Wall {
   colour: (side: number, d: number, y: number) => Skin;
   /** The inside, from the floor to the ceiling. */
   lining: (d: number, y: number) => string | undefined;
-  /** Ends that close towards bellows. */
-  caps: number[];
+  /** Ends that close towards bellows, and their colour if not black. */
+  caps: number[]; collar?: string;
 }
 /** The parallel sides between two distances, outside and in. */
-export function wall(p: Parts, { rows, half, z, from, to, marks, colour, lining, caps }: Wall): void {
+export function wall(p: Parts, { rows, half, z, from, to, marks, colour, lining, caps, collar = '#1b1e20' }: Wall): void {
   for (const side of [1, -1]) {
     const ds = [...new Set([from, to, ...marks(side)])].filter((d) => d >= from && d <= to).sort((a, b) => (a - b) * side);
     const grid = rows.map(([y, w]) => ds.map((d) => new THREE.Vector3(side * w * half, y, z(d))));
@@ -49,7 +49,7 @@ export function wall(p: Parts, { rows, half, z, from, to, marks, colour, lining,
       for (let i = 0; i < rows.length - 1; i++) {
         const ring = [v(i, 1), v(i, 0.86), v(i + 1, 0.86), v(i, 1), v(i + 1, 0.86), v(i + 1, 1)];
         if (side * n.z > 0) ring.reverse();
-        for (const q of ring) p.paint.vertex(q, n, '#1b1e20');
+        for (const q of ring) p.paint.vertex(q, n, collar);
       }
     }
   }
@@ -149,9 +149,14 @@ export function bellows(plan: Plan, rows: readonly Row[], ceiling: number, hex: 
   return g;
 }
 
+/**
+ * Light baked into the paint, as the SL18 gets it from its rounded sides: sides darken towards the skirt, and what faces down
+ * is in shadow. Without it a flat-sided tram is lit evenly from top to bottom and looks washed out next to the SL18.
+ */
+const depth = (p: THREE.Vector3, n: THREE.Vector3): number => (n.y > 0.7 ? 1 : n.y < -0.5 ? 0.6 : 0.7 + 0.3 * Math.min(1, Math.max(0, (p.y - 0.3) / 2)) ** 0.7);
 /** A finished section. The windows of the cab, where `cab` says so by z, are clearer than the tinted ones of the saloon. */
 export function finish(p: Parts, cab: (z: number) => boolean = () => false): Built {
-  return { paint: p.paint.build(), lit: p.lit.build(), glass: clear(p.glass.build(), cab), signs: p.signs.triangles ? p.signs.build() : undefined };
+  return { paint: p.paint.shade(depth).build(), lit: p.lit.build(), glass: clear(p.glass.build(), cab), signs: p.signs.triangles ? p.signs.build() : undefined };
 }
 function clear(g: THREE.BufferGeometry, cab: (z: number) => boolean): THREE.BufferGeometry {
   const { position, color } = g.attributes, rgba = new Float32Array(position.count * 4);
@@ -160,5 +165,5 @@ function clear(g: THREE.BufferGeometry, cab: (z: number) => boolean): THREE.Buff
   return g;
 }
 export function model(built: Built[], folds: THREE.BufferGeometry, leaves: { paint: Mesher; glass: Mesher }[], trim: Mesher): Model {
-  return { parts: built, bellows: folds, leaves: leaves.map((l) => ({ paint: l.paint.build(), glass: clear(l.glass.build(), () => false) })), wide: WIDE, trim: trim.build(), material: sl18().material };
+  return { parts: built, bellows: folds, leaves: leaves.map((l) => ({ paint: l.paint.shade(depth).build(), glass: clear(l.glass.build(), () => false) })), wide: WIDE, trim: trim.build(), material: sl18().material };
 }

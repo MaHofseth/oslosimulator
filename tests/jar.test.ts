@@ -48,7 +48,7 @@ describe('Øraker to Jar', () => {
   });
 
   it('goes through a tunnel with a portal at each end', () => {
-    const tunnels = net.edges.filter((e) => e.metro && e.tunnel);
+    const tunnels = net.edges.filter((e) => e.metro && !e.third && e.tunnel); // the Øraker tunnel; the metro's own are in tests/metro.test.ts
     expect(tunnels.length).toBeGreaterThanOrEqual(1);
     // src/world/tracks.ts puts a portal where a tunnel meets track in the open.
     for (const e of tunnels) for (const end of ['a', 'b'] as const) expect(e.next[end].length && e.next[end].every((l) => !net.edges[l.edge].tunnel)).toBe(true);

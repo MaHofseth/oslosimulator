@@ -10,6 +10,11 @@ import { Service } from '../src/sim/service';
 import { Tram } from '../src/sim/tram';
 import type { Mode, Pose, RailView } from '../src/sim/types';
 import { toyNetwork } from './sim-shared';
+import { DESK } from '../src/vehicle/mx3000/desk';
+import { CENTRE, MASK, NOSE, SCREEN, SIDE } from '../src/vehicle/mx3000/nose';
+import { HALF } from '../src/vehicle/mx3000/plan';
+import { BACK, light } from '../src/vehicle/mx3000/layout';
+import { past } from '../src/vehicle/old/shell';
 
 const mx = KINDS.mx3000;
 const flat: RailView = { pose: (s) => ({ x: 0, y: 0, z: -s, dx: 0, dz: -1 }), height: () => 0, grade: () => 0, curvature: () => 0, limit: () => 99, limitOver: () => 99, nextLimit: () => undefined, end: 1e9 };
@@ -21,12 +26,23 @@ describe('the MX3000', () => {
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => pen, width: 1, height: 1 }) });
   });
   afterAll(() => vi.unstubAllGlobals());
-  it('is on the start menu, in one paint, with a word on why it is odd here', () => {
+  it('is on the start menu in Ruter\'s paint only (the user took the white Original away), with nothing said under its name (the user took the note away)', () => {
     const v = VEHICLES.find((e) => e.id === 'mx3000')!;
     expect(v.skins.map((s) => s.id)).toEqual(['mx3000']); expect(nameOf('mx3000')).toBe('MX3000');
     expect(typeOf('mx3000')).toBe('mx3000'); expect(drawnAs('mx3000')).toBe(mx);
-    expect(v.note!.length).toBeLessThan(70); expect(v.note).toMatch(/pantograph/);
+    expect(v.note).toBeUndefined();
     expect(mx.arm).toBeUndefined(); // it takes its power from a third rail
+  });
+
+  it('is a box: upright sides up to a tight roof edge, and a front flat across with tight corners, upright but for a slight lean back', () => {
+    for (const [y, w] of SIDE) { if (y > 1.1 && y < 3.37) expect(w, `${y}`).toBeGreaterThan(0.99); if (w < 0.85 && y > 1) expect(y).toBeGreaterThan(3.6); }
+    const at = (s: number, y: number) => NOSE.skin(s, y);
+    expect(at(1.2, 2).z - at(0, 2).z).toBeLessThan(0.03); // flat across
+    expect(at(NOSE.round(0.4), 2).x).toBeCloseTo(HALF, 2); // round the corner within 0.4 m
+    expect(at(0, MASK.y[1]).z - at(0, MASK.y[0]).z).toBeLessThan(0.2);
+    // The three windows in the mask, and the cab's openings are the same ones.
+    expect(DESK.panes.slice(0, 3).map((p) => p.y[1])).toEqual([CENTRE.y[1], SCREEN.y[1], SCREEN.y[1]]);
+    for (const { s, y } of DESK.panes.slice(0, 3)) { expect(Math.max(...s.map(Math.abs))).toBeLessThan(MASK.s); expect(y[0]).toBeGreaterThan(MASK.y[0]); expect(y[1]).toBeLessThan(MASK.y[1]); }
   });
 
   it('pulls away, keeps to 70 km/h and stops as the real one does, and harder in an emergency', () => {
@@ -74,6 +90,38 @@ describe('the MX3000', () => {
     if (process.env.SIM_REPORT) console.log('MX3000', out.toFixed(2), inward.toFixed(2), 'SL18', out18.toFixed(2), in18.toFixed(2));
     expect(inward).toBeLessThan(R - c + half + 0.05); expect(out).toBeLessThan(Math.hypot(c + half, l) - R + 0.05);
     expect(Math.max(out, inward) - Math.max(out18, in18)).toBeLessThan(1.15);
+  });
+
+  it('has a cab laid out as the real one: a screen console to the right, two monitors high in the corner, a joystick at the left hand', () => {
+    const eye = new THREE.Vector3(0, 2.2, 0), place = (m: THREE.Matrix4) => new THREE.Vector3().setFromMatrixPosition(m), facing = (m: THREE.Matrix4) => new THREE.Vector3(0, 0, 1).transformDirection(m);
+    // The big screen is on the right console's face, turned to the driver; the speed is on it, not on a speedometer of its own.
+    const screen = DESK.added!, at = place(screen.m);
+    expect(at.x).toBeGreaterThan(0.3); expect(screen.w).toBeGreaterThan(0.22); expect(DESK.screen).toBeDefined(); expect(DESK.gauges.some((g) => g.show === 'speed')).toBe(false);
+    expect(facing(screen.m).dot(eye.clone().sub(at).normalize())).toBeGreaterThan(0.7);
+    // Two monitors one above the other, high to the front right, turned to the seat, and inside the body.
+    const [top, low] = DESK.monitors!.map((s) => place(s.m));
+    expect(top.y - low.y).toBeGreaterThan(DESK.monitors![0].h); expect(top.distanceTo(low)).toBeLessThan(0.3);
+    for (const s of DESK.monitors!) { const p = place(s.m); expect(p.x).toBeGreaterThan(0.9); expect(p.y).toBeGreaterThan(2.3); expect(p.z).toBeLessThan(-0.5); expect(past(DESK, p)).toBeLessThan(0); expect(facing(s.m).dot(eye.clone().sub(p).normalize())).toBeGreaterThan(0.8); }
+    // The joystick stands at the left of the seat, the box of buttons at its right; the lamps and buttons are round.
+    expect(DESK.grip).toBe(true); expect(DESK.pivot.x).toBeLessThan(-0.25); expect(DESK.pivot.x).toBeGreaterThan(-0.5); expect(place(DESK.faces.box.m).x).toBeGreaterThan(0.25);
+    expect(DESK.items.filter((k) => k.kind !== 'switch' && k.id !== 'boost').every((k) => k.round)).toBe(true);
+    // The same controls as before, by the same names, so that everything works as it did.
+    const ids = new Set(DESK.items.map((k) => k.id));
+    for (const id of ['dead', 'tcu', 'brake', 'pointsLit', 'high', 'traction', 'stop', 'doorsLit', 'sos', 'lights', 'saloon', 'wiper', 'washer', 'defrost', 'fan', 'light', 'test', 'power', 'shutdown', 'key', 'hazard', 'doorsLeft', 'doorsOpen', 'blind', 'dim', 'doorsRight', 'doorsClose', 'door1', 'horn', 'bell', 'bellFast', 'flash', 'sand', 'pa', 'outside', 'radio', 'intercom', 'steps', 'park', 'auto', 'sound', 'boost']) expect(ids.has(id), id).toBe(true);
+  });
+
+  it('has a cab lit by the scene and shaded: darker low down, at the back and in the corners, with only screens and lamps glowing', () => {
+    const up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3(1, 0, 0), at = (x: number, y: number, z: number, n = side) => light(new THREE.Vector3(x, y, z), n);
+    expect(at(-1.45, 1.2, BACK - 0.05)).toBeLessThan(at(-1.45, 2.6, -0.8) * 0.5); // low in a back corner, and high by the windscreen
+    expect(at(0, 1.13, 0.6, up)).toBeLessThan(at(0, 1.13, -0.2, up)); // the floor under the seat's back
+    expect(at(-1.0, 1.13, -0.6, up)).toBeLessThan(at(0, 1.13, -0.6, up)); // beside the left console
+    // The shell's colours change across the floor, and its material and the desk's are lit, with less of the sun as under a roof.
+    const m = mx.model(), trim = m.trim, pos = trim.attributes.position, col = trim.attributes.color, floor: number[] = [];
+    for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getY(i) - 1.12) < 0.002 && Math.abs(pos.getX(i)) < 1.4) floor.push(col.getX(i));
+    expect(Math.min(...floor) / Math.max(...floor)).toBeLessThan(0.6);
+    expect(m.material.trim).toBeInstanceOf(THREE.MeshStandardMaterial); expect(m.material.trim.customProgramCacheKey()).toMatch(/indoors/);
+    const desk = mx.desk!(new THREE.MeshBasicMaterial()) as unknown as { materials: Record<string, THREE.Material> };
+    for (const k of ['knobs', 'faces'] as const) { expect(desk.materials[k]).toBeInstanceOf(THREE.MeshStandardMaterial); expect(desk.materials[k].customProgramCacheKey()).toMatch(/indoors/); }
   });
 
   it('has a horn on the button of the bell, and whines as an IGBT inverter does', () => {

@@ -90,9 +90,9 @@ export class Materials {
 
   private numbers(): THREE.Texture {
     const canvas = document.createElement('canvas');
-    canvas.width = 512; canvas.height = 1024;
+    canvas.width = 512; canvas.height = 1536;
     const c = canvas.getContext('2d')!;
-    // The upper half has the tramway's own signs, the lower half the road signs used in the streets.
+    // The top third has the tramway's own signs, then the road signs used in the streets, then the metro's.
     for (let i = 0; i < 16; i++) {
       c.save(); c.translate((i % 4) * 128, Math.floor(i / 4) * 128);
       // Sign 30: tens of km/h on yellow, with a small raised 5 for the fives.
@@ -107,6 +107,12 @@ export class Materials {
       c.fillStyle = '#d3222a'; c.beginPath(); c.arc(64, 64, 63, 0, 7); c.fill();
       c.fillStyle = '#fff'; c.beginPath(); c.arc(64, 64, 47, 0, 7); c.fill();
       c.fillStyle = '#111'; c.font = '700 60px "Helvetica Neue", Arial'; c.fillText(String(v), 64, 68);
+      // The metro's: yellow, pointing down, tens of km/h as on the tramway's own.
+      c.translate(0, 512);
+      c.fillStyle = '#f2c81c'; c.strokeStyle = '#111'; c.lineWidth = 9; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(7, 10); c.lineTo(121, 10); c.lineTo(64, 120); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#111'; c.font = '700 64px "Helvetica Neue", Arial'; if (tens || v === 5) c.fillText(String(tens || 5), v % 10 && tens ? 56 : 64, 52);
+      c.font = '700 30px "Helvetica Neue", Arial'; if (v % 10 && tens) c.fillText('5', 86, 32);
       c.restore();
     }
     const t = new THREE.CanvasTexture(canvas);

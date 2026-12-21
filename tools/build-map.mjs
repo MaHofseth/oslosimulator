@@ -4,10 +4,12 @@ import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/pro
 import { area, geometry, inside, loadOsm } from './osm.mjs';
 import { ahead, buildChains, buildGraph, smoothHeights, smoothPlan } from './track.mjs';
 import { DEPOT_WAYS, JAR, addLimits, buildDepots, buildSignals, buildStops, depotSites } from './railway.mjs';
+import { CUTTING, beneath, bridgesOver, cutting, metroDirections, metroStops, metroWays, ownRanges, platformLines, scenery } from './metro.mjs';
+import { readFileSync } from 'node:fs';
 import { AREAS, PLACES, rows } from './places.mjs';
 import { underBridges } from './underbridge.mjs';
 import { buildWorld, heightGrid, heightOf } from './world.mjs';
-import { roadways } from './widths.mjs';
+import { WIDTH, roadways } from './widths.mjs';
 import { buildMarks } from './marks.mjs';
 import { LOW, STORO, hump, storo } from './storo.mjs';
 import { viaduct } from './saeter.mjs';
@@ -207,20 +209,59 @@ eufemia(osm.index, new Set(LANDMARKS.map((l) => l.relation ?? l.way)));
 // ---------- railway ----------
 const sites = depotSites(osm.index, geo);
 const halls = sites.flatMap((d) => d.buildings.filter((b) => b.hall).map((b) => b.outer));
-const graph = buildGraph(osm, geo, (way) => sites.find((d) => d.owns(way))?.id, heights.covered);
+// Where the scenery models the metro by hand (tools/metro.mjs), its bridges are its own: the track on them is not cut off from the rest, as at
+// Forskningsparken the platforms reach over the bridge, and a train must have them whole on its edge.
+const handmade = scenery((f) => readFileSync(f, 'utf8'), heights.at);
+const metroLaid = metroWays(osm.index, geo, heights.covered, new Set(JAR.ways)).map((w) => (w.tags.bridge && w.nodes.every((n) => handmade.own(...geo.pos(n))) ? { ...w, tags: { ...w.tags, bridge: undefined } } : w));
+const graph = buildGraph(osm, geo, (way) => sites.find((d) => d.owns(way))?.id, heights.covered, metroLaid);
 const { edges, paths, nodeIds } = graph;
-const plan = smoothPlan(edges, nodeIds.length);
-const nodeY = smoothHeights(edges, nodeIds.length, measured.at, measured.track, (x, z) => halls.some((h) => inside([x, z], h)));
-hump(edges);
-viaduct(edges, nodeY);
+// The metro's own track (tools/metro.mjs) comes last and does not touch the trams', so each is solved by itself: the trams' as before.
+const T = edges.some((e) => e.third) ? edges.findIndex((e) => e.third) : edges.length, N = T ? Math.max(...edges.slice(0, T).flatMap((e) => [e.a, e.b])) + 1 : 0;
+if (edges.slice(T).some((e) => !e.third || e.a < N || e.b < N || [...e.next.a, ...e.next.b].some((l) => l.edge < T))) throw new Error('metro track mixed in with the trams\'');
+const tram = edges.slice(0, T), metro = edges.slice(T).map((e) => ({ ...e, a: e.a - N, b: e.b - N, next: Object.fromEntries(['a', 'b'].map((end) => [end, e.next[end].map((l) => ({ ...l, edge: l.edge - T }))])) }));
+const back = () => metro.forEach((m, i) => Object.assign(edges[T + i], { xz: m.xz, length: m.length, y: m.y }));
+const plan = smoothPlan(tram, N), metroPlan = smoothPlan(metro, nodeIds.length - N);
+plan.nodes.push(...metroPlan.nodes); plan.moved = Math.max(plan.moved, metroPlan.moved); back();
+const nodeY = smoothHeights(tram, N, measured.at, measured.track, (x, z) => halls.some((h) => inside([x, z], h)));
+// Ground heights near the metro are only those of the 50 m grid; the tunnels lie well under the streets, and gradients are kept gentle. Where
+// the scenery has the metro's rails by hand, they lie at its heights, and it draws them.
+const pins = metro.flatMap((e) => e.xz.flatMap(([x, z]) => { const y = handmade.at(x, z); return y === undefined ? [] : [[x, z, y, true]]; }));
+const metroY = () => smoothHeights(metro, nodeIds.length - N, measured.at, pins, () => false, { maxGrade: 0.07, deep: 16 });
+let metroNodeY = metroY();
+// Where a tunnel crosses under another (the turning loop at Stortinget under the main tracks), it goes down a whole tube under it and up again.
+const under = beneath(metro);
+if (under.pins.length) { pins.push(...under.pins); metroNodeY = metroY(); }
+// A scrap of tunnel among the points by a portal, which the ground never lies deep enough over to hide its tube (LID in src/world/tracks.ts),
+// would stand on the ground as a concrete box: such track is laid in the open, and the heights solved again. Longer tunnels get their ground
+// heaped up over them (COVER in tools/world.mjs).
+const SHALLOW = 7.4, shallow = metro.flatMap((e, i) => (e.tunnel && !e.own && e.length < 40 && Math.max(...e.xz.map(([x, z], k) => measured.at(x, z) - e.y[k])) < SHALLOW ? [i] : []));
+if (shallow.length) { for (const i of shallow) metro[i].tunnel = edges[T + i].tunnel = false; metroNodeY = metroY(); }
+// Røabanen from the portal at Volvat out past Smestad lies in its cutting, under the land beside it (CUTTING in tools/metro.mjs). The short
+// tunnel under the junction at Smestad is the roads' bridges over the cutting there.
+const sunken = cutting(metro, CUTTING.ways.map((id) => geo.line(osm.index.get(`way/${id}`))), heights.at, platformLines(osm.index, geo));
+metro.forEach((e, i) => {
+  const k = sunken.cut[i];
+  if (!k.length || (e.tunnel && e.length >= 40)) return; // the tunnel out of Majorstuen ends at the cutting
+  if (e.tunnel) metro[i].tunnel = edges[T + i].tunnel = false;
+  const ranges = edges[T + i].cut = []; // pairs of first and last sample, as `own`
+  for (const v of k) if (ranges.length && ranges.at(-1) === v - 1) ranges[ranges.length - 1] = v; else ranges.push(v, v);
+  if (e.segs.every((g) => /^(crossover|connector)$/.test(g.way.tags.service))) edges[T + i].between = true;
+});
+pins.push(...sunken.pins); metroNodeY = metroY();
+nodeY.push(...metroNodeY); back();
+ownRanges(edges, handmade.own);
+hump(tram);
+viaduct(tram, nodeY);
 for (const [i, e] of edges.entries()) { // normal direction: what the lines do, else what OSM says
   const dirs = new Set(paths.flatMap((p) => p.filter((l) => l.edge === i).map((l) => l.dir)));
   const tags = new Set(e.segs.map(({ way, d }) => ({ forward: d, backward: -d })[way.tags['railway:preferred_direction']] ?? 0));
   const said = dirs.size ? dirs : tags;
   e.way = said.size === 1 ? [...said][0] : 0;
 }
+metroDirections(edges);
 const chains = buildChains(edges);
 const { stops, lines, notes } = buildStops(osm, geo, graph, new Map(Object.entries(JAR.stops).map(([n, w]) => [+n, w])));
+{ const m = metroStops(osm.index, geo, edges, stops.length); for (const q of m.stops) if (handmade.halls.has(q.name)) q.own = true; stops.push(...m.stops); notes.push(...m.notes); }
 addLimits(edges, chains, osm.index, geo);
 const signals = buildSignals(edges, chains, stops, osm.index, geo);
 const { depots, notes: depotNotes } = buildDepots(edges, sites);
@@ -231,7 +272,7 @@ const landmarks = LANDMARKS.map((l) => ({ ...l, shape: geo.polygons(osm.index.ge
 // Big Dipper's floor as a fine net of points, in the frame of src/world/areas/bigdipper/place.ts.
 const shopFloor = Array.from({ length: 11 * 20 }, (_, i) => { const u = i % 11, v = Math.floor(i / 11); return [969.2 + 0.6273 * u - 0.7788 * v, 538.6 - 0.7788 * u - 0.6273 * v]; });
 const ways = roadways({ index: osm.index, geo });
-const world = buildWorld({ osm, geo, edges, heights, ways, low, skip: new Set([...DEPOT_WAYS, ...PARTS, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }] });
+const world = buildWorld({ osm, geo, edges, heights, ways, low, skip: new Set([...DEPOT_WAYS, ...PARTS, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }], houses: landmarks.map(({ shape }) => shape.outer) });
 gardens(world.chunks, world.chunkSize);
 westgardens(world.chunks, world.chunkSize);
 ekgardens(world.chunks, world.chunkSize);
@@ -241,23 +282,28 @@ tvparts(world.chunks, world.chunkSize);
 const round = (v) => Math.round(v * 10) / 10, ring = (r) => r.slice(0, -1).flatMap(([x, z]) => [round(x), round(z)]);
 
 const link = ({ edge, dir }) => ({ edge, dir });
+const over = bridgesOver(edges, osm.index, geo, (w) => ways.get(w.id)?.w ?? (parseFloat(w.tags.width) || WIDTH[w.tags.highway.replace('_link', '')]));
 const network = {
   edges: edges.map((e) => ({
     a: e.a, b: e.b, length: e.length, p: e.xz.flat(), y: e.y, limits: e.limits, way: e.way, lines: e.lines,
-    depot: e.depot, tunnel: e.tunnel || undefined, bridge: e.bridge || undefined, metro: e.metro || undefined, next: { a: e.next.a.map(link), b: e.next.b.map(link) },
+    depot: e.depot, tunnel: e.tunnel || undefined, bridge: e.bridge || undefined, metro: e.metro || undefined, third: e.third || undefined, own: e.own, cut: e.cut, between: e.between, next: { a: e.next.a.map(link), b: e.next.b.map(link) },
   })),
   nodes: plan.nodes.map(([x, z], i) => ({ x, y: nodeY[i], z })),
   stops, lines, depots, signals,
   landmarks: landmarks.map(({ id, h, shape }) => ({ id, p: ring(shape.outer), o: shape.holes.map(ring), h, y: round(world.groundUnder(shape.outer)) })),
   chunks: [...world.chunks.keys()], chunkSize: world.chunkSize,
+  over: over.bridges,
   mouths: mouths({ index: osm.index, geo, chunks: world.chunks, size: world.chunkSize, roadways: ways, skip: low }),
   places: [...PLACES, ...rows()].map(({ reach, p, all }) => ({ reach, p: p.flat(), all })),
 };
 const rails = new Set(); // squares of 20 m with a track above the ground, where bays for parked cars are painted inside Ring 2
-for (const e of edges) if (!e.tunnel) for (const [x, z] of e.xz) rails.add(`${Math.floor(x / 20)}_${Math.floor(z / 20)}`);
+for (const e of edges) if (!e.tunnel && !e.third) for (const [x, z] of e.xz) rails.add(`${Math.floor(x / 20)}_${Math.floor(z / 20)}`);
 const parked = (x, z) => inside([x, z], AREAS[0].p) && [-40, -20, 0, 20, 40].some((a) => [-40, -20, 0, 20, 40].some((b) => rails.has(`${Math.floor((x + a) / 20)}_${Math.floor((z + b) / 20)}`)));
 const painted = buildMarks({ osm, geo, chunks: world.chunks, size: world.chunkSize, ways, parked });
 log(`on the streets: ${painted.dashes} pieces of line, ${painted.arrows} arrows, ${painted.stops} stop lines, ${painted.bays} ends of parking bays`);
+// Where only a metro tunnel passes, the chunk has its ground and streets and nothing else: the town there is not mapped as it is elsewhere.
+// The streets must be there, or the sidewalks beside would take the chunk for one off the map, and lay theirs in its streets.
+for (const k of world.bare) { const c = world.chunks.get(k); world.chunks.set(k, { terrain: c.terrain, buildings: [], roads: c.roads, areas: [], sea: c.sea, trees: [] }); }
 await mkdir('public/map/chunks', { recursive: true });
 let bytes = 0, largest = 0;
 for (const [key, chunk] of world.chunks) { const n = await save(`public/map/chunks/${key}.json`, chunk); bytes += n; largest = Math.max(largest, n); }
@@ -272,5 +318,5 @@ for (const l of lines) for (const d of l.dirs) {
   const bad = d.path.slice(1).filter((p, i) => !ahead(edges, d.path[i]).some((n) => n.edge === p.edge && n.dir === p.dir)).length;
   console.log(`  ${l.id} ${d.from} > ${d.to}: ${(d.length / 1000).toFixed(1)} km, ${d.stops.length} stops, ${d.path.length} edges, ${bad} impossible moves`);
 }
-for (const n of [...notes, ...depotNotes, ...world.notes]) console.log(' ', n);
+for (const n of [...notes, ...under.notes, ...sunken.notes, ...over.notes, ...depotNotes, ...world.notes]) console.log(' ', n);
 log('done');

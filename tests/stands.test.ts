@@ -15,11 +15,13 @@ const house = (x: number, z: number) => !!local(x, z)?.building(x, z) || halls.s
 const town = { road: (x: number, z: number, m: number) => !!local(x, z)?.road(x, z, m), house, rails: (x: number, z: number) => tracks.distance(x, z), platform: (x: number, z: number) => tracks.platform(x, z) };
 const stops = net.stops.map((site) => { const p = tracks.pose(site.edge, site.s); return { x: p.x, z: p.z, site }; });
 const racks: Rack[] = [], bikes: Stand[] = [];
+/** The trams' town: the chunks their track runs through and those next to them. The metro's lines out in the open have towns of their own. */
+const trams = new Set(net.edges.filter((e) => !e.third).flatMap((e) => e.p.flatMap((x, i) => (i % 2 ? [] : [-1, 0, 1].flatMap((a) => [-1, 0, 1].map((b) => `${Math.floor(x / size) + a}_${Math.floor(e.p[i + 1] / size) + b}`))))));
 beforeAll(() => { for (const [k, d] of data) { const [i, j] = k.split('_').map(Number), s = stands(d, stops, { x: i * size, z: j * size, size }, town); racks.push(...s.racks); bikes.push(...s.bikes); } });
 
 describe('bicycles about town', () => {
   it('stand in many places, and most of them are not city bikes in a rack', () => {
-    expect(racks.length).toBeGreaterThan(60); expect(bikes.filter((b) => !b.city).length).toBeGreaterThan(600); expect(bikes.length).toBeLessThan(8000);
+    expect(racks.length).toBeGreaterThan(60); expect(bikes.filter((b) => !b.city).length).toBeGreaterThan(600); expect(bikes.filter((b) => trams.has(`${Math.floor(b.x / size)}_${Math.floor(b.z / size)}`)).length).toBeLessThan(8000);
     expect(Math.max(...stops.map((s) => bikes.filter((b) => Math.hypot(b.x - s.x, b.z - s.z) < 170).length))).toBeLessThan(70); // of those drawn at a time
   });
   it('are clear of rails, platforms, streets and houses', () => {

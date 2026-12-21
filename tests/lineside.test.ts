@@ -16,8 +16,9 @@ describe.skipIf(!hasMap)('beside the track', () => {
   const gap = hasMap ? toTrack(network) : undefined!, platform = hasMap ? onPlatform(network) : undefined!;
   it('leaves room for the trams at every signal, and keeps them off the platforms where it can', () => {
     const points = placePointSignals(network), lines = placeLineSignals(network);
-    expect([...points, ...lines].filter((s) => gap(s.x, s.z) < 1.6).map((s) => `${s.x.toFixed(0)}, ${s.z.toFixed(0)}`)).toEqual([]);
-    expect([...points, ...lines].filter((s) => platform(s.x, s.z)).length).toBeLessThan(10); // squeezed in where tracks and platforms leave nothing else
+    // Track and platforms count at the signal's own level: the metro runs under the streets.
+    expect([...points, ...lines].filter((s) => gap(s.x, s.z, s.y) < 1.6).map((s) => `${s.x.toFixed(0)}, ${s.z.toFixed(0)}`)).toEqual([]);
+    expect([...points, ...lines].filter((s) => platform(s.x, s.z, s.y)).length).toBeLessThan(10); // squeezed in where tracks and platforms leave nothing else
   });
   it('puts up signals, signs and poles clear of the trams, the platforms and every other post', () => {
     const others = [...placePointSignals(network), ...placeLineSignals(network)].flatMap((s) => [s.x, s.z]), platforms = layout(network.data), tracks = new Tracks(network.data, others, platformPoints(platforms)), bad: string[] = [];
@@ -31,7 +32,8 @@ describe.skipIf(!hasMap)('beside the track', () => {
       const built = tracks.build(key, i * size, j * size, { road: (x, z) => index.road(x, z), building: (x, z, least) => index.building(x, z, least), height: () => 0 });
       for (const s of built.signals) {
         signals++;
-        if (gap(s.x, s.z) < 2) bad.push(`signal ${s.index} is ${gap(s.x, s.z).toFixed(2)} m from a track`);
+        const y = s.y - 3.1; // the rails, under the head
+        if (gap(s.x, s.z, y) < 2) bad.push(`signal ${s.index} is ${gap(s.x, s.z, y).toFixed(2)} m from a track`);
         for (let k = 0; k < others.length; k += 2) if (Math.hypot(others[k] - s.x, others[k + 1] - s.z) < 0.6) bad.push(`signal ${s.index} stands in another post`);
       }
       for (const part of [built.rails, built.props, built.wires, built.points?.open] as (Part | undefined)[]) if (part?.pos.some((v) => !Number.isFinite(v))) bad.push(`${key} has broken geometry`);

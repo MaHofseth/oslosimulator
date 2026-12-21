@@ -67,7 +67,7 @@ describe('the underground at Forskningsparken', () => {
     expect(swept(-400, -2840)).toBe(false);
   });
   it('leaves the land by the trams alone', () => {
-    for (const e of net.edges) for (let i = 0; i < e.p.length; i += 2) {
+    for (const e of net.edges) if (!e.third) for (let i = 0; i < e.p.length; i += 2) { // the metro's own track runs in the cuttings
       const [x, z] = [e.p[i], e.p[i + 1]]; if (x < -700 || x > 240 || z < -3160 || z > -2380) continue;
       const a = Math.floor(x / SIZE), b = Math.floor(z / SIZE), c = cell(a, b); expect(bilinear(c.h, c.n, SIZE, x - a * SIZE, z - b * SIZE)).toBe(bilinear(c.raw, c.n, SIZE, x - a * SIZE, z - b * SIZE));
     }

@@ -7,10 +7,9 @@ import { DeckLook, geometry } from '../decks/model';
 import { land } from '../land';
 import type { Part } from '../mesh';
 import { powder } from '../metro/track';
-import { Metro, Paint } from '../metro/train';
 import { PALETTES } from '../palette';
 import { Terrain } from '../terrain';
-import { build, CORNER, HALT, inward, outward, type Built } from './forskningsparken/model';
+import { build, CORNER, type Built } from './forskningsparken/model';
 import { MIDDLE, along } from './forskningsparken/plan';
 import { canvas } from './karljohan/textures';
 import { noise } from '../landmarks/builder';
@@ -32,7 +31,6 @@ export class Forskningsparken implements Area {
   private readonly terrain: Terrain;
   private look?: DeckLook;
   private stones?: THREE.MeshStandardMaterial; private grass?: THREE.MeshStandardMaterial; private walls?: THREE.MeshStandardMaterial;
-  private trains: Metro[] = [];
   private work?: Generator<void>;
   private started = false;
   private weather: Weather = 'clear';
@@ -52,8 +50,7 @@ export class Forskningsparken implements Area {
     const built = yield* build(this.net, (x, z) => land(x, z, this.terrain.drawn(x, z) ?? along(MIDDLE, x, z).y - 0.9));
     yield; const map = brick(); yield;
     yield* this.show(built, map);
-    const paint = new Paint();
-    for (const make of [(): Metro => new Metro(inward, HALT.inward, paint, 1, -1), (): Metro => new Metro(outward, HALT.outward, paint, -1, 25)]) { const t = make(); this.trains.push(t); this.group.add(t.group); yield; }
+    // No trains of its own: the metro is driven here now (tools/metro.mjs), and the player's train comes through.
   }
 
   private *show({ works, stones, brick, grass, glass, boards }: Built, map: THREE.Texture): Generator<void> {
@@ -87,10 +84,9 @@ export class Forskningsparken implements Area {
   /** All of it at once, for the bench. */
   async finish(): Promise<void> { if (!this.started) await this.start(); while (this.work) this.toil(1e6); }
 
-  update(camera: THREE.Vector3, dt = 0): void {
+  update(camera: THREE.Vector3): void {
     const away = along(MIDDLE, camera.x, camera.z).d;
     if (away < SIGHT.clear + 100) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
     this.group.visible = away < SIGHT[this.weather];
-    if (this.group.visible) for (const t of this.trains) t.update(dt);
   }
 }

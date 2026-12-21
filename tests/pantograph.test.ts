@@ -41,7 +41,7 @@ describe('the pantograph', () => {
   });
   it('stays just under the wire on every track, both ways, whatever is overhead', () => {
     let low = 0, least = 9;
-    for (const e of net.edges) for (const back of [false, true]) {
+    for (const e of net.edges.filter((q) => !q.third)) for (const back of [false, true]) { // the metro has no wire
       const { p } = make(), t = track(e, back); let was = NaN;
       for (let s = 0; s <= t.end; s += 0.6) {
         p.follow(t, s);

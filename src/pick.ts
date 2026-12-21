@@ -9,8 +9,9 @@ export interface CarShift { kind: 'car'; from: string; site?: number }
  * What to drive and from where, as picked in the start menu. `what` is a line, 'free' or 'car'. The parts not in use are
  * kept, so switching back and forth loses nothing: `site`, the platform picked, also counts for nothing while the line
  * does not call there. Without one a line starts from its first stop, and the others from the depot or the base.
+ * `metro` roams the metro from `station` instead, for any vehicle but the van; the tram's choice waits meanwhile.
  */
-export interface Start { what: string; dir: 0 | 1; depot: DepotId; base: string; site?: number }
+export interface Start { what: string; dir: 0 | 1; depot: DepotId; base: string; site?: number; metro: boolean; station?: number }
 
 /** Lines that do not run in real life, though they can be driven here. */
 export const CLOSED = ['11'];
@@ -49,12 +50,23 @@ function set(net: NetworkData, c: Start, line: LineData, name: string, order: nu
   }
 }
 
-/** The platform to roam from: one that trams go on from, if the stop has any. */
-function platform(net: NetworkData, name: string): number | undefined {
-  const sites = net.stops.filter((s) => s.name === name);
+/** On the metro's own track (tools/metro.mjs), where trams on their lines never go. */
+export const onMetro = (net: NetworkData, s: StopSite): boolean => !!net.edges[s.edge]?.third;
+/** Where the metro starts when no station is picked. */
+export const HOME = 'Majorstuen';
+/** Whether a choice roams the metro: not in the van, and only where there is a metro. */
+export const metroOf = (net: NetworkData, c: Start): boolean => c.metro && c.what !== 'car' && net.stops.some((s) => onMetro(net, s));
+/** The mode a vehicle opens in: the MX3000 on the metro, the trams in the street. The van keeps what was there. */
+export const railOf = (vehicle: string, was: boolean): boolean => (vehicle === 'car' ? was : vehicle === 'mx3000');
+
+/** The platform to roam from: on the metro a station's first, else one that trams go on from, if the stop has any. */
+function platform(net: NetworkData, name: string, metro: boolean): number | undefined {
+  const sites = net.stops.filter((s) => s.name === name && onMetro(net, s) === metro);
   const onward = (s: StopSite) => net.lines.some((l) => l.dirs.some((d) => d.stops.slice(0, -1).some((i) => net.stops[i] === s)));
   return (sites.find(onward) ?? sites[0])?.id;
 }
+/** The metro platform a choice starts from: the one picked, or Majorstuen's. */
+const stationOf = (net: NetworkData, c: Start): number | undefined => (siteOf(net, c.station) ? c.station : platform(net, HOME, true) ?? net.stops.find((s) => onMetro(net, s))?.id);
 
 /** Another kind of drive. The stop stays if it can be started from there, and the way one was going if possible. */
 export function drive(net: NetworkData, c: Start, what: string): Start {
@@ -69,10 +81,11 @@ export function board(net: NetworkData, c: Start, car: boolean, last: string): S
   return car ? { ...c, what: 'car' } : c.what === 'car' ? drive(net, c, last) : c;
 }
 
-/** The stops a drive can start from, by name: those along the line in order, or everywhere. */
+/** The stops a drive can start from, by name: those along the line in order, or every tram stop, or every metro station. */
 export function startsOf(net: NetworkData, c: Start): string[] {
-  const line = lineOf(net, c.what);
-  return line ? line.dirs[c.dir].stops.slice(0, -1).map((i) => net.stops[i].name) : [...new Set(net.stops.map((s) => s.name))].sort((a, b) => a.localeCompare(b, 'nb'));
+  const line = lineOf(net, c.what), metro = metroOf(net, c);
+  if (line && !metro) return line.dirs[c.dir].stops.slice(0, -1).map((i) => net.stops[i].name);
+  return [...new Set(net.stops.filter((s) => onMetro(net, s) === metro).map((s) => s.name))].sort((a, b) => a.localeCompare(b, 'nb'));
 }
 
 /** The other direction, from the same stop if trams that way go on from it. */
@@ -86,13 +99,14 @@ export function turn(net: NetworkData, c: Start, dir: 0 | 1): Start {
  * one ends), else on the first line that calls there, a closed one last of all. Where no line does one can only roam.
  */
 export function pickStop(net: NetworkData, c: Start, name: string): Start {
+  if (metroOf(net, c)) { const at = stationOf(net, c); return { ...c, station: siteOf(net, at)?.name === name ? at : platform(net, name, true) ?? c.station }; }
   const line = lineOf(net, c.what);
   if (line) {
     const found = set(net, c, line, name, [c.dir, 1 - c.dir]);
     if (found) return found;
     for (const other of byUse(net.lines)) { const on = set(net, c, other, name, [0, 1]); if (on) return on; }
   } else if (siteOf(net, c.site)?.name === name) return c; // keeps the platform
-  return { ...c, what: line ? 'free' : c.what, site: platform(net, name) ?? c.site };
+  return { ...c, what: line ? 'free' : c.what, site: platform(net, name, false) ?? c.site };
 }
 
 /** The base the van starts from, if any: one of them is a stop, and picking that is the same thing. */
@@ -104,15 +118,20 @@ export function baseAt(net: NetworkData, bases: Base[], c: Start): Base | undefi
 export function modeOf(net: NetworkData, bases: Base[], c: Start): Mode | CarShift {
   const line = lineOf(net, c.what), site = siteOf(net, c.site) && { site: c.site };
   if (c.what === 'car') { const base = baseAt(net, bases, c); return base ? { kind: 'car', from: base.id } : { kind: 'car', from: c.base, ...site }; }
+  if (metroOf(net, c)) return { kind: 'free', depot: c.depot, site: stationOf(net, c) };
   if (!line) return { kind: 'free', depot: c.depot, ...site };
   const from = startIndex(net, line.dirs[c.dir], c.site);
   return { kind: 'line', line: line.id, dir: c.dir, ...(from > 0 && { from }) };
 }
 
-/** A choice from the last visit, as far as it still makes sense: it may be damaged, and the network may have changed. `stop` is the name that went with `site`. */
+/**
+ * A choice from the last visit, as far as it still makes sense: it may be damaged, and the network may have changed.
+ * `stop` is the name that went with `site`, and `hall` the one that went with `station`.
+ */
 export function restore(net: NetworkData, bases: Base[], saved: Record<string, unknown>): Start {
   const { lines, depots, stops } = net, line = lines.find((l) => l.id === saved.what) ?? lines[0];
-  const same = stops.filter((s) => s.name === saved.stop);
+  const named = (name: unknown, metro: boolean) => stops.filter((s) => s.name === name && onMetro(net, s) === metro);
+  const same = named(saved.stop, false), hall = named(saved.hall, true);
   const free = (saved.what === 'free' && depots.length > 0) || !line;
   return {
     what: saved.what === 'car' && bases.length ? 'car' : free ? 'free' : line.id,
@@ -120,6 +139,8 @@ export function restore(net: NetworkData, bases: Base[], saved: Record<string, u
     depot: depots.find((d) => d.id === saved.depot)?.id ?? depots[0]?.id ?? 'grefsen',
     base: bases.find((b) => b.id === saved.base)?.id ?? bases[0]?.id ?? '',
     site: (same.find((s) => s.id === saved.site) ?? same[0])?.id,
+    metro: saved.metro === true && stops.some((s) => onMetro(net, s)),
+    station: (hall.find((s) => s.id === saved.station) ?? hall[0])?.id,
   };
 }
 

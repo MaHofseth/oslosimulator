@@ -17,6 +17,8 @@ export function canvasTexture(w: number, h: number): { c: CanvasRenderingContext
 /** The light of a display: its lamps alight, out, and the glass around them. */
 export interface Ink { on: string; off: string; back: string; /** Printed on a blind with a lamp behind it, not made of dots. */ blind?: boolean }
 export const GREEN: Ink = { on: '#8dffa6', off: '#11181a', back: '#07090a' }, AMBER: Ink = { on: '#ffb52e', off: '#191509', back: '#080806' }, WHITE: Ink = { on: '#f4f6ee', off: '#131517', back: '#07080a' };
+/** The metro's displays, a yellower green. */
+export const LIME: Ink = { on: '#c6f257', off: '#14180c', back: '#07090a' };
 export const BLIND: Ink = { on: '#f6f1dc', off: '', back: '#0b0c0d', blind: true };
 
 /** Destination displays (LED matrix) and the fleet number, all on one texture. */

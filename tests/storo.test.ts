@@ -30,7 +30,7 @@ for (const c of CUTS) c.walls(walls, 'cut', (x, z) => surface(x, z));
 /** Places along every tram track here. */
 const spots = net.edges.flatMap((e, edge) => e.y.flatMap((y, i) => {
   const x = e.p[i * 2], z = e.p[i * 2 + 1], a = Math.max(0, i - 1) * 2, b = Math.min(e.y.length - 1, i + 1) * 2, dx = e.p[b] - e.p[a], dz = e.p[b + 1] - e.p[a + 1], l = Math.hypot(dx, dz);
-  return inside(x, z) ? [{ edge, i, x, y, z, dx: dx / l, dz: dz / l, e }] : [];
+  return inside(x, z) && !e.third ? [{ edge, i, x, y, z, dx: dx / l, dz: dz / l, e }] : []; // the metro here is the scenery's (RAILS)
 }));
 
 describe('the tram at Storo', () => {

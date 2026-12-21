@@ -121,8 +121,8 @@ export function placeLineSignals(network: Network): LineSignal[] {
     let p = network.pose(at.link.edge, at.s, at.link.dir), best = { free: 0, x: 0, z: 0 };
     const { length } = network.data.edges[at.link.edge], poses = [0, 1.5, 3, 4.5, 6].map((back) => at.s - back * at.link.dir).filter((s) => s >= 0 && s <= length).map((s) => network.pose(at.link.edge, s, at.link.dir)); // a little before, rather than in the street
     for (const anywhere of [false, true]) for (const q of poses) if (best.free < LEAST) for (const side of SIDES) {
-      const x = q.x - q.dz * side, z = q.z + q.dx * side, free = gap(x, z);
-      if (free <= best.free || crossed(x, z) || (!anywhere && platform(x, z)) || taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < 0.8)) continue;
+      const x = q.x - q.dz * side, z = q.z + q.dx * side, free = gap(x, z, q.y);
+      if (free <= best.free || crossed(x, z) || (!anywhere && platform(x, z, q.y)) || taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < 0.8)) continue;
       best = { free, x, z }; p = q;
       if (free >= CLEAR) break;
     }

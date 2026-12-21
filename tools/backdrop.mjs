@@ -8,24 +8,34 @@ const UA = { 'User-Agent': 'osm-data-script/1.0' };
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const RAW = 'data/raw/backdrop';
 /** What the file covers, in metres: the menu fades it out towards these edges. */
-const BOX = [-17000, -13500, 15500, 15500];
+const BOX = [-21000, -20500, 19500, 15500]; // wide enough for the whole T-bane, out to Kolsås and Vestli, also zoomed in at its ends
+/** Fetched in pieces, each kept in a file of its own, so that widening BOX fetches only what is new. */
+const PIECES = [{ file: '', box: [-17000, -18500, 18000, 15500] }, { file: '-north', box: [-17000, -20500, 18000, -18500] }, { file: '-west', box: [-18500, -20500, -17000, 15500] },
+  { file: '-west2', box: [-21000, -20500, -18500, 15500] }, { file: '-east', box: [18000, -20500, 19500, 15500] }];
 
-const [north, west] = unproject(BOX[0], BOX[1]), [south, east] = unproject(BOX[2], BOX[3]);
-const within = (pad) => [south - pad / 2, west - pad, north + pad / 2, east + pad].map((v) => v.toFixed(3)).join(',');
+const within = (box, pad) => { const [north, west] = unproject(box[0], box[1]), [south, east] = unproject(box[2], box[3]); return [south - pad / 2, west - pad, north + pad / 2, east + pad].map((v) => v.toFixed(3)).join(','); };
 const QUERIES = {
-  nature: `[out:json][timeout:90][bbox:${within(0.02)}];(way[natural=coastline];way[natural=water](if:length()>900);relation[natural=water];way[waterway=river];`
+  nature: (box) => `[out:json][timeout:90][bbox:${within(box, 0.02)}];(way[natural=coastline];way[natural=water](if:length()>900);relation[natural=water];way[waterway=river];`
     + 'way[source="Kartverket Markagrensen"];relation[source="Kartverket Markagrensen"];way[leisure=park](if:length()>900);relation[leisure=park];way[landuse=cemetery](if:length()>900);way[natural=wood](if:length()>1600);relation[natural=wood];relation[landuse=recreation_ground];);out body geom;',
-  roads: `[out:json][timeout:90][bbox:${within(0)}];way[highway~"^(motorway|trunk|primary|secondary|tertiary)$"];out body geom;`,
+  // The whole T-bane, for the metro's map: what is not laid in the game yet is drawn grey, as coming.
+  metro: (box) => `[out:json][timeout:90][bbox:${within(box, 0)}];(way[railway=subway][!service];node[railway~"^(station|halt)$"][station~"^(subway|light_rail)$"];node[public_transport=station][subway=yes];node[public_transport=stop_position][subway=yes];);out body geom;`,
+  roads: (box) => `[out:json][timeout:90][bbox:${within(box, 0)}];way[highway~"^(motorway|trunk|primary|secondary|tertiary)$"];out body geom;`,
 };
 
+/** Everything fetched for `name`, in all PIECES, each element once. */
 async function raw(name) {
-  const file = `${RAW}/${name}.json`;
+  const seen = new Set(), out = [];
+  for (const { file, box } of PIECES) for (const e of await piece(name, file, box)) { const id = `${e.type}/${e.id}`; if (!seen.has(id)) { seen.add(id); out.push(e); } }
+  return out;
+}
+async function piece(name, part, box) {
+  const file = `${RAW}/${name}${part}.json`;
   if (!(await access(file).then(() => true, () => false))) {
     await mkdir(RAW, { recursive: true });
     let text;
     for (const url of OVERPASS) {
       try {
-        const r = await fetch(url, { method: 'POST', headers: UA, body: new URLSearchParams({ data: QUERIES[name] }), signal: AbortSignal.timeout(120_000) });
+        const r = await fetch(url, { method: 'POST', headers: UA, body: new URLSearchParams({ data: QUERIES[name](box) }), signal: AbortSignal.timeout(120_000) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const json = await r.json();
         if (json.remark) throw new Error(json.remark);
@@ -222,6 +232,13 @@ function cut(line) {
   return out.filter((l) => l.length > 1);
 }
 
+/** The T-bane's stations, one each, in whole metres: where a name is on more than one node, the middle of them. */
+function halls(nodes) {
+  const by = new Map();
+  for (const n of nodes) { const [x, z] = project(n.lat, n.lon); (by.get(n.tags.name) ?? by.set(n.tags.name, []).get(n.tags.name)).push([x, z]); }
+  return [...by].map(([name, ps]) => [Math.round(ps.reduce((s, p) => s + p[0], 0) / ps.length), Math.round(ps.reduce((s, p) => s + p[1], 0) / ps.length), name]).filter(([x, z]) => x > BOX[0] && x < BOX[2] && z > BOX[1] && z < BOX[3]);
+}
+
 // --- what goes in ---
 
 /** An SVG path in whole metres, each point told from the one before: small, and ready to be drawn. */
@@ -237,7 +254,7 @@ function path(lines, close = '') {
   }).join('');
 }
 
-const nature = await raw('nature'), ways = await raw('roads');
+const nature = await raw('nature'), ways = await raw('roads'), metro = await raw('metro');
 const marka = nature.filter((e) => e.tags.source === 'Kartverket Markagrensen').flatMap(rings), wild = (p) => marka.some((r) => inside(p, r));
 const areas = (test, least, loss) => shown(nature.filter((e) => test(e.tags)).flatMap(rings), least, loss);
 const green = (t) => t.leisure === 'park' || t.landuse === 'cemetery' || (t.landuse === 'recreation_ground' && t.name === 'Ekebergsletta');
@@ -258,6 +275,8 @@ const out = {
   road: path(layer(['motorway', 'trunk', 'primary'], 250, Infinity)),
   street: path(layer(['secondary'], 150, 2500)),
   lane: path(layer(['tertiary'], 320, 500)),
+  subway: path(metro.filter((e) => e.type === 'way').map((e) => points(e.geometry)).flatMap(cut).map((l) => simplify(l))),
+  halls: halls(metro.filter((e) => e.type === 'node' && e.tags?.name)),
 };
 const text = JSON.stringify(out), file = 'public/map/backdrop.json';
 await writeFile(`${file}.tmp`, text);

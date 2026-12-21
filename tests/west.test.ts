@@ -10,8 +10,13 @@ import { layout } from '../src/world/stops/layout';
 
 const net = JSON.parse(readFileSync('public/map/network.json', 'utf8')) as NetworkData, size = net.chunkSize;
 const chunks = new Map(readdirSync('public/map/chunks').map((f) => [f.slice(0, -5), JSON.parse(readFileSync(`public/map/chunks/${f}`, 'utf8')) as ChunkData]));
-const rails = net.edges.flatMap((e) => { const r: [number, number][] = []; for (let i = 2; i < e.p.length; i += 2) { const n = Math.max(1, Math.ceil(Math.hypot(e.p[i] - e.p[i - 2], e.p[i + 1] - e.p[i - 1]))); for (let k = 0; k < n; k++) r.push([e.p[i - 2] + ((e.p[i] - e.p[i - 2]) * k) / n, e.p[i - 1] + ((e.p[i + 1] - e.p[i - 1]) * k) / n]); } return r; }).filter(([x]) => x < -900);
+/** Every metre of a track. */
+const metres = (e: NetworkData['edges'][number]): [number, number][] => { const r: [number, number][] = []; for (let i = 2; i < e.p.length; i += 2) { const n = Math.max(1, Math.ceil(Math.hypot(e.p[i] - e.p[i - 2], e.p[i + 1] - e.p[i - 1]))); for (let k = 0; k < n; k++) r.push([e.p[i - 2] + ((e.p[i] - e.p[i - 2]) * k) / n, e.p[i - 1] + ((e.p[i + 1] - e.p[i - 1]) * k) / n]); } return r; };
+const rails = net.edges.flatMap(metres).filter(([x]) => x < -900);
 const gap = (x: number, z: number): number => { let m = 1e9; for (const [a, b] of rails) m = Math.min(m, (a - x) ** 2 + (b - z) ** 2); return Math.sqrt(m); };
+/** The same, to the trams' track only: the metro's (third rail) runs past houses that are not line 13's, along Røabanen. */
+const trams = net.edges.filter((e) => !e.third).flatMap(metres).filter(([x]) => x < -900);
+const tramGap = (x: number, z: number): number => { let m = 1e9; for (const [a, b] of trams) m = Math.min(m, (a - x) ** 2 + (b - z) ** 2); return Math.sqrt(m); };
 const Y = 10, all = standing(net), drawn = all.map((s) => { const out = new Mesher(s.x, s.z, true), houses: House[] = []; s.model.make(new Brush(out, () => Y), s.p, houses); return { ...s, out, houses }; });
 
 describe('line 13 west of Solli', () => {
@@ -39,7 +44,7 @@ describe('line 13 west of Solli', () => {
     expect(sides(p)).toHaveLength(4); expect(facing(p, 5, 20).nz).toBeCloseTo(1);
   });
   it('knows the height and the front of most houses along the line, and windows on them', () => {
-    const near = [...chunks.values()].flatMap((c) => c.buildings).filter((b) => b.p[0] < -900 && b.p[0] > -5700 && gap(b.p[0], b.p[1]) < 60 && b.h > 4.4); expect(near.length).toBeGreaterThan(350); expect(near.filter((b) => b.f).length / near.length).toBeGreaterThan(0.6);
+    const near = [...chunks.values()].flatMap((c) => c.buildings).filter((b) => b.p[0] < -900 && b.p[0] > -5700 && tramGap(b.p[0], b.p[1]) < 60 && b.h > 4.4); expect(near.length).toBeGreaterThan(350); expect(near.filter((b) => b.f).length / near.length).toBeGreaterThan(0.6);
     const c = chunks.get('-8_-2')!, parts = buildings(c.buildings, -4000, -1000, size, () => Y, () => false); expect(parts.length).toBeGreaterThan(0);
   });
   it('has hedges and fences between the gardens and the rails, none of them on the rails', () => {

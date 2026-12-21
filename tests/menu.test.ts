@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { settled, within } from '../src/menumap';
+import { beside, boxOf, covered, crowd, pads, settled, tight, within, type Box } from '../src/menumap';
 import { bases } from '../src/car/bases';
 import type { NetworkData } from '../src/map';
-import { along, board, drive, modeOf, nearest, pickStop, restore, siteOf, startIndex, startsOf, step, turn, type Start } from '../src/pick';
+import { along, board, drive, HOME, metroOf, modeOf, nearest, onMetro, pickStop, railOf, restore, siteOf, startIndex, startsOf, step, turn, type Start } from '../src/pick';
 import { festive, nameOf, typeOf, vehicleOf, VEHICLES } from '../src/livery';
 import { frame } from '../src/showroom';
 import { Network } from '../src/sim/network';
@@ -12,10 +12,14 @@ import { drawnAs, KINDS } from '../src/vehicle/kinds';
 import { places } from '../src/sim/travel';
 
 const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8')), from = bases(net);
-const names = [...new Set(net.stops.map((s) => s.name))];
+const metro = (id: number | undefined) => onMetro(net, siteOf(net, id)!);
+/** The tram stops and the metro stations by name: some names are both. */
+const names = [...new Set(net.stops.filter((s) => !onMetro(net, s)).map((s) => s.name))], stations = [...new Set(net.stops.filter((s) => onMetro(net, s)).map((s) => s.name))];
 const fresh = restore(net, from, {});
 /** Every line each way, free roam and the van. */
 const all: Start[] = [...net.lines.flatMap((l) => l.dirs.map((_, dir) => ({ ...fresh, what: l.id, dir: dir as 0 | 1 }))), { ...fresh, what: 'free' }, { ...fresh, what: 'car' }];
+/** Roaming the metro, after a line or free roam in the street: those wait for the way back. */
+const deep: Start[] = [{ ...fresh, what: 'free', metro: true }, { ...fresh, what: '13', dir: 1, metro: true }, { ...fresh, what: '17', metro: true, site: on('17', 0, 'Storo').site }];
 /** Where a choice starts, by name. Fails if it is not a drive the game can begin. */
 function begins(c: Start, data = net): string {
   const mode = modeOf(data, from, c);
@@ -28,7 +32,10 @@ function begins(c: Start, data = net): string {
   return mode.kind === 'car' ? from.find((b) => b.id === mode.from)!.name : data.depots.find((d) => d.id === mode.depot)!.name;
 }
 const calls = (line: string, name: string, dir?: number) => net.lines.find((l) => l.id === line)!.dirs.some((d, i) => (dir ?? i) === i && d.stops.slice(0, -1).some((s) => net.stops[s].name === name));
-const on = (what: string, dir: 0 | 1, name: string) => pickStop(net, { ...fresh, what, dir }, name);
+const network = new Network(net), trams = places(network, (s) => !onMetro(net, s)).filter((p) => !p.depot), halls = places(network, (s) => onMetro(net, s)).filter((p) => !p.depot);
+/** Points along the metro's own track. */
+const track = net.edges.filter((e) => e.third).flatMap((e) => e.p.flatMap((x, i): [number, number][] => (i % 2 ? [] : [[x, e.p[i + 1]]])));
+function on(what: string, dir: 0 | 1, name: string) { return pickStop(net, { ...fresh, what, dir }, name); }
 
 describe('picking a stop in the start menu', () => {
   it('starts at every stop, whatever is being driven', () => {
@@ -64,6 +71,21 @@ describe('picking a stop in the start menu', () => {
   it('lets the van start from its base at Jernbanetorget as always', () => {
     expect(modeOf(net, from, on('car', 0, 'Jernbanetorget'))).toEqual({ kind: 'car', from: 'jernbanetorget' });
   });
+  it('starts in the street in tram mode, and on the metro in metro mode', () => {
+    for (const c of all) for (const name of names) { const to = pickStop(net, c, name), mode = modeOf(net, from, to); if (mode.kind !== 'line' && mode.site !== undefined) expect(metro(mode.site), `${c.what} ${name}`).toBe(false); }
+    for (const c of deep) {
+      expect(metroOf(net, c)).toBe(true);
+      const home = modeOf(net, from, c); // with none picked, at Majorstuen's metro platform
+      expect(home.kind === 'free' && siteOf(net, home.site)!.name === HOME && metro(home.site)).toBe(true);
+      for (const name of stations) {
+        const to = pickStop(net, c, name), mode = modeOf(net, from, to);
+        expect(begins(to), `${c.what} ${name}`).toBe(name);
+        expect(mode.kind === 'free' && metro(mode.site)).toBe(true);
+        expect({ ...to, station: undefined }).toEqual({ ...c, station: undefined }); // the tram's choice waits
+        expect(modeOf(net, from, { ...to, metro: false })).toEqual(modeOf(net, from, c.metro ? { ...c, metro: false } : c));
+      }
+    }
+  });
 });
 
 describe('changing the rest of the choice', () => {
@@ -92,14 +114,28 @@ describe('changing the rest of the choice', () => {
 
 describe('what is remembered', () => {
   it('survives old and damaged data', () => {
-    for (const saved of [{}, { what: 13 }, { what: '99', dir: 7, site: -1, stop: 'Solli' }, { what: 'free', depot: 'x', site: '3' }, { what: '13', dir: 1, site: 1e9 }, { what: 'car', base: null, stop: {} }]) begins(restore(net, from, saved));
-    expect(restore(net, from, { what: '13', dir: 1 })).toMatchObject({ what: '13', dir: 1, site: undefined });
+    for (const saved of [{}, { what: 13 }, { what: '99', dir: 7, site: -1, stop: 'Solli' }, { what: 'free', depot: 'x', site: '3' }, { what: '13', dir: 1, site: 1e9 }, { what: 'car', base: null, stop: {} },
+      { metro: 'yes', station: 'x', hall: 3 }, { what: 'free', metro: true, station: -4, hall: 'Solli' }, { what: 'free', stop: 'Grønland', site: net.stops.find((s) => s.name === 'Grønland')!.id }]) {
+      const c = restore(net, from, saved);
+      begins(c);
+      if (c.site !== undefined) expect(metro(c.site)).toBe(false); // a tram stop
+      if (c.station !== undefined) expect(metro(c.station)).toBe(true); // and a metro station
+    }
+    expect(restore(net, from, { what: '13', dir: 1 })).toMatchObject({ what: '13', dir: 1, site: undefined, metro: false });
+    expect(restore(net, from, { what: 'free', metro: 'true' }).metro).toBe(false);
+    expect(restore({ ...net, stops: net.stops.filter((s) => !onMetro(net, s)) }, from, { metro: true }).metro).toBe(false); // where there is no metro
   });
   it('brings back every choice, also when the stops have new numbers', () => {
     for (const c of all) for (const name of names) {
       const at = pickStop(net, c, name), saved = JSON.parse(JSON.stringify({ ...at, stop: name }));
       expect(restore(net, from, saved)).toEqual(at);
       expect(begins(restore(net, from, { ...saved, site: 9999 }))).toBe(name);
+    }
+    for (const c of deep) for (const name of stations) { // the mode too, and the station with the tram stop that waits
+      const at = pickStop(net, c, name), saved = JSON.parse(JSON.stringify({ ...at, stop: siteOf(net, at.site)?.name, hall: name }));
+      expect(restore(net, from, saved)).toEqual(at);
+      expect(begins(restore(net, from, { ...saved, station: 9999 }))).toBe(name);
+      expect(restore(net, from, { ...saved, metro: false })).toEqual({ ...at, metro: false });
     }
   });
   it('drops a stop that no longer exists', () => {
@@ -124,12 +160,66 @@ describe('the map', () => {
     expect(nearest(points, 40, 0, 18)).toBe(-1);
   });
   it('reaches every stop with the arrow keys', () => {
-    const stops = places(new Network(net)).filter((p) => !p.depot), points = stops.map((p) => ({ x: p.x, y: p.z }));
+    const stops = trams, points = stops.map((p) => ({ x: p.x, y: p.z }));
     const routes = [[], ...net.lines.flatMap((l) => l.dirs).map((d) => d.stops.map((i) => stops.findIndex((p) => p.name === net.stops[i].name)))];
     for (const route of routes) {
       const seen = new Set([route[0] ?? 0]);
       for (const at of seen) for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) seen.add(step(points, at, key, route));
       expect(stops.filter((_, i) => !seen.has(i)).map((p) => p.name)).toEqual([]);
+    }
+    const seen = new Set([0]), points2 = halls.map((p) => ({ x: p.x, y: p.z })); // and every station of the metro
+    for (const at of seen) for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) seen.add(step(points2, at, key));
+    expect(halls.filter((_, i) => !seen.has(i)).map((p) => p.name)).toEqual([]);
+  });
+  it('has a dot for every tram stop on the tram map, and for every metro station on the metro map', () => {
+    expect(trams.map((p) => p.name)).toEqual([...names].sort((a, b) => a.localeCompare(b, 'nb')));
+    expect(halls.map((p) => p.name)).toEqual([...stations].sort((a, b) => a.localeCompare(b, 'nb')));
+    for (const p of trams) for (const f of p.platforms) expect(onMetro(net, f.site), p.name).toBe(false);
+    for (const p of halls) {
+      expect(p.platforms.length).toBeGreaterThan(0);
+      for (const f of p.platforms) { expect(onMetro(net, f.site), p.name).toBe(true); expect(f.towards.length + f.lines.length).toBeGreaterThanOrEqual(0); }
+      expect(Math.min(...track.map(([x, z]) => Math.hypot(x - p.x, z - p.z))), p.name).toBeLessThan(5); // on the metro's track
+    }
+    // Where there is a tram stop above, it stays where it was before the metro.
+    const before = places(new Network({ ...net, stops: net.stops.filter((s) => !onMetro(net, s)) })).filter((p) => !p.depot);
+    expect(trams.map(({ name, x, z }) => ({ name, x, z }))).toEqual(before.map(({ name, x, z }) => ({ name, x, z })));
+  });
+  it('fits the metro map to the whole T-bane, and every station has its name beside it', () => {
+    const fit = boxOf(net, true), town = boxOf(net, false);
+    for (const p of halls) expect(p.x >= fit.x0 && p.x <= fit.x1 && p.z >= fit.z0 && p.z <= fit.z1, p.name).toBe(true);
+    const span = (i: 0 | 1) => track.reduce(([a, b], p) => [Math.min(a, p[i]), Math.max(b, p[i])], [Infinity, -Infinity]);
+    const [[x0, x1], [z0, z1]] = [span(0), span(1)];
+    expect([fit.x0 - x0, x1 - fit.x1, fit.z0 - z0, z1 - fit.z1].every((d) => d < 8), JSON.stringify([fit, x0, x1, z0, z1])).toBe(true); // the metro's track, as drawn (to 8 m: it is simplified)
+    // and the whole T-bane, the part still to come grey: as public/map/backdrop.json has it, to the metre, and nothing more
+    const whole = JSON.parse(readFileSync(new URL('../public/map/backdrop.json', import.meta.url), 'utf8')).subway as string, far = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [, sx, sz, rest] of whole.matchAll(/M(-?\d+) (-?\d+)l([^M]*)/g)) {
+      let [px, pz] = [Number(sx), Number(sz)]; const steps = (rest.match(/-?\d+/g) ?? []).map(Number);
+      for (let i = -2; i < steps.length; i += 2) { if (i >= 0) { px += steps[i]; pz += steps[i + 1]; } far[0] = Math.min(far[0], px); far[1] = Math.min(far[1], pz); far[2] = Math.max(far[2], px); far[3] = Math.max(far[3], pz); }
+    }
+    [fit.x0 - Math.min(far[0], x0), fit.z0 - Math.min(far[1], z0), fit.x1 - Math.max(far[2], x1), fit.z1 - Math.max(far[3], z1)].forEach((d) => expect(Math.abs(d)).toBeLessThan(8));
+    // (It used to be less than half the trams' area too; with line 5 out to Vestli and Sognsvann it reaches further than they do.)
+    expect(fit.x1 - fit.x0).toBeGreaterThan(town.x1 - town.x0); // the whole metro, not a part of it
+    // As NetworkMap.draws it, beside the choices on a wide screen and on a phone: the names, a bit wider than
+    // Avenir draws them, all in the view and none over another or over the scale.
+    // Desktop windows only: the user does not mind phones. With the whole T-bane in view the middle of town is crowded: on a large
+    // window every name has room, the map leaves a few out (the user agreed, with line 2 to Ekraveien: at most 5 of 42 at 908x686, 3 at 1100x860, 1 at 1500x1000), but never puts one over another or off the edge.
+    for (const [w, h, most] of [[908, 686, 5], [1100, 860, 3], [1500, 1000, 1]]) {
+      let left = 0;
+      const small = w < 400 || h < 400, [padX, padY] = pads(w, h), k = Math.min((w - 2 * padX) / (fit.x1 - fit.x0), (h - 2 * padY) / (fit.z1 - fit.z0));
+      const spots = halls.map((p) => ({ x: w / 2 + (p.x - (fit.x0 + fit.x1) / 2) * k, y: h / 2 + (p.z - (fit.z0 + fit.z1) / 2) * k }));
+      for (const chosen of halls.keys()) { // whichever is picked, its name the larger
+      const taken: Box[] = [[8, h - 34, 140 + 70, h], [0, h - 84, 108, h - 34]];
+      const points = spots.map((p): [number, number] => [p.x, p.y]);
+      for (const i of [chosen, ...[...halls.keys()].filter((i) => i !== chosen).sort((a, b) => crowd(points, b) - crowd(points, a))]) {
+        const fine = small || tight(w, h, true), size = i === chosen ? (fine ? 14 : 16) : fine ? 12 : 14, { x, y } = spots[i];
+        const best = beside(x, y, halls[i].name.length * size * (i === chosen ? 0.64 : 0.58), size * 0.62, i === chosen ? 13 : 10, w, h, taken, (b) => covered(b, points, x, y, 12), true);
+        if (i !== chosen && (!best || best.cost > 49)) { left++; continue; } // as NetworkMap does: over another name or off the edge, it is left out
+        expect(best && best.cost, `${halls[i].name} in ${w}x${h} with ${halls[chosen].name}`).toBeLessThan(50);
+        taken.push(best!.box);
+      }
+      expect(left, `names left out in ${w}x${h} with ${halls[chosen].name}`).toBeLessThanOrEqual(most);
+      left = 0;
+      }
     }
   });
 });
@@ -166,12 +256,35 @@ describe('the vehicle chosen first', () => {
     expect(nameOf('sl79')).toBe('SL79'); expect(nameOf('original79')).toBe('SL79 Original 1982');
   });
   it('offers every place to start in a list', () => {
-    for (const c of all) {
-      const list = startsOf(net, c);
+    for (const c of [...all, ...deep, { ...fresh, what: 'car', metro: true }]) {
+      const list = startsOf(net, c), deeper = metroOf(net, c);
       expect(new Set(list).size).toBe(list.length);
-      for (const name of list) expect(begins(pickStop(net, c, name))).toBe(name);
-      if (c.what === 'free' || c.what === 'car') expect(list.length).toBe(names.length); else expect(list[0]).toBe(begins({ ...c, site: undefined }));
+      for (const name of list) {
+        const mode = modeOf(net, from, pickStop(net, c, name));
+        expect(begins(pickStop(net, c, name))).toBe(name);
+        // In tram mode never from the metro, and in metro mode only from it.
+        expect(mode.kind !== 'line' && mode.site !== undefined && metro(mode.site), `${c.what} ${name}`).toBe(deeper);
+      }
+      // Roaming: every tram stop, or every metro station, each once under its own name. The van stays in the street.
+      if (deeper) expect(list).toEqual([...stations].sort((a, b) => a.localeCompare(b, 'nb')));
+      else if (c.what === 'free' || c.what === 'car') expect(list).toEqual([...names].sort((a, b) => a.localeCompare(b, 'nb')));
+      else expect(list[0]).toBe(begins({ ...c, site: undefined }));
     }
+    expect(stations).toEqual(expect.arrayContaining(['Majorstuen', 'Grønland', 'Storo', 'Nationaltheatret'])); expect(names).not.toContain('Grønland');
+  });
+  it('opens on the rails of the vehicle chosen, and lets the player change them', () => {
+    expect(railOf('mx3000', false)).toBe(true);
+    for (const v of ['sl18', 'sl95', 'sl79']) expect(railOf(v, true)).toBe(false);
+    for (const was of [true, false]) expect(railOf('car', was)).toBe(was); // the van keeps them for the way back
+    // As the menu takes a vehicle: the MX3000 on Majorstuen's metro platform, after the SL18 on line 12; back on line 12 with the SL18.
+    const tram = on('12', 0, 'Storo'), mx = { ...board(net, tram, false, '12'), metro: railOf('mx3000', tram.metro) };
+    expect(metroOf(net, mx)).toBe(true);
+    const at = modeOf(net, from, mx);
+    expect(at.kind === 'free' && metro(at.site) && siteOf(net, at.site)!.name === HOME).toBe(true);
+    const back = { ...mx, metro: railOf('sl18', mx.metro) };
+    expect(modeOf(net, from, back)).toEqual(modeOf(net, from, tram));
+    expect(metroOf(net, { ...mx, what: 'car' })).toBe(false); // the van has no metro
+    expect(modeOf(net, from, { ...mx, what: 'car' }).kind).toBe('car');
   });
 });
 

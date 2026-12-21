@@ -24,7 +24,7 @@ const inside = (x: number, z: number): boolean => x > BOX[0] + 5 && x < BOX[2] -
 /** Places along every track here. */
 const spots = net.edges.flatMap((e, edge) => e.y.flatMap((y, i) => {
   const x = e.p[i * 2], z = e.p[i * 2 + 1], a = Math.max(0, i - 1) * 2, b = Math.min(e.y.length - 1, i + 1) * 2, dx = e.p[b] - e.p[a], dz = e.p[b + 1] - e.p[a + 1], l = Math.hypot(dx, dz);
-  return inside(x, z) ? [{ edge, i, x, y, z, dx: dx / l, dz: dz / l, e }] : [];
+  return inside(x, z) && !e.third ? [{ edge, i, x, y, z, dx: dx / l, dz: dz / l, e }] : []; // the metro is the scenery's here, or deep down
 }));
 const decks = DECKS.filter((d) => SINSEN.includes(d.plan)), walls = new Walls();
 for (const d of decks) d.walls(walls, 'deck', () => Math.min(...d.stations.map((q) => q.y)) - 14);

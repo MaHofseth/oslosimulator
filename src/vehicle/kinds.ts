@@ -11,7 +11,7 @@ import { SL18_LAMPS, type Lamps } from './lights';
 import { SL18_VIEW, type MirrorView } from './mirrors';
 import { SL18_ARM, armOver, type ArmPlace } from './pantograph';
 import { SL18, type Plan } from './plan';
-import { AMBER, BLIND, GREEN, WHITE, type Ink } from './signs';
+import { AMBER, BLIND, GREEN, LIME, WHITE, type Ink } from './signs';
 import { LEAF, sl18 } from './sl18';
 import { Desk } from './old/controls';
 import { Cosy } from './old/saloon';
@@ -96,7 +96,7 @@ export const KINDS: Record<Kind, TramKind> = {
   },
   // Oslo's metro train, one unit of three cars, here on the trams' tracks; numbered as its front car, 31xx.
   mx3000: {
-    kind: 'mx3000', plan: MX3000_PLAN, drive: MX3000, numbers: [3101, 99], model: mx3000.build, lamps: mx3000.LAMPS, flash: mx3000.flash, glow: { front: [0.94, 1.38], rear: [1.13, 1.38] }, ink: GREEN,
+    kind: 'mx3000', plan: MX3000_PLAN, drive: MX3000, numbers: [3101, 99], model: mx3000.build, lamps: mx3000.LAMPS, flash: mx3000.flash, glow: { front: [1.12, 1.24], rear: [1.03, 1.31] }, ink: LIME,
     view: { x: 1.62, y: 3.0, d: 0.9, down: 0.12, out: 0.04, angle: 44, sections: MX3000_PLAN.sections }, desk: (mirror) => new Desk(MX3000_DESK, mirror), inside: (sections) => new Cosy(MX3000_INSIDE, sections),
   },
 };

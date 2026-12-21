@@ -23,6 +23,8 @@ export interface NetworkData {
   places?: { reach: number; p: number[]; /** One of the lines that cover a part of town that is there all over, and no street. */ all?: 1 }[];
   /** Where wide streets go down into tunnels, six numbers each: see tools/mouths.mjs and src/world/mouths.ts. */
   mouths?: number[];
+  /** Roads and paths over a cutting, each a bridge as wide as `w` along the line through x, z in the direction dx, dz (tools/metro.mjs, bridgesOver). */
+  over?: { x: number; z: number; dx: number; dz: number; w: number }[];
 }
 
 /** A piece of track between two nodes. `dir` 1 means travel from a to b, -1 from b to a. */
@@ -43,8 +45,16 @@ export interface EdgeData {
   depot?: DepotId;
   tunnel?: boolean;
   bridge?: boolean;
-  /** Metro track, off the street: Kolsåsbanen to Jar and the link to it from Øraker. It has a third rail; the game hangs the trams' wire over it all the same. */
+  /** Metro track, off the street: the metro's own (`third`), and Kolsåsbanen to Jar with the link to it from Øraker, where the game hangs the trams' wire. */
   metro?: boolean;
+  /** The metro's own track (tools/metro.mjs): a third rail and no wire. Trams on their lines never come here. */
+  third?: boolean;
+  /** Samples, as pairs of first and last, where the scenery draws this track itself (see tools/metro.mjs). */
+  own?: number[];
+  /** Samples, as pairs of first and last, where the track lies in a cutting between walls (CUTTING in tools/metro.mjs, world/metro/cutting.ts). */
+  cut?: number[];
+  /** A crossover between two tracks in a cutting: the walls are theirs. */
+  between?: boolean;
   /**
    * Edges a tram can physically continue onto at each end; anything else is a crossing or too sharp.
    * Ordered left to right as seen by a driver arriving at that end.
@@ -71,6 +81,8 @@ export interface StopSite {
   outline?: number[];
   shelter?: boolean;
   lines: string[];
+  /** On the metro, where the scenery has the platform by hand (Majorstuen, Storo). */
+  own?: boolean;
 }
 
 /** One line; `dirs` holds both directions. */

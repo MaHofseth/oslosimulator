@@ -150,8 +150,9 @@ describe.skipIf(!hasMap)('in Oslo', () => {
     const all = places(network);
     expect(all.flatMap((p) => p.platforms)).toHaveLength(network.data.stops.length);
     expect(all.filter((p) => p.depot)).toHaveLength(2);
-    for (const { name, platforms } of all) {
-      const said = platforms.map((p) => p.towards.join() + p.next + p.lines.join());
+    for (const { name, platforms: every } of all) {
+      // The metro has no lines: two of its tracks the same way, as at Tøyen, lead to the same place.
+      const platforms = every.filter((p) => !network.data.edges[p.site.edge].third), said = platforms.map((p) => p.towards.join() + p.next + p.lines.join());
       expect(new Set(said).size, `${name}: ${said.join(' | ')}`).toBe(platforms.length);
     }
   });

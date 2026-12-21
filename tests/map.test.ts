@@ -218,12 +218,20 @@ describe('world', () => {
     none('border differences');
   });
   it('has ground at rail level within 2 m of surface tracks, and below it in depot sites', () => {
+    const metroNear = (x: number, z: number) => edges.flatMap((f) => (f.third && !f.tunnel ? f.y.filter((_, k) => Math.hypot(f.p[2 * k] - x, f.p[2 * k + 1] - z) < 25) : []));
     const street = edges.flatMap((e) => (e.depot ? [] : e.y.map((_, k) => at(e, k))));
     edges.forEach((e, i) => {
       if (e.tunnel || e.bridge) return;
       const area = net.depots.find((d) => d.id === e.depot)?.area;
       e.y.forEach((y, k) => {
-        const p = at(e, k), along = heading(at(e, Math.max(0, k - 1)), at(e, Math.min(e.y.length - 1, k + 1)));
+        // The scenery's metro, on the scenery's ground, which the map's meets 20 m on (tools/world.mjs).
+        if (e.own?.some((_, j) => j % 2 === 0 && k >= e.own![j] - 10 && k <= e.own![j + 1] + 10)) return;
+        // Nor in Røabanen's cutting, where the ground stays at its own height behind the walls (the user agreed; tests/metro.test.ts checks the cut).
+        if (e.cut?.some((_, j) => j % 2 === 0 && k >= e.cut![j] && k <= e.cut![j + 1])) return;
+        const p = at(e, k);
+        // Where two metro lines part, one climbing away from the other, the 10 m grid cannot draw the bank between them (north of Majorstuen).
+        if (e.third && metroNear(p[0], p[1]).some((q) => Math.abs(q - y) > 0.5)) return;
+        const along = heading(at(e, Math.max(0, k - 1)), at(e, Math.min(e.y.length - 1, k + 1)));
         const yard = !!area && inside(p, area), clear = yard && !street.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 20); // beside running tracks the two levels blend
         for (const side of [-2, 0, 2]) {
           const x = p[0] - Math.sin(along) * side, z = p[1] + Math.cos(along) * side, ci = Math.floor(x / net.chunkSize), cj = Math.floor(z / net.chunkSize), h = chunks.get(`${ci}_${cj}`)!.terrain.h;

@@ -24,10 +24,10 @@ export function blocked(p: DeskPlan, ray: THREE.Ray): number {
   return near;
 }
 
-export function shell(p: DeskPlan): Mesher {
-  const to = new Mesher(), { nose, colours: c, eye } = p, end = nose.reach[nose.reach.length - 1], back = p.back - eye[1], right = p.right - eye[0];
-  // The inside of the body, all but the openings.
-  const marks = [...nose.reach.slice(1).flatMap((s) => [s, -s]), ...p.panes.flatMap(({ s }) => s)].filter((s) => Math.abs(s) <= end), ss = [...new Set([...marks, 0, ...[-0.6, -0.3, 0.3, 0.6]])].sort((a, b) => a - b);
+/** The inside of the body round the cab, all but the openings, and the rubber round each of those. `more` are further places round it where the light may change. */
+export function walls(to: Mesher, p: DeskPlan, more: readonly number[] = []): void {
+  const { nose, colours: c } = p, end = nose.reach[nose.reach.length - 1];
+  const marks = [...nose.reach.slice(1).flatMap((s) => [s, -s]), ...p.panes.flatMap(({ s }) => s), ...more].filter((s) => Math.abs(s) <= end), ss = [...new Set([...marks, 0, ...[-0.6, -0.3, 0.3, 0.6]])].sort((a, b) => a - b);
   const rows = [...new Set([...nose.rows.map((r) => r[0]), ...p.panes.flatMap(({ y }) => y)])].filter((y) => y > p.floor - 0.35 && y <= p.ceiling + 0.25).sort((a, b) => a - b), grid = rows.map((y) => ss.map((s) => within(p, s, y)));
   const open = (s: number, y: number) => p.panes.some((q) => s > q.s[0] && s < q.s[1] && y > q.y[0] && y < q.y[1]);
   loft(grid, (i, j, normals) => { const s = (ss[j] + ss[j + 1]) / 2, y = (rows[i] + rows[i + 1]) / 2; if (!open(s, y)) cell(to, grid, normals, i, j, y < p.ledge ? c.low : c.lining, 0.035); });
@@ -42,6 +42,11 @@ export function shell(p: DeskPlan): Mesher {
     };
     for (const [x, y] of [[loop(0, -0.002), loop(0, 0.043)], [loop(0, 0.043), loop(0.03, 0.043)]]) to.sheet([x, y], RUBBER).sheet([y, x], RUBBER);
   }
+}
+
+export function shell(p: DeskPlan): Mesher {
+  const to = new Mesher(), { nose, colours: c, eye } = p, end = nose.reach[nose.reach.length - 1], back = p.back - eye[1], right = p.right - eye[0];
+  walls(to, p);
   // The ledge under the windscreen, the ceiling, the floor, and the walls between the driver and the passengers.
   const n = 20, half = nose.reach[4] ?? 0.9, round = Array.from({ length: n + 1 }, (_, i) => -half + (2 * half * i) / n), edge = round.map((s) => within(p, s, p.ledge, 0.03));
   to.sheet([0, 0.5, 1].map((t) => edge.map((v) => v.clone().lerp(V(v.x * 0.92, p.ledge, -0.62), t))), c.plastic);
@@ -95,10 +100,11 @@ export function detail(p: DeskPlan) {
       });
       continue;
     }
-    if (k.round) knobs.add(new THREE.TorusGeometry(w / 2 + 0.002, 0.0032, 8, 28), BLACK, on(m, 0, 0, 0.002));
+    if (k.round && p.rim) knobs.add(new THREE.RingGeometry(w / 2 + 0.0005, w / 2 + 0.0055, 16), p.rim, on(m, 0, 0, 0.0012));
+    else if (k.round) knobs.add(new THREE.TorusGeometry(w / 2 + 0.002, 0.0032, 8, 28), BLACK, on(m, 0, 0, 0.002));
     else for (const [x, y, a, b] of [[0, h / 2 + 0.002, w + 0.007, 0.004], [0, -h / 2 - 0.002, w + 0.007, 0.004], [w / 2 + 0.002, 0, 0.004, h], [-w / 2 - 0.002, 0, 0.004, h]]) knobs.add(new THREE.BoxGeometry(a, b, 0.008), BLACK, on(m, x, y, 0.003));
     // The cap itself, with its sides.
-    const from = caps.vertices, out = lamp ? 0.004 : 0.011, [u0, v0, u1, v1] = uv(capRect(order.indexOf(k), false), PAGE), face = V(0, 0, 1).transformDirection(m), n = k.round ? 20 : 4;
+    const from = caps.vertices, out = lamp ? 0.004 : 0.011, [u0, v0, u1, v1] = uv(capRect(order.indexOf(k), false), PAGE), face = V(0, 0, 1).transformDirection(m), n = k.round ? (p.rim ? 16 : 20) : 4;
     const put = (x: number, y: number, z: number, hex: string) => caps.vertex(V(x, y, z).applyMatrix4(m), face, hex, (u0 + u1) / 2 + (x / Math.max(w, h)) * 0.94 * (u1 - u0), (v0 + v1) / 2 + (y / Math.max(w, h)) * 0.94 * (v1 - v0));
     const ring = (g: number, z: number) => Array.from({ length: n }, (_, i) => { const a = ((i + 0.5) / n) * 2 * Math.PI - Math.PI, r = k.round ? 1 : Math.SQRT2; return [(Math.cos(a) * r * (w - g)) / 2, (Math.sin(a) * r * (h - g)) / 2, z] as const; }), top = ring(0.004, out), low = ring(0.0005, -0.001);
     for (let i = 1; i < n - 1; i++) for (const j of [0, i, i + 1]) put(...top[j], '#fff');
@@ -111,7 +117,7 @@ export function detail(p: DeskPlan) {
     if (g.round) { // a disc of the picture, in a ring
       const [u0, v0, u1, v1] = uv(rectOf(g), LIVE), n = V(0, 0, 1).transformDirection(m), N = 32, at0 = (a: number, r: number) => { const x = Math.cos(a) * r, y = Math.sin(a) * r; live.vertex(V(x * w, y * h, 0.004).applyMatrix4(m), n, '#fff', u0 + (x + 0.5) * (u1 - u0), v0 + (y + 0.5) * (v1 - v0)); };
       for (let i = 0; i < N; i++) { at0(0, 0); at0((i / N) * 2 * Math.PI, 0.5); at0(((i + 1) / N) * 2 * Math.PI, 0.5); }
-      knobs.add(new THREE.TorusGeometry(w / 2 + 0.004, 0.0055, 8, 40), '#33373a', on(m, 0, 0, 0.004)).add(new THREE.CylinderGeometry(w / 2 + 0.008, w / 2 + 0.008, 0.006, 40, 1, true), '#1d1f21', on(m, 0, 0, 0.001, Math.PI / 2));
+      knobs.add(new THREE.TorusGeometry(w / 2 + 0.004, 0.0055, p.rim ? 5 : 8, p.rim ? 24 : 40), '#33373a', on(m, 0, 0, 0.004)).add(new THREE.CylinderGeometry(w / 2 + 0.008, w / 2 + 0.008, 0.006, p.rim ? 24 : 40, 1, true), '#1d1f21', on(m, 0, 0, 0.001, Math.PI / 2));
       continue;
     }
     live.face(w, h, on(m, 0, 0, 0.004), uv(rectOf(g), LIVE));
@@ -125,12 +131,21 @@ export function detail(p: DeskPlan) {
       .add(new THREE.CylinderGeometry(0.0075, 0.006, t * 0.42, 12), k.boot, on(m, 0, 0, t * 0.78, Math.PI / 2)).add(new THREE.SphereGeometry(0.009, 12, 8), k.boot, on(m, 0, 0, t)));
   }
   if (p.added) slow.face(p.added.w, p.added.h, p.added.m.clone().multiply(at(0, 0, 0.0005)));
+  // The middle band of each camera's picture, the left one first.
+  p.monitors?.forEach(({ m, w, h }, i) => mirror.face(w, h, m, [i / 2, 0.25, (i + 1) / 2, 0.75]));
   if (p.bare) cases(knobs, p); // there is no shell round it
 
-  // The controller: a short lever with a black ball, in its slot.
+  // The controller: a short lever with a black ball, in its slot; or a joystick, a grip in a round boot with a red button on top.
   const hinge = lever(p), { r: ball, reach } = p.knob ?? { r: 0.0245, reach: 0.146 };
-  knobs.add(new THREE.CylinderGeometry(0.03, 0.03, 0.034, 24, 1, false, -Math.PI / 2, Math.PI), BLACK, on(hinge, 0, -0.002, 0, 0, 0, Math.PI / 2));
-  part('lever', hinge, () => knobs.add(new THREE.CylinderGeometry(0.007, 0.009, 0.1, 12), METAL, on(hinge, 0, reach - 0.066, 0)).add(new THREE.SphereGeometry(ball, 18, 12), c.knob, on(hinge, 0, reach, 0)));
+  if (p.grip) {
+    knobs.add(new THREE.CylinderGeometry(0.03, 0.036, 0.012, 20), BLACK, on(hinge, 0, 0.004, 0));
+    part('lever', hinge, () => knobs.add(new THREE.LatheGeometry([[0.024, 0], [0.02, 0.012], [0.014, 0.02], [0.012, 0.03], [0.008, 0.036]].map(([x, y]) => new THREE.Vector2(x, y)), 12), RUBBER, hinge)
+      .add(new THREE.CylinderGeometry(0.006, 0.006, reach * 0.4, 8), METAL, on(hinge, 0, reach * 0.4, 0)).add(new THREE.CylinderGeometry(ball * 0.85, ball, reach * 0.55, 12), c.knob, on(hinge, 0, reach * 0.72, 0))
+      .add(new THREE.SphereGeometry(ball * 0.85, 12, 4, 0, 2 * Math.PI, 0, Math.PI / 2), c.knob, on(hinge, 0, reach, 0)).add(new THREE.CylinderGeometry(0.006, 0.006, 0.006, 10), '#c8281c', on(hinge, 0, reach + ball * 0.8, 0)));
+  } else {
+    knobs.add(new THREE.CylinderGeometry(0.03, 0.03, 0.034, 24, 1, false, -Math.PI / 2, Math.PI), BLACK, on(hinge, 0, -0.002, 0, 0, 0, Math.PI / 2));
+    part('lever', hinge, () => knobs.add(new THREE.CylinderGeometry(0.007, 0.009, 0.1, 12), METAL, on(hinge, 0, reach - 0.066, 0)).add(new THREE.SphereGeometry(ball, 18, 12), c.knob, on(hinge, 0, reach, 0)));
+  }
   const red = spot(p.faces[p.stop.face], p.stop.u, p.stop.v), r = p.stop.r;
   knobs.add(new THREE.CylinderGeometry(r * 0.64, r * 0.75, 0.014, 18), '#d9b21c', on(red, 0, 0, 0.006, Math.PI / 2));
   part('stopButton', red, () => knobs.add(new THREE.LatheGeometry([[0.01, 0.008], [0.01, 0.026], [r * 0.98, 0.0275], [r, 0.031], [r * 0.9, 0.037], [r * 0.5, 0.042], [0, 0.043]].map(([x, y]) => new THREE.Vector2(x, y)), 24).rotateX(Math.PI / 2), '#cf241c', red));
@@ -149,7 +164,7 @@ export function detail(p: DeskPlan) {
   part('lamp', new THREE.Matrix4(), () => knobs.box(0.3, 0.014, 0.1, '#f4f6f4', 0, p.ceiling - 0.01, -0.05));
   const right = p.right - p.eye[0], wide = within(p, p.nose.reach[p.nose.reach.length - 1], 1.6).x - 0.05, back = p.back - p.eye[1];
   if (!p.bare) knobs.box(wide - right, 0.03, back + 0.9, c.floor, (wide + right) / 2, p.floor - 0.32, (back - 0.9) / 2).box(wide - right, p.ceiling - p.floor + 0.3, 0.03, '#59656e', (wide + right) / 2, (p.ceiling + p.floor - 0.3) / 2, back);
-  knobs.shade((v, n) => Math.max(0.55, light(p.floor)(v, n)));
+  knobs.shade(p.shade ?? ((v, n) => Math.max(0.55, light(p.floor)(v, n))));
   return { knobs: new Rig(knobs.build(), parts), caps: new Rig(caps.build(), capParts), faces: faces.build(), live: live.build(), slow: slow.build(), mirror: mirror.build(), triangles: knobs.triangles + caps.triangles + faces.triangles };
 }
 const RUN = Array.from({ length: 13 }, (_, i) => -0.97 + (1.94 * i) / 12);

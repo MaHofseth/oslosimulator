@@ -136,8 +136,8 @@ export class Hud {
     text(e.kmh, String(Math.round(tram.kmh)));
     e.speed.classList.toggle('over', !loose && tram.kmh > service.limit + 4);
     text(e.limit, String(service.limit));
-    const spot = path.pose(tram.s);
-    e.limit.classList.toggle('road', !suburban(spot.x, spot.z));
+    const spot = path.pose(tram.s), metro = !!path.network.data.edges[path.locate(tram.s).edge]?.third;
+    e.limit.classList.toggle('road', !metro && !suburban(spot.x, spot.z)); e.limit.classList.toggle('metro', metro);
 
     const coming = path.nextLimit(tram.s), sig = service.nextSignal, notes: string[] = [];
     if (coming && coming.s - tram.s < 200 && coming.v !== path.limit(tram.s)) notes.push(`${coming.v} in ${Math.round(coming.s - tram.s)} m`);

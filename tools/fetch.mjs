@@ -1,5 +1,7 @@
-// Downloads raw map data into data/raw. Usage: node tools/fetch.mjs routes|osm|areas|elevation
+// Downloads raw map data into data/raw. Usage: node tools/fetch.mjs routes|osm|areas|elevation|metro [metro] [--dry]
 // Finished pieces are kept, so an interrupted run carries on where it stopped.
+// `metro` fetches the T-bane route relations of METRO_LINES; `osm metro` and `elevation metro` then fetch tiles and heights along those
+// lines only (nothing for the trams), keeping what is on disk. `--dry` counts what would be fetched and fetches nothing.
 import { access, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { TILE, project, tileOf, unproject } from './geo.mjs';
 import { along } from './places.mjs';
@@ -9,6 +11,9 @@ const UA = { 'User-Agent': 'osm-data-script/1.0' };
 const OVERPASS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter'];
 const ROUTES = [1071153, 1071169, 2921481, 2921903, 2921904, 3201249, 3218722, 3218723, 3221098, 3221099, 3259479, 3449391];
 const REACH = 150; // metres either side of the track
+/** The metro lines laid so far (docs/metro-plan.md): their route relations are the source of `osm metro` and `elevation metro`. */
+const METRO_LINES = ['2', '5'];
+const source = process.argv[3] === 'metro' ? 'metro' : 'tram', dry = process.argv.includes('--dry');
 
 const exists = (f) => access(f).then(() => true, () => false);
 async function pool(items, size, work) {
@@ -31,6 +36,7 @@ const BRANCH = 800; // unserved tracks are included this far from a route
 
 /** Points at most `gap` metres apart on every tram route and on the tram tracks near them, in local metres. */
 async function trackNodes(gap = 50) {
+  if (source === 'metro') return metroNodes(gap);
   const index = new Map(), served = new Set(), out = new Map(), grid = new Set();
   const load = async (dir) => {
     for (const f of await readdir(dir).catch(() => [])) {
@@ -59,6 +65,40 @@ async function trackNodes(gap = 50) {
   return [...out.values()];
 }
 
+/** Points at most `gap` metres apart on the track of the metro lines' route relations (data/raw/metro), in local metres. */
+async function metroNodes(gap) {
+  const elements = JSON.parse(await readFile('data/raw/metro/lines.json', 'utf8')), index = new Map(elements.map((e) => [`${e.type}/${e.id}`, e])), out = new Map();
+  const ways = new Set(elements.filter((e) => e.type === 'relation').flatMap((r) => r.members.filter((m) => m.type === 'way' && m.role === '').map((m) => m.ref)));
+  for (const id of ways) {
+    const w = index.get(`way/${id}`);
+    if (!w) continue;
+    const p = w.nodes.map((n) => project(index.get(`node/${n}`).lat, index.get(`node/${n}`).lon));
+    p.forEach((q, i) => {
+      out.set(`${w.nodes[i]}`, q);
+      if (i) { const n = Math.ceil(Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) / gap); for (let k = 1; k < n; k++) out.set(`${id}/${i}/${k}`, [p[i - 1][0] + ((q[0] - p[i - 1][0]) * k) / n, p[i - 1][1] + ((q[1] - p[i - 1][1]) * k) / n]); }
+    });
+  }
+  return [...out.values()];
+}
+
+/** The T-bane route relations of METRO_LINES, with their ways and nodes, through Overpass. */
+async function metro() {
+  await mkdir('data/raw/metro', { recursive: true });
+  const query = `[out:json][timeout:60];relation[route=subway][ref~"^(${METRO_LINES.join('|')})$"](59.85,10.5,60.02,11.0);out body;>;out body qt;`;
+  for (const url of OVERPASS) {
+    try {
+      const r = await fetch(url, { method: 'POST', headers: UA, body: new URLSearchParams({ data: query }), signal: AbortSignal.timeout(65_000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const json = await r.json();
+      if (json.remark) throw new Error(json.remark);
+      await writeFile('data/raw/metro/lines.json', JSON.stringify(json.elements));
+      for (const e of json.elements) if (e.type === 'relation') console.log(e.id, e.tags.name);
+      return;
+    } catch (e) { console.error(new URL(url).host, e.message); }
+  }
+  throw new Error('No map server answered: try again later');
+}
+
 const WANT = [
   'way[building]', 'relation[building]', 'way[highway]', 'way[railway]', 'way[natural~"^(water|coastline|wood|scrub)$"]', 'relation[natural=water]',
   'way[leisure~"^(park|garden|pitch|playground)$"]', 'relation[leisure=park]', 'way[landuse~"^(grass|forest|cemetery|flowerbed|village_green|railway|meadow)$"]',
@@ -85,8 +125,9 @@ async function osm() {
   await mkdir('data/raw/tiles', { recursive: true });
   const keys = new Set();
   for (const [x, z] of await trackNodes()) for (const dx of [-REACH, 0, REACH]) for (const dz of [-REACH, 0, REACH]) keys.add(tileOf(x + dx, z + dz));
-  for (const { x, z, reach } of along(50)) for (const dx of [-reach, 0, reach]) for (const dz of [-reach, 0, reach]) keys.add(tileOf(x + dx, z + dz));
+  if (source === 'tram') for (const { x, z, reach } of along(50)) for (const dx of [-reach, 0, reach]) for (const dz of [-reach, 0, reach]) keys.add(tileOf(x + dx, z + dz));
   let done = 0, failed = 0;
+  if (dry) { const have = await readdir('data/raw/tiles'); console.log(`${[...keys].filter((k) => !have.includes(`${k}.json`)).length} of ${keys.size} tiles to fetch:`, [...keys].filter((k) => !have.includes(`${k}.json`)).sort().join(' ')); return; }
   await pool(keys, 3, async (key) => {
     const file = `data/raw/tiles/${key}.json`;
     if (await exists(file)) { done++; return; }
@@ -113,18 +154,22 @@ async function osm() {
 // Ground heights from Kartverket: a 50 m grid around the tracks and the PLACES (null elsewhere) and points about 12 m apart on the tracks.
 async function elevation() {
   const STEP = 50, PAD = 300, pts = await trackNodes(), file = 'data/raw/heights.json';
-  const old = (await exists(file)) ? JSON.parse(await readFile(file, 'utf8')) : { nx: 0, nz: 0, grid: [] }, known = new Map((old.track ?? []).map(([x, z, h]) => [`${x},${z}`, h]));
+  const old = (await exists(file)) ? JSON.parse(await readFile(file, 'utf8')) : { nx: 0, nz: 0, grid: [] }, known = new Map([...(old.track ?? []), ...(old.metro ?? [])].map(([x, z, h]) => [`${x},${z}`, h]));
   for (let j = 0; j < old.nz; j++) for (let i = 0; i < old.nx; i++) if (old.grid[j * old.nx + i] !== null) known.set(`${old.x0 + i * STEP},${old.z0 + j * STEP}`, old.grid[j * old.nx + i]);
   const near = new Set();
-  for (const [x, z] of pts) for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (a * a + b * b <= 40) near.add(`${(Math.round(x / STEP) + a) * STEP},${(Math.round(z / STEP) + b) * STEP}`);
-  const places = along(25), { landmarks = [] } = (await exists('public/map/network.json')) ? JSON.parse(await readFile('public/map/network.json', 'utf8')) : {};
+  const places = source === 'tram' ? along(25) : [], { landmarks = [] } = (await exists('public/map/network.json')) ? JSON.parse(await readFile('public/map/network.json', 'utf8')) : {};
   // Houses of their own stand on the ground they were made for, so nothing new is asked for close to them.
   const set = (x, z) => landmarks.some(({ p }) => p.some((_, i) => {
     if (i % 2) return false;
     const j = (i + 2) % p.length, ux = p[j] - p[i], uz = p[j + 1] - p[i + 1], t = Math.max(0, Math.min(1, ((x - p[i]) * ux + (z - p[i + 1]) * uz) / (ux * ux + uz * uz || 1)));
     return Math.hypot(p[i] + ux * t - x, p[i + 1] + uz * t - z) < 120;
   }));
-  const put = (x, z) => { const k = `${x},${z}`; if (!near.has(k) && (known.has(k) || !set(x, z))) near.add(k); };
+  // The scenery at Storo lies on the ground as it was when it was made, round its railway too (src/world/areas/storo/rails.ts).
+  const storo = await readFile('src/world/areas/storo/rails.ts', 'utf8'), railway = source === 'metro' ? ['main', 'second', 'siding'].map((k) => JSON.parse(storo.match(new RegExp(`${k}: (\\[\\[.*?\\]\\])`))[1])) : [];
+  const made = (x, z) => railway.some((l) => l.some(([p, q]) => Math.hypot(p - x, q - z) < 150));
+  const put = (x, z) => { const k = `${x},${z}`; if (!near.has(k) && (known.has(k) || (!set(x, z) && !made(x, z)))) near.add(k); };
+  // Round the metro too: its lines pass under the city, past those houses.
+  for (const [x, z] of pts) for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (a * a + b * b <= 40) { const p = (Math.round(x / STEP) + a) * STEP, q = (Math.round(z / STEP) + b) * STEP; if (source === 'tram') near.add(`${p},${q}`); else put(p, q); }
   for (const { x, z, reach } of places) { const r = Math.ceil((reach + 80) / STEP); for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) if (Math.hypot(a, b) * STEP <= reach + 80) put((Math.round(x / STEP) + a) * STEP, (Math.round(z / STEP) + b) * STEP); }
   const taken = new Set(), rails = [];
   for (const [x, z] of await trackNodes(12)) { // thin out: one point per 5 m cell
@@ -134,8 +179,9 @@ async function elevation() {
   const missing = [...near, ...rails].filter((k) => !known.has(k)), batches = [];
   for (let i = 0; i < missing.length; i += 50) batches.push(missing.slice(i, i + 50));
   console.log(`${missing.length} heights in ${batches.length} requests`);
+  if (dry) return;
   let failed = 0;
-  await pool(batches, 4, async (batch) => {
+  await pool(batches, 3, async (batch) => {
     const q = batch.map((k) => unproject(...k.split(',').map(Number)).reverse().map((v) => +v.toFixed(6)));
     const url = `https://ws.geonorge.no/hoydedata/v1/punkt?koordsys=4258&punkter=${encodeURIComponent(JSON.stringify(q))}`;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -144,16 +190,21 @@ async function elevation() {
     }
     failed++;
   });
-  const xs = [...pts.map((p) => p[0]), ...places.map((p) => p.x)], zs = [...pts.map((p) => p[1]), ...places.map((p) => p.z)];
+  // The grid keeps what it had: its old corners count as points too.
+  const corners = old.nx ? [[old.x0 + PAD, old.z0 + PAD], [old.x0 + (old.nx - 1) * STEP - PAD, old.z0 + (old.nz - 1) * STEP - PAD]] : [];
+  const xs = [...pts.map((p) => p[0]), ...places.map((p) => p.x), ...corners.map((p) => p[0])], zs = [...pts.map((p) => p[1]), ...places.map((p) => p.z), ...corners.map((p) => p[1])];
   const i0 = Math.floor((Math.min(...xs) - PAD) / STEP), j0 = Math.floor((Math.min(...zs) - PAD) / STEP);
   const nx = Math.ceil((Math.max(...xs) + PAD) / STEP) - i0 + 1, nz = Math.ceil((Math.max(...zs) + PAD) / STEP) - j0 + 1;
   const grid = Array.from({ length: nx * nz }, (_, k) => known.get(`${(i0 + (k % nx)) * STEP},${(j0 + Math.floor(k / nx)) * STEP}`) ?? null);
-  const track = rails.filter((k) => known.get(k) != null).map((k) => [...k.split(',').map(Number), known.get(k)]);
-  await writeFile(`${file}.tmp`, JSON.stringify({ x0: i0 * STEP, z0: j0 * STEP, step: STEP, nx, nz, grid, track }));
+  // Points on the track, the trams' in `track` and the metro's in `metro`: those asked for now, and the rest as they were. Kept apart, as
+  // the trams' rail heights are solved from theirs alone.
+  const keep = (list) => list.filter((k) => known.get(k) != null).map((k) => [...k.split(',').map(Number), known.get(k)]), had = (list) => (list ?? []).map(([x, z]) => `${x},${z}`);
+  const track = keep(source === 'tram' ? rails : had(old.track)), metroTrack = keep([...new Set([...had(old.metro), ...(source === 'metro' ? rails : [])])]);
+  await writeFile(`${file}.tmp`, JSON.stringify({ x0: i0 * STEP, z0: j0 * STEP, step: STEP, nx, nz, grid, track, metro: metroTrack }));
   await rename(`${file}.tmp`, file);
   console.log(`${grid.filter((v) => v !== null).length} grid heights, ${track.length} on the track${failed ? `, ${failed} requests failed: run again` : ''}`);
 }
 
 const t = Date.now();
-await { routes, osm, areas, elevation }[process.argv[2]]();
+await { routes, osm, areas, elevation, metro }[process.argv[2]]();
 console.log(process.argv[2], `${((Date.now() - t) / 1000).toFixed(1)} s`);

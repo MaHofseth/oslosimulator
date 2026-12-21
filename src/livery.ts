@@ -1,6 +1,6 @@
 import type { Kind } from './vehicle/kinds';
 
-/** The trams to choose from: each type as it is every day, two of them dressed up for Christmas, and one as it was when new. */
+/** The trams to choose from: each type as it is every day, two of them dressed up for Christmas, and two as they were when new. */
 export type Livery = 'standard' | 'sl95' | 'sl79' | 'christmas' | 'christmas79' | 'original79' | 'mx3000';
 export const festive = (l: Livery): boolean => l === 'christmas' || l === 'christmas79';
 export const typeOf = (l: Livery): Kind => (l === 'sl95' || l === 'mx3000' ? l : l === 'sl79' || l === 'christmas79' || l === 'original79' ? 'sl79' : 'sl18');
@@ -20,7 +20,7 @@ export const VEHICLES: readonly { id: Kind | 'car'; name: string; skins: readonl
     { id: 'original79', name: 'Original 1982' },
     { id: 'christmas79', name: 'Juletrikken' },
   ] },
-  { id: 'mx3000', name: 'MX3000', note: 'the metro train: no pantograph, never on tram track in real life', skins: [{ id: 'mx3000', name: 'Ruter' }] },
+  { id: 'mx3000', name: 'MX3000', skins: [{ id: 'mx3000', name: 'Ruter' }] },
   { id: 'car', name: 'Fagleder', skins: [{ id: 'car', name: 'Standard' }] },
 ];
 export const vehicleOf = (id: Choosable) => VEHICLES.find((v) => v.skins.some((s) => s.id === id))!;

@@ -10,6 +10,9 @@ const SURE = 140; // within this distance a chunk always exists
 const FLAT = 16, BLEND = 45; // terrain is at rail level within FLAT metres, untouched beyond BLEND
 const NARROW = 5.5; // streets below this say so, as they would be taken for drives
 const SUNK = 0.35; // the ground inside a depot site lies this far below the rails
+const BED = 0.02; // and beside the metro's, which lie on ballast
+const COVER = 7.7; // the least ground over the rails of the metro's tunnels, which their tube's lid stays under
+const SHOULDER = 0.08; // how steeply that ground falls off beside the tube where a street goes over it
 const r1 = (v) => Math.round(v * 10) / 10;
 const flat = (pts) => pts.flatMap(([x, z]) => [r1(x), r1(z)]);
 
@@ -168,11 +171,17 @@ export const heightOf = ({ id, tags: t }, size) => { const levels = parseFloat(t
 /** What a list of houses (storo.mjs and its like) says of a front, see `buildings` in src/map.ts: tags f, g, gc, r, rs, rc and b with `x:` before them. */
 const fine = (t) => Object.fromEntries(['f', 'g', 'r', 'rs', 'gc', 'rc', 'b', 't'].filter((k) => t[`x:${k}`]).map((k) => { const v = t[`x:${k}`]; return [k, k === 't' ? JSON.parse(v) : k === 'b' ? v.split(',').map((q) => (q[0] === '#' ? q : +q)) : /c$/.test(k) ? v : +v]; }));
 
-export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heights, skip, yards, cellars = [], low = new Set(), ways = new Map() }) {
+export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heights, skip, yards, cellars = [], low = new Set(), ways = new Map(), houses = [] }) {
   const { line, polygons, closed } = geo, notes = [];
   // Distance to the track on a 10 m raster: good enough to decide what belongs to the world.
   const samples = [];
-  edges.forEach((e, i) => e.xz.forEach(([x, z], k) => samples.push({ x, z, y: e.y[k], e: i, k })));
+  // The metro's tunnels lie deep under the town: they need their chunks to be drawn in, but no town around them of their own. Where the
+  // scenery models the metro by hand (`own`), it makes its own ground too; just beyond, the ground goes down a little more, as the scenery's
+  // does under its rails.
+  const own = (e, k, by = 0) => { for (let i = 0; i < (e.own?.length ?? 0); i += 2) if (k >= e.own[i] - by && k <= e.own[i + 1] + by) return true; return false; };
+  // Where the metro lies in a cutting (CUTTING in tools/metro.mjs) the land beside keeps its own height, and the walls go down to the rails.
+  const walled = (e, k) => { for (let i = 0; i < (e.cut?.length ?? 0); i += 2) if (k >= e.cut[i] && k <= e.cut[i + 1]) return true; return false; };
+  edges.forEach((e, i) => e.xz.forEach(([x, z], k) => samples.push({ x, z, y: e.y[k], e: i, k, deep: e.third && (e.tunnel || own(e, k)), bed: e.third ? (own(e, k, 10) ? 0.07 : BED) : 0, cut: walled(e, k) })));
   const key = (i, j) => (i + 4096) * 8192 + (j + 4096);
   const places = along(10);
   const street = new Map(); // grid point -> distance to the nearest track outside the depots
@@ -183,12 +192,14 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
   const R = Math.ceil((REACH + 10) / G);
   for (const s of samples) {
     const ci = Math.round(s.x / G), cj = Math.round(s.z / G);
+    if (s.deep) continue;
+    const less = edges[s.e].third ? REACH / 2 : 0; // the town round the metro out in the open is only that next to it: the map must stay small
     if (s.k % 4 === 0 || s.k === edges[s.e].xz.length - 1) for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
-      const d = Math.hypot((ci + a) * G - s.x, (cj + b) * G - s.z);
+      const d = Math.hypot((ci + a) * G - s.x, (cj + b) * G - s.z) + less;
       const q = (cj + b - lo[1]) * wide + ci + a - lo[0];
       if (d < raster[q]) raster[q] = d;
     }
-    if (edges[s.e].tunnel || edges[s.e].bridge) continue;
+    if (edges[s.e].tunnel || edges[s.e].bridge || s.cut) continue;
     for (let a = -5; a <= 5; a++) for (let b = -5; b <= 5; b++) {
       const d = Math.hypot((ci + a) * G - s.x, (cj + b) * G - s.z), k = key(ci + a, cj + b);
       if (d < BLEND && d < (surface.get(k)?.d ?? Infinity)) surface.set(k, { d, s });
@@ -210,9 +221,10 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
   const closestAlong = (pts) => { let d = closest(pts); for (let i = 1; i < pts.length && d > REACH; i++) { const [a, b] = [pts[i - 1], pts[i]], n = Math.min(60, Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 40)); for (let k = 1; k < n; k++) d = Math.min(d, dist([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n])); } return d; };
 
   // ---------- chunks ----------
-  const reached = new Set(), maybe = new Set();
+  const reached = new Set(), maybe = new Set(), deep = new Set();
   for (const s of samples) {
     const ci = Math.floor(s.x / SIZE), cj = Math.floor(s.z / SIZE);
+    if (s.deep) { for (const [a, b] of [[0, 0], [-100, 0], [100, 0], [0, -100], [0, 100]]) deep.add(`${Math.floor((s.x + a) / SIZE)}_${Math.floor((s.z + b) / SIZE)}`); continue; }
     for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
       const d = Math.hypot(Math.max(i * SIZE - s.x, 0, s.x - (i + 1) * SIZE), Math.max(j * SIZE - s.z, 0, s.z - (j + 1) * SIZE));
       if (d <= SURE) reached.add(`${i}_${j}`); else if (d <= REACH) maybe.add(`${i}_${j}`);
@@ -228,6 +240,8 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
   for (const { x, z, reach } of places) for (let i = Math.floor((x - reach) / SIZE); i <= Math.floor((x + reach) / SIZE); i++) for (let j = Math.floor((z - reach) / SIZE); j <= Math.floor((z + reach) / SIZE); j++) {
     if (Math.hypot(Math.max(i * SIZE - x, 0, x - (i + 1) * SIZE), Math.max(j * SIZE - z, 0, z - (j + 1) * SIZE)) <= reach) reached.add(`${i}_${j}`);
   }
+  const bare = new Set([...deep].filter((k) => !reached.has(k))); // only the ground over a tunnel, for the tunnel to be drawn in
+  for (const k of bare) reached.add(k);
   const coast = coastline(index, geo), chunks = new Map(), wetRings = new Map();
   for (const k of [...reached].sort()) {
     const [i, j] = k.split('_').map(Number), x = i * SIZE, z = j * SIZE;
@@ -257,7 +271,7 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
       const dx = q[0] - s.x, dz = q[1] - s.z, t = Math.max(0, Math.min(1, ((x - s.x) * dx + (z - s.z) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(x - s.x - t * dx, z - s.z - t * dz);
       if (d < best.d) best = { d, y: s.y + t * (e.y[s.k + o] - s.y) };
     }
-    return best.y;
+    return best.y - s.bed;
   };
   const ground = (i, j) => {
     const k = key(i, j);
@@ -277,15 +291,51 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
     return h;
   };
   // A 10 m grid cannot follow every curve on a slope by itself: nudge the points around the rails until the ground between them fits.
-  const open = samples.filter((s) => !edges[s.e].tunnel && !edges[s.e].bridge), spots = [];
+  const open = samples.filter((s) => !edges[s.e].tunnel && !edges[s.e].bridge && !s.deep), spots = [];
   for (const s of open) {
+    if (s.cut) continue;
     const q = edges[s.e].xz, a = q[Math.max(0, s.k - 1)], b = q[Math.min(q.length - 1, s.k + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
-    const low = edges[s.e].depot && sunk(s.x, s.z) ? ((street.get(key(Math.round(s.x / G), Math.round(s.z / G))) ?? 20) > 16 ? SUNK : 0.1) : 0;
+    const low = edges[s.e].depot && sunk(s.x, s.z) ? ((street.get(key(Math.round(s.x / G), Math.round(s.z / G))) ?? 20) > 16 ? SUNK : 0.1) : s.bed;
     for (const o of [-2, 0, 2]) spots.push([s.x - (dz / l) * o, s.z + (dx / l) * o, (s.y - low) * 100]);
   }
-  for (let round = 0; round < 260; round++) for (const [x, z, y] of spots) {
+  // Over the metro's tunnels the ground lies at least as high as the top of their tube (LID in src/world/tracks.ts), so that none stands on it
+  // as a concrete box: by the portals, where the ground is that of the open track, and over a short tunnel under a road the map draws on the
+  // ground. It is heaped up over the tube, but not within reach of track in the open, nor near the trams'.
+  const cell20 = (x, z) => `${Math.floor(x / 20)},${Math.floor(z / 20)}`, opens = new Map();
+  for (const s of open) { const c = cell20(s.x, s.z); if (!opens.has(c)) opens.set(c, []); opens.get(c).push(s); }
+  // Nor under the houses of their own, which stand on the ground as it was (landmarks in network.json).
+  const boxes = houses.map((r) => [Math.min(...r.map((p) => p[0])) - 25, Math.min(...r.map((p) => p[1])) - 25, Math.max(...r.map((p) => p[0])) + 25, Math.max(...r.map((p) => p[1])) + 25]);
+  /** How far it is to the metro's track in the open; 0 where the ground must stay as it is. */
+  const clear = (x, z) => {
+    if (boxes.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1)) return 0;
+    let d = Infinity;
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (const o of opens.get(cell20(x + a * 20, z + b * 20)) ?? []) {
+      const r = Math.hypot(o.x - x, o.z - z);
+      if (!edges[o.e].third && r < 30) return 0;
+      d = Math.min(d, r);
+    }
+    return d;
+  };
+  const streets = new Map(); // the places' streets, by 20 m cells, near enough to look up
+  for (const p of along(5)) for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const c = cell20(p.x + a * 20, p.z + b * 20); if (!streets.has(c)) streets.set(c, []); streets.get(c).push(p); }
+  for (const s of samples) {
+    const e = edges[s.e];
+    if (!e.third || !e.tunnel || own(e, s.k, 10) || s.k % 2) continue;
+    // Past a portal the ground climbs as a steep bank over the tube, which stands out of it as a box for the first few metres.
+    const d = clear(s.x, s.z), street = streets.get(cell20(s.x, s.z))?.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < 40), cover = Math.min(COVER, d - 14);
+    if (d < 17) continue;
+    const q = e.xz, a = q[Math.max(0, s.k - 1)], b = q[Math.min(q.length - 1, s.k + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+    for (const o of [-3, 0, 3]) spots.push([s.x - (dz / l) * o, s.z + (dx / l) * o, (s.y + cover) * 100, true]);
+    // Where a street of the places runs over it (Sørkedalsveien by the portal at Volvat), the heap slopes off gently either side, so the
+    // street climbs over it rather than up a step.
+    if (street) {
+      for (let o = 7; o <= 43; o += 6) for (const side of [-1, 1]) spots.push([s.x - (dz / l) * o * side, s.z + (dx / l) * o * side, (s.y + cover - SHOULDER * (o - 3)) * 100, true]);
+    }
+  }
+  for (let round = 0; round < 260; round++) for (const [x, z, y, least] of spots) {
     const i = Math.floor(x / G), j = Math.floor(z / G), u = x / G - i, v = z / G - j, w = u + v < 1 ? [1 - u - v, u, v, 0] : [0, 1 - v, 1 - u, u + v - 1]; // the two triangles that get drawn
     const err = y - (ground(i, j) * w[0] + ground(i + 1, j) * w[1] + ground(i, j + 1) * w[2] + ground(i + 1, j + 1) * w[3]);
+    if (least && err <= 0) continue;
     // First fit all, then only the worst. Ground over the rails is worse than under them, as they stand up 5 cm.
     // Where two tracks side by side differ in height neither can be had, and the last rounds only see to it that no rail is covered.
     if (err > (round < 30 ? -1 : round < 200 ? -3 : -8) && err < (round < 30 ? 1 : round < 200 ? 9 : 16)) continue;
@@ -378,7 +428,7 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
   }
 
   // How well does the 10 m grid follow the rails?
-  const gaps = open.filter((s) => !(edges[s.e].depot && sunk(s.x, s.z))).map((s) => height(s.x, s.z) - s.y).sort((a, b) => a - b);
+  const gaps = open.filter((s) => !s.cut && !(edges[s.e].depot && sunk(s.x, s.z))).map((s) => height(s.x, s.z) - s.y + s.bed).sort((a, b) => a - b);
   notes.push(`${total} buildings, ${through} left out; ground against rail: ${gaps[0].toFixed(2)} to ${gaps.at(-1).toFixed(2)} m, 1 % ${gaps[Math.floor(gaps.length * 0.01)].toFixed(2)}, 99 % ${gaps[Math.floor(gaps.length * 0.99)].toFixed(2)}`);
-  return { chunks, chunkSize: SIZE, notes, height, groundUnder: (ring) => Math.min(...ring.map(([x, z]) => height(x, z))) };
+  return { chunks, bare, chunkSize: SIZE, notes, height, groundUnder: (ring) => Math.min(...ring.map(([x, z]) => height(x, z))) };
 }
