@@ -2,6 +2,7 @@ import { lamps } from '../../../shade/lamps';
 import * as THREE from 'three';
 import { Kit, PLAIN, face, type Plan } from '../../jernbanetorget/kit';
 import type { Cell, Face, Layer, Opening, Point, Rect, Spot } from '../../landmarks/builder';
+import type { Flight } from '../../steps';
 
 export type Material = 'red' | 'buff' | 'plaster' | 'stone' | 'glass' | 'decal' | 'top';
 /** An opening whose head is an arc `rise` metres high. Half its width makes a round arch. */
@@ -100,6 +101,14 @@ export class Works extends Kit {
   steps(f: Face, x0: number, x1: number, y0: number, y1: number, from: number, to: number, css: string): void {
     const n = Math.max(1, Math.round((y1 - y0) / 0.165));
     for (let i = 0; i < n; i++) this.bar(f, x0, x1, i ? y0 + ((y1 - y0) * i) / n : y0 - 1, y0 + ((y1 - y0) * (i + 1)) / n, from, to - ((to - from) * i) / n, css);
+    this.flights.push({ foot: [this.at(f, x0, y0, to), this.at(f, x1, y0, to)], head: [this.at(f, x0, y1, from), this.at(f, x1, y1, from)], n });
+  }
+  /** The flights of steps, to stand on: in its own frame, see `flightsIn`. */
+  readonly flights: { foot: [Point, Point]; head: [Point, Point]; n: number }[] = [];
+  /** The flights of steps where the building stands: `m` places it, as it does the meshes. */
+  flightsIn(m?: THREE.Matrix4): Flight[] {
+    const to = ([u, y, v]: Point): THREE.Vector3 => { const p = new THREE.Vector3(u, y, -v); return m ? p.applyMatrix4(m) : p; };
+    return this.flights.map(({ foot, head, n }) => { const a = foot.map(to), b = head.map(to); return { foot: [[a[0].x, a[0].z], [a[1].x, a[1].z]], head: [[b[0].x, b[0].z], [b[1].x, b[1].z]], y0: (a[0].y + a[1].y) / 2, y1: (b[0].y + b[1].y) / 2, n }; });
   }
 
   /** Iron lattice seen against the sky, or a strip of carving: one piece of a drawing after the other. */

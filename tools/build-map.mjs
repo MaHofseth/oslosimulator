@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/pro
 import { area, geometry, inside, loadOsm } from './osm.mjs';
 import { ahead, buildChains, buildGraph, smoothHeights, smoothPlan } from './track.mjs';
 import { DEPOT_WAYS, JAR, addLimits, buildDepots, buildSignals, buildStops, depotSites } from './railway.mjs';
-import { CUTTING, beneath, bridgesOver, cutting, metroDirections, metroStops, metroWays, ownRanges, platformLines, scenery } from './metro.mjs';
+import { CUTTING, beneath, bridgesOver, cutting, grades, metroDirections, metroStops, metroWays, ownRanges, platformLines, roadland, scenery } from './metro.mjs';
 import { readFileSync } from 'node:fs';
 import { AREAS, PLACES, rows } from './places.mjs';
 import { underBridges } from './underbridge.mjs';
@@ -20,6 +20,8 @@ import { eufemia } from './eufemia.mjs';
 import { intown, intowngardens } from './intown.mjs';
 import { tvgardens, tvparts, tveien } from './tveien.mjs';
 import { WEST, west, westgardens, westland } from './west.mjs';
+import { jarRails, jarland } from './jar.mjs';
+import { roabanen } from './roabanen.mjs';
 
 const t0 = Date.now();
 const log = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(5)} s `, ...a);
@@ -30,7 +32,9 @@ const save = async (file, data) => { // readers never see half a file
   return text.length;
 };
 
-const osm = await loadOsm(), geo = geometry(osm.index), measured = underBridges(heightGrid(JSON.parse(await readFile('data/raw/heights.json', 'utf8')))), heights = ekland(westland(upland(measured)));
+// Round Røabanen from the portal at Volvat to Hovseter the land and the rails are Kartverket's (tools/roabanen.mjs).
+const roa = roabanen(), roaland = roa ? roa.land : (h) => h;
+const osm = await loadOsm(), geo = geometry(osm.index), measured = underBridges(heightGrid(JSON.parse(await readFile('data/raw/heights.json', 'utf8')))), heights = roadland(roaland(jarland(ekland(westland(upland(measured)))))); // roadland: by the roads over the metro (tools/metro.mjs)
 log(`${osm.tiles.length} tiles, ${osm.index.size} elements`);
 
 // The Briskeby line, line 11's own, is being rebuilt until 2027. Its missing middle is laid already here, or the track would end in the street.
@@ -222,7 +226,8 @@ const tram = edges.slice(0, T), metro = edges.slice(T).map((e) => ({ ...e, a: e.
 const back = () => metro.forEach((m, i) => Object.assign(edges[T + i], { xz: m.xz, length: m.length, y: m.y }));
 const plan = smoothPlan(tram, N), metroPlan = smoothPlan(metro, nodeIds.length - N);
 plan.nodes.push(...metroPlan.nodes); plan.moved = Math.max(plan.moved, metroPlan.moved); back();
-const nodeY = smoothHeights(tram, N, measured.at, measured.track, (x, z) => halls.some((h) => inside([x, z], h)));
+// On to Jar the rails lie on Kartverket's floor of the cutting (tools/jar.mjs), not on the land of the 50 m grid.
+const nodeY = smoothHeights(tram, N, measured.at, [...measured.track, ...jarRails()], (x, z) => halls.some((h) => inside([x, z], h)));
 // Ground heights near the metro are only those of the 50 m grid; the tunnels lie well under the streets, and gradients are kept gentle. Where
 // the scenery has the metro's rails by hand, they lie at its heights, and it draws them.
 const pins = metro.flatMap((e) => e.xz.flatMap(([x, z]) => { const y = handmade.at(x, z); return y === undefined ? [] : [[x, z, y, true]]; }));
@@ -236,9 +241,9 @@ if (under.pins.length) { pins.push(...under.pins); metroNodeY = metroY(); }
 // heaped up over them (COVER in tools/world.mjs).
 const SHALLOW = 7.4, shallow = metro.flatMap((e, i) => (e.tunnel && !e.own && e.length < 40 && Math.max(...e.xz.map(([x, z], k) => measured.at(x, z) - e.y[k])) < SHALLOW ? [i] : []));
 if (shallow.length) { for (const i of shallow) metro[i].tunnel = edges[T + i].tunnel = false; metroNodeY = metroY(); }
-// Røabanen from the portal at Volvat out past Smestad lies in its cutting, under the land beside it (CUTTING in tools/metro.mjs). The short
+// Røabanen from the portal at Volvat out to Hovseter lies in its cutting, under the land beside it (CUTTING in tools/metro.mjs). The short
 // tunnel under the junction at Smestad is the roads' bridges over the cutting there.
-const sunken = cutting(metro, CUTTING.ways.map((id) => geo.line(osm.index.get(`way/${id}`))), heights.at, platformLines(osm.index, geo));
+const sunken = cutting(metro, CUTTING.ways.map((id) => geo.line(osm.index.get(`way/${id}`))), heights.at, platformLines(osm.index, geo), roa);
 metro.forEach((e, i) => {
   const k = sunken.cut[i];
   if (!k.length || (e.tunnel && e.length >= 40)) return; // the tunnel out of Majorstuen ends at the cutting
@@ -248,6 +253,8 @@ metro.forEach((e, i) => {
   if (e.segs.every((g) => /^(crossover|connector)$/.test(g.way.tags.service))) edges[T + i].between = true;
 });
 pins.push(...sunken.pins); metroNodeY = metroY();
+// Where one track crosses over another in the open, and roads cross on bridges, the heights are drawn apart (GRADES in tools/metro.mjs).
+log(grades(metro, metroNodeY, handmade.own).join('\n'));
 nodeY.push(...metroNodeY); back();
 ownRanges(edges, handmade.own);
 hump(tram);
@@ -282,7 +289,7 @@ tvparts(world.chunks, world.chunkSize);
 const round = (v) => Math.round(v * 10) / 10, ring = (r) => r.slice(0, -1).flatMap(([x, z]) => [round(x), round(z)]);
 
 const link = ({ edge, dir }) => ({ edge, dir });
-const over = bridgesOver(edges, osm.index, geo, (w) => ways.get(w.id)?.w ?? (parseFloat(w.tags.width) || WIDTH[w.tags.highway.replace('_link', '')]));
+const over = bridgesOver(edges, osm.index, geo, (w) => ways.get(w.id)?.w ?? (parseFloat(w.tags.width) || WIDTH[w.tags.highway.replace('_link', '')]), heightOf);
 const network = {
   edges: edges.map((e) => ({
     a: e.a, b: e.b, length: e.length, p: e.xz.flat(), y: e.y, limits: e.limits, way: e.way, lines: e.lines,

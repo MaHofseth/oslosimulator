@@ -19,15 +19,18 @@ import { RAIL } from './tracks';
 
 import type { Aspect } from '../sim/service';
 type GroundMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+/** The pictures on the ground are let go of once on the graphics card, as they are big; when the browser takes the card away and gives it back, they are gone. */
+const LOST = 'lost';
 interface Chunk {
   key: string; group: THREE.Group; n: number; heights: Float32Array; streets: ChunkResult['streets']; bikes?: ChunkResult['bikes']; signals: SignalPost[]; solids: THREE.Object3D[];
   /** Not yet in the scene. */
   waiting: number;
-  ground: GroundMesh; weather: Weather;
+  /** The weather its ground was painted for, or LOST once the graphics card no longer has the picture. */
+  ground: GroundMesh; weather: Weather | typeof LOST;
   walk?: THREE.Object3D; mark?: THREE.Object3D;
   points?: { mesh: THREE.Mesh; open: Float32Array; closed: Float32Array; switches: Switch[] };
 }
-interface Tile { mesh: GroundMesh; weather: Weather; waiting: boolean }
+interface Tile { mesh: GroundMesh; weather: Weather | typeof LOST; waiting: boolean }
 
 const LOAD = 1100, DROP = 1400; // metres from the camera to a chunk; fog ends at 900 m at most
 const SHARP_RANGE = 330, NEAR_BY = 130, SIGNAL_RANGE = 400, WALK_RANGE = 280, MAX_LAMPS = 96;
@@ -105,6 +108,16 @@ export class World {
   }
 
   setWeather(w: Weather): void { this.weather = w; this.fog = airAt(w, 0).fog[1]; this.materials.setWeather(w); } // textures follow in update()
+
+  /**
+   * Call when the browser gives the graphics card back after taking it away, as it does from the page drawn longest ago when
+   * too many draw at once. three.js sends everything again, but the ground's pictures are no longer there to send: they would
+   * stay black. So all of them are painted again, nearest first, as if the weather had changed.
+   */
+  restored(): void {
+    for (const c of this.chunks.values()) c.weather = LOST;
+    for (const t of this.tiles.values()) t.weather = LOST;
+  }
 
   height(x: number, z: number): number | undefined {
     const fort = fortress(x, z), stone = onPaving(x, z) || exact(x, z); if (fort !== undefined && !stone) return fort;

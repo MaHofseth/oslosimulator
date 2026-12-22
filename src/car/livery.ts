@@ -27,8 +27,10 @@ function texture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => vo
 }
 
 const FONT = '"Helvetica Neue", Arial, sans-serif';
-/** One side, 4.4 m by 1.4 m, read from the left. `front` says which end the front of the van is at. */
-export const flank = (front: 'left' | 'right') => texture(1408, 448, (c) => {
+/** Where the picture is to be clear, as parts of its length from the front and of its height from the bottom. */
+export interface Hole { along: number; up: number; wide: number; high: number }
+/** One side, 4.4 m by 1.4 m, read from the left. `front` says which end the front of the van is at; `holes` are left clear, for the wheels. */
+export const flank = (front: 'left' | 'right', holes: Hole[] = []) => texture(1408, 448, (c) => {
   if (front === 'right') { c.translate(1408, 0); c.scale(-1, 1); }
   // From here the front is on the left: orange behind the doors, with the angle of the mark for an edge.
   const sweep = (x: number, color: string | CanvasGradient) => { c.fillStyle = color; c.beginPath(); c.moveTo(x + 190, 0); c.lineTo(1408, 0); c.lineTo(1408, 448); c.lineTo(x + 190, 448); c.lineTo(x, 224); c.fill(); };
@@ -43,6 +45,9 @@ export const flank = (front: 'left' | 'right') => texture(1408, 448, (c) => {
   c.fillStyle = '#fff'; c.font = `500 58px ${FONT}`; c.fillText('sporveien', x + 60, 206);
   c.fillStyle = BLACK; c.font = `600 50px ${FONT}`;
   c.textAlign = 'center'; c.fillText('Fagleder', front === 'left' ? 1235 : 175, 224);
+  c.globalCompositeOperation = 'destination-out';
+  for (const h of holes) { c.beginPath(); c.ellipse((front === 'left' ? h.along : 1 - h.along) * 1408, (1 - h.up) * 448, h.wide * 1408, h.high * 448, 0, 0, Math.PI * 2); c.fill(); }
+  c.globalCompositeOperation = 'source-over';
 });
 /** The back doors, 1.7 m by 1.45 m. */
 export const tail = () => texture(544, 464, (c) => {

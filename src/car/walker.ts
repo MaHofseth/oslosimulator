@@ -3,9 +3,10 @@ import type { Aboard } from './aboard';
 import type { Platform } from '../world/stops/layout';
 import { KERBS, type CityGround } from './ground';
 import type { Contact, Ground } from './physics';
+import { deep } from '../world/areas/undergrounds/plan';
 
 export const WALK = { speed: 2, run: 5.4, r: 0.28, eye: 1.65 };
-const KNEE = 0.4, STEP = 0.6, CELL = 10, SHORE = 0.25; // metres: lower things are stepped over, kerbs are climbed, and the fjord begins
+const KNEE = 0.4, STEP = 0.6, CELL = 10, SHORE = 0.25; // metres: lower things are stepped over, kerbs are climbed, and the fjord begins, but for the stations underground
 export interface Steps { /** -1 back, 1 ahead. */ ahead: number; /** -1 left, 1 right. */ side: number; run: boolean }
 
 /** A room one can walk into: the height of its floor at a place, or nothing outside it. */
@@ -65,7 +66,7 @@ export class Walker {
   /** Room to stand here, for somebody coming from height y? */
   free(x: number, z: number, y: number): boolean {
     const h = this.ground.height(x, z, y);
-    return h !== undefined && h > SHORE && !this.ground.touch(x, z, WALK.r, h + KNEE, h + 1.8);
+    return h !== undefined && (h > SHORE || deep(x, z)) && !this.ground.touch(x, z, WALK.r, h + KNEE, h + 1.8);
   }
 
   private readonly room = (x: number, z: number, y: number) => this.free(x, z, y);
@@ -108,7 +109,7 @@ export class Walker {
     for (let i = 0; i < 5 && (hit = this.ground.touch(this.x, this.z, WALK.r, this.y + KNEE, this.y + 1.8)); i++) { this.x += hit.nx * (hit.depth + 1e-3); this.z += hit.nz * (hit.depth + 1e-3); }
     const h = this.ground.height(this.x, this.z, this.y);
     // Wedged in a corner, thrown to the far side of a wall, at the shore, or where the city has not been loaded.
-    if (hit || h === undefined || h < SHORE || Math.hypot(this.x - x, this.z - z) > Math.hypot(mx, mz) + WALK.r) { this.x = x; this.z = z; return; }
+    if (hit || h === undefined || (h < SHORE && !deep(this.x, this.z)) || Math.hypot(this.x - x, this.z - z) > Math.hypot(mx, mz) + WALK.r) { this.x = x; this.z = z; return; }
     this.walked += Math.hypot(this.x - x, this.z - z);
     this.tram?.step(this, mx, mz);
   }

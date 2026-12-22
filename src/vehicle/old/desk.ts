@@ -66,7 +66,7 @@ export interface DeskPlan {
   rim?: string;
   /** How much of their brightness the buttons that are not lit lose at night, where not half: they have no light of their own. */
   dusk?: number;
-  /** The share of the sun that gets in, where the cab's own materials take less of it than the rest of the tram. */
+  /** The share of the sun that gets in to the desk, where not as much as into an older tram's cab (body.ts). */
   indoors?: number;
   /** Light and shade baked into the finer parts, where not as in the trams. */
   shade?: (p: THREE.Vector3, n: THREE.Vector3) => number;

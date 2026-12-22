@@ -33,12 +33,11 @@ export class Materials {
   /** Paint, patches, lids and the strips round the rails. */
   readonly mark = this.street.marks;
   readonly facade: THREE.MeshStandardMaterial;
-  readonly leaf = treeShape(new THREE.IcosahedronGeometry(2.3, 1).scale(1, 1.25, 1).translate(0, 5.4, 0), 3.4);
-  /** An apple tree, a birch still young: few corners, as there are many of them in the gardens. */
-  /** The round ones from far off, with a quarter of the sides and as wide. */
-  readonly leafFar = treeShape(new THREE.IcosahedronGeometry(2.48, 0).scale(1, 1.25, 1).translate(0, 5.4, 0), 3.4);
-  readonly small = treeShape(new THREE.IcosahedronGeometry(1.75, 0).scale(1, 0.95, 1).translate(0.35, 3.25, 0.1).toNonIndexed(), 2.3, new THREE.IcosahedronGeometry(1.35, 0).rotateY(0.6).translate(-0.75, 2.75, -0.3).toNonIndexed());
-  readonly spruce = treeShape(new THREE.ConeGeometry(2, 5, 7).translate(0, 4.2, 0), 1.9, new THREE.ConeGeometry(1.35, 4.4, 7).translate(0, 7.4, 0));
+  private readonly trees = treeShapes();
+  readonly leaf = this.trees.leaf;
+  readonly leafFar = this.trees.leafFar;
+  readonly small = this.trees.small;
+  readonly spruce = this.trees.spruce;
 
   constructor(private readonly anisotropy: number) {
     // Two layers of small waves pass through each other. Far off the picture they come from is blurred, so they cannot shimmer, and
@@ -82,10 +81,7 @@ export class Materials {
     this.paving.setWeather(w); this.street.setWeather(w);
     // Roof colours are multiplied by this, so values above 1 lift dark roofs to snow white.
     if (w === 'snow') this.roofTint.value.setRGB(5.5, 6, 6.6); else this.roofTint.value.setRGB(1, 1, 1);
-    const bark = new THREE.Color('#5a4a3c');
-    paintTree(this.leaf, bark, new THREE.Color({ clear: '#6a8745', rain: '#50693a', snow: '#dde4ea' }[w]));
-    paintTree(this.small, bark, new THREE.Color({ clear: '#71903f', rain: '#567038', snow: '#dde4ea' }[w]));
-    paintTree(this.spruce, bark, new THREE.Color({ clear: '#3f5f3a', rain: '#34502f', snow: '#b9c6c4' }[w]));
+    paintTrees(this.trees, w);
   }
 
   private numbers(): THREE.Texture {
@@ -187,6 +183,29 @@ function treeShape(crown: THREE.BufferGeometry, trunk: number, upper?: THREE.Buf
   const bark = all[0].attributes.position.count; indexed(g); // there are thousands of them
   g.userData.trunk = 1 + (g.index!.array as Uint16Array).subarray(0, bark).reduce((a, b) => Math.max(a, b), 0);
   return g;
+}
+/** The shapes of the trees, shared by all chunks. */
+export function treeShapes() {
+  return {
+    leaf: treeShape(new THREE.IcosahedronGeometry(2.3, 1).scale(1, 1.25, 1).translate(0, 5.4, 0), 3.4),
+    /** The round ones from far off, with a quarter of the sides and as wide. */
+    leafFar: treeShape(new THREE.IcosahedronGeometry(2.48, 0).scale(1, 1.25, 1).translate(0, 5.4, 0), 3.4),
+    /** An apple tree, a birch still young: few corners, as there are many of them in the gardens. */
+    small: treeShape(new THREE.IcosahedronGeometry(1.75, 0).scale(1, 0.95, 1).translate(0.35, 3.25, 0.1), 2.3, new THREE.IcosahedronGeometry(1.35, 0).rotateY(0.6).translate(-0.75, 2.75, -0.3)),
+    spruce: treeShape(new THREE.ConeGeometry(2, 5, 7).translate(0, 4.2, 0), 1.9, new THREE.ConeGeometry(1.35, 4.4, 7).translate(0, 7.4, 0)),
+  };
+}
+/** Crowns in each weather. Every shape has a colour here, so none is left black. */
+const CROWNS: Record<keyof ReturnType<typeof treeShapes>, Record<Weather, string>> = {
+  leaf: { clear: '#6a8745', rain: '#50693a', snow: '#dde4ea' },
+  leafFar: { clear: '#6a8745', rain: '#50693a', snow: '#dde4ea' }, // as near, or a wood turns colour 250 m off
+  small: { clear: '#71903f', rain: '#567038', snow: '#dde4ea' },
+  spruce: { clear: '#3f5f3a', rain: '#34502f', snow: '#b9c6c4' },
+};
+/** Paints bark and crowns of all the tree shapes for the weather. */
+export function paintTrees(shapes: ReturnType<typeof treeShapes>, w: Weather): void {
+  const bark = new THREE.Color('#5a4a3c');
+  for (const k of Object.keys(CROWNS) as (keyof typeof CROWNS)[]) paintTree(shapes[k], bark, new THREE.Color(CROWNS[k][w]));
 }
 function paintTree(g: THREE.BufferGeometry, bark: THREE.Color, crown: THREE.Color): void {
   const c = g.attributes.color as THREE.BufferAttribute;

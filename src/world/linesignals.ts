@@ -4,6 +4,7 @@ import type { Link } from '../map';
 import { flip, type Network } from '../sim/network';
 import { onPlatform, placePointSignals, toTrack } from './pointsignals';
 import { closed, crossed } from './crossings';
+import { MetroSignals } from './metro/signals';
 
 export type LineAspect = 'stop' | 'caution' | 'clear' | 'pass';
 /** `rests` is true for a tram that is not about to go on, such as one at a stop with its doors open. */
@@ -162,11 +163,15 @@ export function lineAspect(signal: LineSignal, tram: Place[]): LineAspect {
 
 /**
  * Signals along the reserved track: main signals, the V signal before Ljabru and level crossing signals, drawn as in
- * Sporveien's signal rules. For looks only; nothing obeys them.
+ * Sporveien's signal rules. For looks only; nothing obeys them. The metro's signals come along (world/metro/signals.ts),
+ * and those are obeyed: this tells them where the trains are.
  */
 export class LineSignals {
   readonly group = new THREE.Group();
   readonly signals: LineSignal[];
+  readonly metro: MetroSignals;
+  /** The trams' own, hidden when none is near. */
+  private readonly own = new THREE.Group();
   private readonly matrices: THREE.Matrix4[];
   private readonly posts: THREE.Mesh;
   /** Corners of each signal in the shared mesh, so that only those nearby are drawn. */
@@ -200,10 +205,13 @@ export class LineSignals {
     this.round.setColorAt(0, COLOR.stop);
     this.round.count = this.bars.count = 0;
     this.posts.frustumCulled = this.round.frustumCulled = this.bars.frustumCulled = false;
-    this.group.add(this.posts, this.round, this.bars);
+    this.own.add(this.posts, this.round, this.bars);
+    this.metro = new MetroSignals(network);
+    this.group.add(this.own, this.metro.group);
   }
 
   private others: Place[] = [];
+  private everyone: Place[] = [];
   /** Call every frame. `tram` lists places along the tram, with `s` from node a, and `others` those along all other trams, which close level crossings too. */
   update(camera: THREE.Vector3, tram: Place[], others: () => Place[] = () => []): void {
     if (this.tick++ % 15 === 0) {
@@ -211,7 +219,8 @@ export class LineSignals {
       if (near.join() !== this.near.join()) this.show(near);
     }
     let rounds = 0, bars = 0;
-    if (this.tick % 10 === 1) this.others = this.near.some((i) => this.signals[i].letter === 'P') ? others() : [];
+    if (this.tick % 10 === 1) { this.everyone = others(); this.others = this.near.some((i) => this.signals[i].letter === 'P') ? this.everyone : []; }
+    this.metro.update(camera, [...tram, ...this.everyone]);
     const all = [...tram, ...this.others];
     for (const i of this.near) {
       const s = this.signals[i], aspect = lineAspect(s, s.letter === 'P' ? all : tram), row = s.lamps.length - 1 - s.lamps.indexOf(aspect);
@@ -226,7 +235,7 @@ export class LineSignals {
 
   private show(near: number[]): void {
     this.near = near;
-    this.group.visible = near.length > 0;
+    this.own.visible = near.length > 0;
     const { geometry } = this.posts, { index } = geometry;
     if (!index) return;
     let n = 0;

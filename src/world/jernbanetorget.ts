@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
 import { stone } from './landmarks/textures';
+import { amerikalinjen } from './areas/amerikalinjen';
 import { byporten, central, hall, ostbane } from './jernbanetorget/buildings';
 import { Kit, ORIGIN } from './jernbanetorget/kit';
 import { DECK, canopies, deck, flagpole, furniture, tiger, tower } from './jernbanetorget/square';
@@ -11,7 +12,7 @@ import { signs, windows } from './jernbanetorget/textures';
 const SIGHT = 900; // nothing is visible beyond the fog
 type Part = 'stone' | 'glass' | 'decal' | 'top' | 'brick';
 
-/** The square outside Oslo's main station: clock tower, old station, Byporten, Oslo S, the steps and the tiger. */
+/** The square outside Oslo's main station: clock tower, old station, Byporten, Oslo S, Amerikalinjen, the steps and the tiger. */
 export class Jernbanetorget {
   readonly group = new THREE.Group();
   /** Coarse shapes for the camera to collide with. They are never drawn. */
@@ -32,6 +33,7 @@ export class Jernbanetorget {
     if (shed) hall(k, shed.p, shed.y);
     if (shops) byporten(k, shops.p, shops.y + 1.3);
     if (station) central(k, station.y);
+    amerikalinjen(k);
     if (shops && station) {
       deck(k, base);
       canopies(k, [1284.6, 742], [1303.4, 751], DECK);

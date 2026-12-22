@@ -7,7 +7,7 @@ import type { Built, Model } from '../kinds';
 import type { Lamps } from '../lights';
 import { Mesher, at } from '../mesh';
 import { SIGN } from '../signs';
-import { bellows, bogie, decal, dot, face, finish, floor, leaf, model, parts, poles, seat, stick, wall, widthAt, type Parts, type Skin } from '../old/body';
+import { bellows, bogie, decal, dot, face, finish, floor, leaf, model, parts, poles, seat, stick, wall, weathered, widthAt, type Parts, type Skin } from '../old/body';
 import { shell } from '../old/shell';
 import { DESK } from './desk';
 import { BESIDE, CAB, CORNER, HEAD, MIRROR, NAVY, NOSE, PANE, PANEL, ROWS, SCREEN, SILL } from './nose';
@@ -128,7 +128,7 @@ export const flash = (): THREE.Matrix4[] => [-0.36, 0.36].map((s) => NOSE.frame(
 let made: Model | undefined;
 export function build(): Model {
   if (made) return made;
-  const ends = finish(section(0), (z) => z < CAB - SECTIONS[0].centre), rear: Built = { ...ends, turned: true };
+  const ends = finish(section(0), (z) => z < CAB - SECTIONS[0].centre, weathered), rear: Built = { ...ends, turned: true };
   const door = { sill: SILL + 0.01, head: HEAD - 0.01, pane: [0.62, 2.42] as const, rim: 0.1, hex: C.door, edge: C.rubber, inner: C.door, knob: '#e8c22a' };
-  return made = model([ends, finish(section(1)), rear], bellows(SL95, ROWS, CEILING, { fold: C.fold, groove: C.groove, floor: C.floor }), [leaf(-1, ROWS, HALF, door), leaf(1, ROWS, HALF, door)], shell(DESK));
+  return made = model([ends, finish(section(1), undefined, weathered), rear], bellows(SL95, ROWS, CEILING, { fold: C.fold, groove: C.groove, floor: C.floor }), [leaf(-1, ROWS, HALF, door), leaf(1, ROWS, HALF, door)], shell(DESK), weathered);
 }

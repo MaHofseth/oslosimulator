@@ -10,7 +10,7 @@ import type { Model } from '../kinds';
 import type { Lamps } from '../lights';
 import { Mesher, at } from '../mesh';
 import { SIGN } from '../signs';
-import { bellows, bogie, decal, dot, face, finish, leaf, model, parts, poles, seat, stick, wall, widthAt, type Parts, type Skin } from '../old/body';
+import { bellows, bogie, decal, dot, face, finish, leaf, model, parts, poles, seat, stick, wall, weathered, widthAt, type Parts, type Skin } from '../old/body';
 import { shell } from '../old/shell';
 import { BOGIES, CEILING, DOORS, FLOOR, HALF, HINGE, LENGTH, OUTER, SECTIONS, SL79, STEP, TAPER, TOP_STEP, sideAt } from './plan';
 import { DESK } from './desk';
@@ -202,8 +202,8 @@ function paint(C: Coat): Model {
   let m = made.get(C);
   if (m) return m;
   const door = { sill: SILL + 0.02, head: HEAD, pane: [1.0, 2.66] as const, rim: 0.13, hex: C.door, edge: C.rubber, inner: C.door };
-  made.set(C, m = model([finish(section(0, C), (z) => z < CAB - SECTIONS[0].centre), finish(section(1, C))], bellows(SL79, ROWS, CEILING, { fold: '#4a5054', groove: '#15181a', floor: C.floor }, 11),
-    [leaf(-1, ROWS, HALF, door), leaf(1, ROWS, HALF, door)], shell(DESK)));
+  made.set(C, m = model([finish(section(0, C), (z) => z < CAB - SECTIONS[0].centre, weathered), finish(section(1, C), undefined, weathered)], bellows(SL79, ROWS, CEILING, { fold: '#4a5054', groove: '#15181a', floor: C.floor }, 11),
+    [leaf(-1, ROWS, HALF, door), leaf(1, ROWS, HALF, door)], shell(DESK), weathered));
   return m;
 }
 export const build = (): Model => paint(LATE);

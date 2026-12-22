@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Shapes } from '../world/traffic/models';
-import { BROW, COWL, end, FRONT, patch, REAR, shell, side, top } from './body';
+import { ARCH, AXLES, BOTTOM, BROW, COWL, end, FRONT, HUB, patch, REAR, shell, side, surround, top, WHEEL, wells } from './body';
 import { AMBER, BLACK, flank, glow, tail } from './livery';
 import { CarMirrors } from './mirrors';
 import type { Car } from './physics';
 
-const WHEEL = 0.335, AXLES = [-1.52, 1.48];
 const RUBBER = '#111315', DASH = '#25282c', PLASTIC = '#191b1e', CLOTH = '#2d3136', LINER = '#8d8f8c';
 /** Where the driver's eyes are. The wheel is on the left. */
 const SEAT = -0.41, EYE = new THREE.Vector3(SEAT, 1.5, -0.4);
@@ -48,13 +47,15 @@ export class CarModel {
     const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.15, shadowSide: THREE.DoubleSide }), dull = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
     const glass = new THREE.MeshStandardMaterial({ color: '#3b4c57', roughness: 0.12, metalness: 0.1 }), bright = new THREE.MeshBasicMaterial({ vertexColors: true });
 
-    mesh(this.outside, new Shapes().add(shell(), BLACK, [0, 0, 0], true).add(end(FRONT, true), '#0d0e10').add(end(REAR, false), BLACK).build(), paint, true).receiveShadow = true;
+    mesh(this.outside, new Shapes().add(shell(FRONT, REAR, false, true), BLACK, [0, 0, 0], true).add(surround(), BLACK, [0, 0, 0], true).add(end(FRONT, true), '#0d0e10').add(end(REAR, false), BLACK).build(), paint, true).receiveShadow = true;
     const windows = new Shapes().add(shell(COWL, BROW, true).translate(0, 0.004, -0.002), '#fff', [0, 0, 0], true);
     for (const x of [1, -1] as const) windows.add(patch(x, -1.42, -0.2, () => 1.1, (z) => Math.min(1.68, 1.1 + (z + 1.42) * 1.05), 0.006), '#fff', [0, 0, 0], true);
     mesh(this.outside, windows.build(), glass);
+    // The side graphics, clear over the wheel openings.
+    const from = -1.96, to = REAR - 0.012, holes = AXLES.map((z) => ({ along: (z - from) / (to - from), up: (HUB - 0.32) / 1.4, wide: (ARCH + 0.01) / (to - from), high: (ARCH + 0.01) / 1.4 }));
     for (const x of [1, -1] as const) {
-      const decal = new THREE.MeshStandardMaterial({ map: flank(x > 0 ? 'right' : 'left'), transparent: true, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1 });
-      mesh(this.outside, patch(x, -1.96, REAR - 0.012, () => 0.32, () => 1.72), decal).receiveShadow = true;
+      const decal = new THREE.MeshStandardMaterial({ map: flank(x > 0 ? 'right' : 'left', holes), transparent: true, alphaTest: 0.02, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1 });
+      mesh(this.outside, patch(x, from, to, () => 0.32, () => 1.72), decal).receiveShadow = true;
     }
     mesh(this.outside, new THREE.PlaneGeometry(1.7, 1.45).translate(0, 1.07, REAR + 0.006), new THREE.MeshStandardMaterial({ map: tail(), transparent: true, roughness: 0.45 })).receiveShadow = true;
     mesh(this.outside, trim(), dull, true);
@@ -244,22 +245,23 @@ function lamp(x: number, lit?: (w: number, h: number, on: THREE.Matrix4, dy?: nu
   }
 }
 
-/** Bumpers, arches, mirrors, plates and door lines. */
+const FLARE = 0.06, dip = Math.asin((HUB - BOTTOM) / (ARCH + FLARE));
+/** Where a door line can start: at the sill, or over the flare of a wheel. */
+const over = (z: number) => Math.max(0.32, ...AXLES.map((a) => (Math.abs(z - a) < ARCH + FLARE ? HUB + Math.sqrt((ARCH + FLARE) ** 2 - (z - a) ** 2) + 0.005 : 0)));
+/** Bumpers, wheel wells and their flares, mirrors, plates and door lines. */
 function trim(): THREE.BufferGeometry {
-  const s = new Shapes();
+  const s = new Shapes().add(wells(), '#060708', [0, 0, 0], true);
   s.box(1.3, 0.2, 0.05, '#0b0c0e', [0, 0.42, -2.475]).box(0.98, 0.1, 0.05, '#2b2f33', [0, 0.68, -2.47]);
   for (const x of [-1, 1]) lamp(x, undefined, s);
   s.box(1.84, 0.13, 0.1, PLASTIC, [0, 0.36, 2.48]).box(1.5, 0.06, 0.08, '#2a2d31', [0, 0.44, 2.49]);
   for (const x of [1, -1] as const) {
     for (const z of AXLES) {
-      s.add(new THREE.CylinderGeometry(0.41, 0.41, 0.02, 24).rotateZ(Math.PI / 2), '#08090a', [x * (side(z, 0.6) - 0.004), WHEEL + 0.02, z], true);
-      // A black plastic flare round the top of each arch, standing just off the paint, so the tyre sits in an opening instead
-      // of on the side graphics, which would otherwise run down to it (the orange at the back).
-      const flare = new THREE.RingGeometry(0.37, 0.44, 24, 1, -0.12, Math.PI + 0.24).rotateY(x * Math.PI / 2);
-      s.add(flare, '#141517', [x * (side(z, 0.6) + 0.018), WHEEL + 0.02, z]);
+      // A black plastic flare round each opening, standing just off the paint, down to the sill.
+      const flare = new THREE.RingGeometry(ARCH, ARCH + FLARE, 32, 1, -dip, Math.PI + 2 * dip).rotateY(x * Math.PI / 2);
+      s.add(flare, '#141517', [x * (side(z, 0.6) + 0.018), HUB, z]);
     }
     s.box(0.02, 0.03, 0.14, '#3a3e43', [x * 0.97, 1.0, -0.36]).box(0.02, 0.03, 0.14, '#3a3e43', [x * 0.972, 1.0, 0.08]); // door handles
-    for (const z of [-1.45, -0.12, 1.02]) s.add(patch(x, z, z + 0.012, () => 0.32, () => Math.min(1.72, top(z) - 0.12), 0.006), '#000');
+    for (const z of [-1.45, -0.12, 1.02]) s.add(patch(x, z, z + 0.012, () => over(z), () => Math.min(1.72, top(z) - 0.12), 0.006), '#000');
     s.add(patch(x, -0.1, 2.3, () => 1.71, () => 1.725, 0.007), '#000'); // the rail of the sliding door
     mirrorCase(s, x);
   }

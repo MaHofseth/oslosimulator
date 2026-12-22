@@ -3,10 +3,11 @@ import type { Base } from './car/bases';
 import type { Link, NetworkData } from './map';
 import { along, lineOf, nearest, siteOf, step, type CarShift } from './pick';
 import type { Place } from './sim/travel';
+import { METRO_PLAN } from './sim/metroplan';
 import type { Mode } from './sim/types';
 
 /** Line colours as tagged on the OpenStreetMap route relations. A line that is not listed gets the interface accent. */
-const COLORS: Record<string, string> = { 11: '#82c341', 12: '#a066aa', 13: '#00b26b', 15: '#82c341', 17: '#ed1b2f', 18: '#fdb913', 19: '#f7942a' };
+const COLORS: Record<string, string> = { 11: '#82c341', 12: '#a066aa', 13: '#00b26b', 15: '#82c341', 17: '#ed1b2f', 18: '#fdb913', 19: '#f7942a', ...Object.fromEntries(METRO_PLAN.map((l) => [l.id, l.color])) };
 export const ACCENT = '#5aa9e6';
 /** The metro's track on the map, and its colour in the menu. */
 export const METRO = '#f08a3c';
@@ -204,7 +205,7 @@ export class NetworkMap {
     const at = this.spots[i], { width: w } = this.svg.getBoundingClientRect();
     this.svg.style.cursor = this.hover >= 0 ? 'pointer' : '';
     if (!at) return void (this.tip.innerHTML = '');
-    const stop = this.stops[i], name = stop?.name ?? this.pins[i - this.stops.length].name, lines = stop ? this.lines[i].join(' ') || (this.metro ? '' : 'no line') : ''; // the metro has no lines yet
+    const stop = this.stops[i], name = stop?.name ?? this.pins[i - this.stops.length].name, lines = stop ? this.lines[i].join(' ') || (this.metro ? '' : 'no line') : ''; // the metro's stations still to come have no line
     const size = (text: string, font: string) => { this.text.font = `${font} "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif`; return this.text.measureText(text).width; };
     const a = size(name, '600 15px'), b = lines ? size(lines, '500 13px') + 10 : 0, width = a + b + 20, gap = stop ? 14 : 18;
     const x = Math.max(4, Math.min(w - width - 4, at.x - width / 2)), y = at.y - gap - 28 < 4 ? at.y + gap : at.y - gap - 28;

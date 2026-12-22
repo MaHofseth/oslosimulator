@@ -1,5 +1,6 @@
 import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
+import { lay } from '../steps';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
@@ -85,7 +86,7 @@ export class Bislett implements Area {
   private *gather(work: Work, into: THREE.Group, plants: THREE.Group, shadow: boolean, walls?: THREE.Mesh): Generator<void> {
     const found = new Map<Skin, THREE.BufferGeometry[]>(), solid = new Town();
     for (const b of work) {
-      if (b) { solid.solid.push(...b.solid); for (const layer of LAYERS) if (b.has(layer)) { if (b.summer) { plants.add(new THREE.Mesh(b.geometry(layer), this.mat![b.skin(layer)])); continue; } const m = b.skin(layer); found.set(m, [...(found.get(m) ?? []), b.geometry(layer)]); yield; } }
+      if (b) { solid.solid.push(...b.solid); lay(b.flightsIn()); for (const layer of LAYERS) if (b.has(layer)) { if (b.summer) { plants.add(new THREE.Mesh(b.geometry(layer), this.mat![b.skin(layer)])); continue; } const m = b.skin(layer); found.set(m, [...(found.get(m) ?? []), b.geometry(layer)]); yield; } }
       yield;
     }
     for (const [key, parts] of found) {

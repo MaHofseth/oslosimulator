@@ -73,7 +73,7 @@ export const windows = (): THREE.Texture => atlas((c) => {
 
 export const SIGN = {
   clock: cell(0, 0, 256, 256), small: cell(256, 0, 128, 128),
-  hall: cell(0, 256, 768, 96), station: cell(0, 352, 768, 96), gate: cell(0, 448, 512, 96), tower: cell(0, 544, 512, 80), flag: cell(512, 448, 220, 160),
+  hall: cell(0, 256, 768, 96), station: cell(0, 352, 768, 96), gate: cell(0, 448, 512, 96), tower: cell(0, 544, 512, 80), flag: cell(512, 448, 220, 160), amerika: cell(0, 640, 768, 80),
 };
 /** Letters and clock faces. The same picture lights them up a little. */
 export const signs = (): THREE.Texture => atlas((c) => {
@@ -102,6 +102,7 @@ export const signs = (): THREE.Texture => atlas((c) => {
   word('Oslo Sentralstasjon', 0, 352, 768, 96, '600 74px Helvetica, Arial, sans-serif', '#f4f1ea');
   word('BYPORTEN', 0, 448, 512, 96, '700 84px Helvetica, Arial, sans-serif', '#f4f4ee');
   word('TRAFIKANTEN', 0, 544, 512, 80, '700 68px Helvetica, Arial, sans-serif', '#f4f1ea');
+  word('AMERIKALINJEN', 0, 640, 768, 80, '600 62px Georgia, serif', '#ece6d6');
   // National flag on the pole by the steps, 22:16.
   c.fillStyle = '#ba0c2f'; c.fillRect(512, 448, 220, 160);
   c.fillStyle = '#ffffff'; c.fillRect(572, 448, 40, 160); c.fillRect(512, 508, 220, 40);

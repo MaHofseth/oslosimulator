@@ -1,6 +1,7 @@
 import { flood } from '../../shade/flood';
 import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
+import { lay } from '../steps';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
@@ -81,6 +82,7 @@ export class KarlJohan implements Area {
       turned.makeRotationY(at.turn).setPosition(at.x, 0, at.z);
       for (const layer of LAYERS) if (works.has(layer)) { const m = works.material(layer); found.set(m, [...(found.get(m) ?? []), works.geometry(layer).applyMatrix4(turned)]); }
       if (works.solid.length) { const solid = new THREE.Mesh(works.collider().applyMatrix4(turned)); solid.updateMatrixWorld(); this.solids.push(solid); }
+      lay(works.flightsIn(turned));
     }
     for (const [key, parts] of found) {
       const mesh = new THREE.Mesh(mergeGeometries(parts), this.mat[key]);

@@ -66,13 +66,16 @@ export class Stops {
   private weather: Weather = 'clear';
   private last = new THREE.Vector3(Infinity, 0, 0);
   private clock = 0;
+  /** The metro's platforms that the scenery builds by hand: people wait there too, once the ground under them is known. */
+  private later: Platform[] = [];
+  private tried = 0;
 
   constructor(net: NetworkData) {
     this.platforms = layout(net);
     const atlas = new Atlas(), solid = this.paving(), glass = this.panes();
     const groups = new Map<string, Platform[]>();
     for (const p of this.platforms) {
-      if (p.site.own) continue; // the scenery has built this one, where it models a metro station by hand
+      if (p.site.own) { this.later.push(p); continue; } // the scenery has built this one, where it models a metro station by hand
       const m = middle(p), key = `${Math.floor(m.x / AREA)}_${Math.floor(m.z / AREA)}`;
       groups.set(key, [...(groups.get(key) ?? []), p]);
     }
@@ -132,6 +135,7 @@ export class Stops {
     dt ??= Math.min(0.1, Math.max(0, now - this.clock));
     this.clock = now; this.car = car;
     this.wardrobe.time.value = (this.wardrobe.time.value + dt) % 10000;
+    if (this.later.length && now >= this.tried) { this.tried = now + 1; this.later = this.later.filter((p) => !this.own(p, camera, waiting)); }
     for (let i = 0; i < this.since.length; i++) this.since[i] += dt;
     const jumped = camera.distanceTo(this.last) > 300; // a new shift somewhere else. Changing cameras moves less than this
     if (jumped) this.overshoot = 0;
@@ -187,6 +191,34 @@ export class Stops {
       for (const p of b.places) p.p.slots.forEach((s, i) => { if (p.here[i]) b.crowd.add(p.folk, i, s.x, s.y, s.z, s.yaw); });
       b.crowd.end();
     }
+  }
+
+  /**
+   * People on a platform the scenery has built: they stand where its floor is about as high as the platform would be, lifted
+   * onto it. Says whether that is settled, one way or the other; not while the ground there is still being made.
+   */
+  private own(p: Platform, camera: THREE.Vector3, waiting: (site: number) => number): boolean {
+    const m = middle(p);
+    if (Math.hypot(m.x - camera.x, m.z - camera.z) > 350) return false;
+    const off = p.slots.map((s) => { const g = this.ground(s.x, s.z, s.y + 0.1); return g === undefined ? undefined : g - s.y; });
+    if (off.filter((d) => d === undefined).length > off.length / 3) return false;
+    const near = off.filter((d): d is number => d !== undefined && Math.abs(d) < 0.3).sort((a, b) => a - b);
+    if (near.length < 4) return true; // nothing there to stand on
+    const lift = near[near.length >> 1], kept = p.slots.flatMap((s, i) => (off[i] !== undefined && Math.abs(off[i]! - lift) < 0.12 ? [{ ...s, y: s.y + off[i]! }] : []));
+    if (kept.length < 4) return true;
+    const q: Platform = { ...p, runs: p.runs.map((r) => r.map((s) => ({ ...s, h: s.h + lift }))), items: [], slots: kept };
+    const origin = new THREE.Vector3(Math.round(m.x), Math.round(m.y), Math.round(m.z)), sphere = new THREE.Sphere().setFromPoints(kept.map((s) => new THREE.Vector3(s.x - origin.x, s.y - origin.y, s.z - origin.z)));
+    sphere.radius += 2;
+    const crowd = new Crowd(this.wardrobe, kept.length, origin, sphere), group = new THREE.Group();
+    group.add(crowd.mesh);
+    crowd.mesh.updateMatrix(); crowd.mesh.matrixAutoUpdate = false;
+    const block: Block = { group, sphere: new THREE.Sphere(sphere.center.clone().add(origin), sphere.radius), crowd, places: [], stale: true };
+    const place: Place = { p: q, folk: new Folk(kept, p.site.id), area: block, x: m.x, z: m.z, here: new Uint8Array(kept.length), walkers: [], boarding: false, shown: -1 };
+    place.folk.dress(this.weather);
+    this.fill(place, Math.min(kept.length, Math.max(0, Math.round(waiting(p.site.id)) || 0)));
+    block.places.push(place); this.places.push(place); this.blocks.push(block);
+    this.group.add(group);
+    return true;
   }
 
   private fill(p: Place, count: number): void {
@@ -249,8 +281,13 @@ export class Stops {
   }
   /** The height under somebody who comes or goes: up the ramp, and of the street beyond it. */
   private tread(p: Platform, q: number, x: number, z: number): number {
-    const a = point(p, q); if (q >= a.from && q <= a.to) return a.y;
+    const a = point(p, q); if (q >= a.from && q <= a.to) return this.built(p, x, z, a.y);
     const h = this.ground(x, z, a.y); return h !== undefined && Math.abs(h - a.y) < 1.2 ? h : a.y;
+  }
+  /** On a platform the scenery has built, its own floor, which need not slope quite as the track does. */
+  private built(p: Platform, x: number, z: number, y: number): number {
+    if (!p.site.own) return y;
+    const h = this.ground(x, z, y); return h !== undefined && Math.abs(h - y) < 0.25 ? h : y;
   }
   /** Says whether they are still to be seen. A few metres past the end of the platform they are gone. */
   private walkAway(l: Leaver, dt: number): boolean {
@@ -291,7 +328,7 @@ export class Stops {
           w.y += (this.tread(p.p, q, w.x, w.z) - w.y) * Math.min(1, dt * 9); w.street = q < s.q + 2;
         } else { // platforms slope: what counts is where they are, and not where they stood or will stand
           const s = point(p.p, slot.q), o = (w.x - slot.x) * s.tx + (w.z - slot.z) * s.tz, own = Math.hypot(w.x - slot.x, w.z - slot.z) < 1.5 ? slot.y - s.y : 0;
-          w.y += (point(p.p, slot.q + o).y + own - w.y) * Math.min(1, dt * 6);
+          w.y += (this.built(p.p, w.x, w.z, point(p.p, slot.q + o).y + own) - w.y) * Math.min(1, dt * 6);
         }
         face = Math.atan2(-dx, -dz);
         w.stride += dt * 8;

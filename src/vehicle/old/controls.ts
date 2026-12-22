@@ -9,6 +9,7 @@ import type { Controls } from '../kinds';
 import { at } from '../mesh';
 import { canvasTexture } from '../signs';
 import { sl18 } from '../sl18';
+import { CAB_SKY, CAB_SUN } from './body';
 import { LIVE, PAGE, SLOW, lever, spot, type DeskPlan } from './desk';
 import { paintGauges, paintPage, paintRadio, radioKey } from './print';
 import { blindGeometry, blocked, capRect, detail, glassOf, printed } from './shell';
@@ -55,7 +56,7 @@ export class Desk implements Controls {
       { action: 'KeyX', label: 'Nøytral: let it roll (X)', m: spot(plan.faces[neutral.face], neutral.u, neutral.v), half: new THREE.Vector3(0.016, 0.016, 0.006) },
       ...(added ? [{ action: 'cab:times', label: plan.screen?.label ?? 'Radio: the line, the next stops and how late you are', m: added.m, half: new THREE.Vector3(added.w / 2, added.h / 2, 0.003) }] : []),
     ];
-    const { envMap } = sl18().material.paint, { knobs, caps, faces, live, slow, mirror: pictures } = this.parts, inside = <M extends THREE.Material>(m: M) => (plan.indoors ? indoors(m, plan.indoors) : m);
+    const { envMap } = sl18().material.paint, { knobs, caps, faces, live, slow, mirror: pictures } = this.parts, inside = <M extends THREE.Material>(m: M) => (plan.indoors ? indoors(m, plan.indoors) : indoors(m, CAB_SUN, CAB_SKY));
     this.materials = {
       knobs: inside(duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, envMap, envMapIntensity: 0.3 }))), faces: inside(duskOn(new THREE.MeshStandardMaterial({ map: this.page.texture, roughness: 0.62, envMap, envMapIntensity: 0.16 }))),
       live: new THREE.MeshBasicMaterial({ map: this.live.texture, toneMapped: false, fog: false }), slow: new THREE.MeshBasicMaterial({ map: this.slow.texture, toneMapped: false, fog: false }),

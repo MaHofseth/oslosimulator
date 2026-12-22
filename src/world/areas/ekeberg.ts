@@ -1,5 +1,6 @@
 import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
+import { lay } from '../steps';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
@@ -167,6 +168,7 @@ export class Ekeberg implements Area {
       turned.makeRotationY(at.turn).setPosition(at.x, 0, at.z); yield;
       for (const [name, g] of b.pieces()) { const skin = p.low && name === 'top' ? 'stone' : name; found.set(skin, [...(found.get(skin) ?? []), g.applyMatrix4(turned)]); }
       if (b.solid.length) { const g = b.collider().applyMatrix4(turned); for (const n of g.attributes.position.array) solid.push(n); }
+      lay(b.flightsIn(turned));
       yield;
     }
     if (solid.length) p.solid.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(solid, 3));

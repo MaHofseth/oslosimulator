@@ -12,11 +12,13 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { LINES, lineFile } from '../src/shop/lines.ts';
 import { voiceFile } from '../src/voicefile.ts';
+import { metroEnds } from '../src/sim/metroplan.ts';
 
 const { PIPER } = process.env, OUT = 'public/voice', ANNOUNCER = '3', ASSISTANT = '8', BOSS = '6'; // KON, KMN and MON
 if (!PIPER) throw new Error('Say where Piper is: PIPER=<folder> npm run voice');
 const net = JSON.parse(readFileSync('public/map/network.json', 'utf8'));
-const names = new Set(net.stops.map((s) => s.name)), ends = new Set(net.lines.flatMap((l) => l.dirs.map((d) => net.stops[d.stops.at(-1)].name)));
+// The metro's lines are laid when the game loads (src/sim/metrolines.ts), so their ends come from the plan.
+const names = new Set(net.stops.map((s) => s.name)), ends = new Set([...net.lines.flatMap((l) => l.dirs.map((d) => net.stops[d.stops.at(-1)].name)), ...metroEnds()]);
 const texts = new Map();
 for (const n of names) texts.set(voiceFile(n, false), [`Neste stopp: ${n}.`, ANNOUNCER]);
 for (const n of ends) texts.set(voiceFile(n, true), [`${n}. Endestasjon.`, ANNOUNCER]);

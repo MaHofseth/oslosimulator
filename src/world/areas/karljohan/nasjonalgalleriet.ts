@@ -112,8 +112,10 @@ function stairs(b: Works): void {
   for (const u of [m - wide - 0.2, m + wide - 0.7]) { b.box('stone', [u, deep - 0.2, u + 0.9, deep + 0.75], PLINTH, PLINTH + 1.15, css, 1, false); b.box('stone', [u - 0.1, deep - 0.3, u + 1, deep + 0.85], PLINTH + 1.15, PLINTH + 1.4, DARK); }
   const face0: Face = { u: 0, v: deep, du: 1, dv: 0, len: 85 };
   b.panel('stone', face0, m - 0.9, m + 0.9, G + 0.3, PLINTH - 0.4, 0.04, '#8a4a2c'); // rusted gate under the terrace
+  b.flights.push({ foot: [[m - wide, PLINTH, deep + 0.5], [m + wide, PLINTH, deep + 0.5]], head: [[m - wide, PLINTH, 0], [m + wide, PLINTH, 0]], n: 1 }); // the terrace, to stand on
   for (const s of [-1, 1]) {
     const y0 = ground(s), n = 17, run = 5.4;
+    b.flights.push({ foot: [[m + s * (wide + run), y0, deep + 0.9], [m + s * (wide + run), y0, -0.3]], head: [[m + s * wide, y0 + (n * (PLINTH - y0)) / (n + 1), deep + 0.9], [m + s * wide, y0 + (n * (PLINTH - y0)) / (n + 1), -0.3]], n });
     for (let i = 0; i < n; i++) {
       const a = m + s * (wide + (run * i) / n), z = m + s * (wide + (run * (i + 1)) / n), h = PLINTH - ((PLINTH - y0) * (i + 1)) / (n + 1);
       b.box('stone', [Math.min(a, z), deep + 0.9, Math.max(a, z), -0.3], y0 - 1.5, h, css, 0.95, false);

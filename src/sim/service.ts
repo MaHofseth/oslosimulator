@@ -1,5 +1,6 @@
 import type { Link, StopSite } from '../map';
 import { buildTimetable } from './autopilot';
+import { metroBlocks, type MetroAspect } from './metroblocks';
 import { same, type Network } from './network';
 import { RailPath, type Facing } from './railpath';
 import { SHUNTING, Tram, TRAM, type Drive, type Weather } from './tram';
@@ -82,6 +83,8 @@ export class Service {
   private doneTo = -Infinity;
   /** Signals the tram has called: seconds since, and the aspect shown. */
   private called = new Map<number, { for: number; aspect: Aspect }>();
+  /** The metro's signals ahead, as last seen before the front passed them. */
+  private seen = new Map<number, MetroAspect>();
   /** Passengers a stop has when full, when it was last emptied, and how many were shut out then. */
   private crowds = new Map<number, { full: number; since: number; left: number }>();
   /** Everybody who got on and off so far, for whoever draws them. */
@@ -149,9 +152,11 @@ export class Service {
     const done = Math.max(0, Math.min(1, (this.tram.s - a) / (this.route[this.next].s - a || 1)));
     return this.time - (from + (due - from) * done);
   }
+  /** The next signal ahead. On the metro its `index` is below nought: -1 is the first of metroBlocks(network).signals. */
   get nextSignal(): { s: number; aspect: Aspect; index: number } | undefined {
     if (this.loose) return undefined;
-    const g = this.path.signals.find((x) => x.s >= this.tram.s - 0.5);
+    const g = this.path.signals.find((x) => x.s >= this.tram.s - 0.5), m = this.path.metro.find((x) => x.s > this.tram.s); // once past, its block holds this train itself
+    if (m && (!g || m.s < g.s)) return { s: m.s, index: -1 - m.index, aspect: metroBlocks(this.network).aspect(m.index) === 'stop' ? 'stop' : 'go' };
     return g && { s: g.s, index: g.index, aspect: this.signalAspect(g.index) };
   }
   /** Opening the doors here and now would serve the next stop. */
@@ -224,7 +229,7 @@ export class Service {
     this.halt = undefined;
     this.path.reverse(tram.s, tram.type.length);
     tram.setNotch(-5);
-    this.called.clear();
+    this.called.clear(); this.seen.clear();
     this.doneTo = -Infinity;
     return true;
   }
@@ -245,7 +250,7 @@ export class Service {
     this.loose = undefined;
     this.path.place(start, front, route);
     tram.park(front);
-    this.called.clear();
+    this.called.clear(); this.seen.clear();
     this.halt = undefined;
     this.boarding = this.speedingFor = 0;
     this.roughCooldown = 5;
@@ -260,7 +265,7 @@ export class Service {
     if (tram.doorsOpen) this.toggleDoors();
     tram.emergency = tram.farebrems = this.stopRequested = false;
     tram.setNotch(0);
-    this.called.clear();
+    this.called.clear(); this.seen.clear();
     this.loose = loose;
     this.path.elsewhere = (s) => loose.pose(tram.s - s);
   }
@@ -385,6 +390,7 @@ export class Service {
     path.release(from - tram.type.length, tram.s - tram.type.length, tram.s);
     if (path.detour && tram.s > path.detour.s) this.leaveLine();
     this.stepSignals(dt, from);
+    this.stepMetro(from);
 
     // Only a line has stops that must be made; roaming past one is free.
     const stop = this.current;
@@ -436,6 +442,27 @@ export class Service {
 
   /** The aspect of a signal this tram has called, if it has. */
   calledAspect(index: number): Aspect | undefined { return this.called.get(index)?.aspect; }
+
+  /**
+   * The metro's signals: one passed at stop costs as much as a tram signal, and the train protection stops the train
+   * with every brake there is. What counts is the aspect last seen before the front got there.
+   */
+  private stepMetro(from: number): void {
+    const { tram, seen } = this, blocks = metroBlocks(this.network);
+    for (const { index, s } of this.path.metro) {
+      if (s < from - 0.5) continue;
+      const ahead = s - tram.s;
+      if (ahead > CALL_RANGE) break;
+      if (ahead < -0.5) {
+        if ((seen.get(index) ?? blocks.aspect(index)) === 'stop') {
+          this.redsPassed++;
+          this.penalty('Passed a signal at stop', 50);
+          tram.emergency = true;
+        }
+        seen.delete(index);
+      } else if (ahead > 0) seen.set(index, blocks.aspect(index));
+    }
+  }
 
   private stepSignals(dt: number, from: number): void {
     const { tram, called } = this, stop = this.current;

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { Built, Model } from '../kinds';
 import { Mesher, at, cell, loft } from '../mesh';
 import { SEAT_DEPTH, type Plan, type Seat } from '../plan';
+import { indoors } from '../../shade/dark';
 import { sl18 } from '../sl18';
 import type { Nose, Row } from './nose';
 
@@ -153,10 +154,23 @@ export function bellows(plan: Plan, rows: readonly Row[], ceiling: number, hex: 
  * Light baked into the paint, as the SL18 gets it from its rounded sides: sides darken towards the skirt, and what faces down
  * is in shadow. Without it a flat-sided tram is lit evenly from top to bottom and looks washed out next to the SL18.
  */
-const depth = (p: THREE.Vector3, n: THREE.Vector3): number => (n.y > 0.7 ? 1 : n.y < -0.5 ? 0.6 : 0.7 + 0.3 * Math.min(1, Math.max(0, (p.y - 0.3) / 2)) ** 0.7);
+export type Light = (p: THREE.Vector3, n: THREE.Vector3) => number;
+const depth: Light = (p, n) => (n.y > 0.7 ? 1 : n.y < -0.5 ? 0.6 : 0.7 + 0.3 * Math.min(1, Math.max(0, (p.y - 0.3) / 2)) ** 0.7);
+/**
+ * The same, stronger, for the SL79 and SL95, whose light blue sides are flat from end to end: more shade low down, where the
+ * street sees little sky, a shadow under the bend of the roof, and a roof that is not new. The light they are in is the same as
+ * the SL18's; only the paint has its shade drawn in.
+ */
+export const weathered: Light = (p, n) => {
+  if (n.y > 0.7) return 0.84; // the roof: grey with years of grime, and not a glare over the sides
+  if (n.y < -0.5) return 0.5;
+  const low = 0.56 + 0.44 * Math.min(1, Math.max(0, (p.y - 0.25) / 2.4)) ** 0.85;
+  const under = n.y < 0.15 && p.y > 3.05 && p.y < 3.32 ? 0.88 : 1; // the gutter's shadow along the top of the side
+  return low * under * (1 + 0.1 * Math.max(0, n.y)); // what turns up to the sky gets more of it
+};
 /** A finished section. The windows of the cab, where `cab` says so by z, are clearer than the tinted ones of the saloon. */
-export function finish(p: Parts, cab: (z: number) => boolean = () => false): Built {
-  return { paint: p.paint.shade(depth).build(), lit: p.lit.build(), glass: clear(p.glass.build(), cab), signs: p.signs.triangles ? p.signs.build() : undefined };
+export function finish(p: Parts, cab: (z: number) => boolean = () => false, light: Light = depth): Built {
+  return { paint: p.paint.shade(light).build(), lit: p.lit.build(), glass: clear(p.glass.build(), cab), signs: p.signs.triangles ? p.signs.build() : undefined };
 }
 function clear(g: THREE.BufferGeometry, cab: (z: number) => boolean): THREE.BufferGeometry {
   const { position, color } = g.attributes, rgba = new Float32Array(position.count * 4);
@@ -164,6 +178,16 @@ function clear(g: THREE.BufferGeometry, cab: (z: number) => boolean): THREE.Buff
   g.setAttribute('color', new THREE.BufferAttribute(rgba, 4));
   return g;
 }
-export function model(built: Built[], folds: THREE.BufferGeometry, leaves: { paint: Mesher; glass: Mesher }[], trim: Mesher): Model {
-  return { parts: built, bellows: folds, leaves: leaves.map((l) => ({ paint: l.paint.shade(depth).build(), glass: clear(l.glass.build(), () => false) })), wide: WIDE, trim: trim.build(), material: sl18().material };
+/**
+ * A tram put together. With `light` it is one of the older ones, and its cab gets less of the sun than the rest: from the
+ * driver's seat the first section is not drawn, so nothing else keeps the sun off the walls round the desk.
+ */
+export function model(built: Built[], folds: THREE.BufferGeometry, leaves: { paint: Mesher; glass: Mesher }[], trim: Mesher, light?: Light): Model {
+  const { material } = sl18();
+  return { parts: built, bellows: folds, leaves: leaves.map((l) => ({ paint: l.paint.shade(light ?? depth).build(), glass: clear(l.glass.build(), () => false) })), wide: WIDE, trim: trim.build(), material: light ? { ...material, trim: inCab() } : material };
 }
+/** The share of the sun that gets into an older tram's cab, through its windows, more than into the MX3000's with its smaller glass; and of the sky, which its roof keeps off the walls. */
+export const CAB_SUN = 0.42, CAB_SKY = 0.62;
+let cabMaterial: THREE.MeshStandardMaterial | undefined;
+/** As the SL18's trim, whose colour the cab light turns up, but indoors. */
+const inCab = () => (cabMaterial ??= indoors(Object.assign(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), { color: sl18().material.trim.color }), CAB_SUN, CAB_SKY));

@@ -1,7 +1,8 @@
 // The Oslo Metro (T-banen) as track of its own (docs/metro-plan.md, step 3): which OSM ways, which way trains run on them, and the stations.
 import { Run, ahead, other } from './track.mjs';
 import { placeStop } from './railway.mjs';
-import { underground } from './osm.mjs';
+import { area, inside, underground } from './osm.mjs';
+import { existsSync, readFileSync } from 'node:fs';
 
 /** Where the metro is laid from: the shared tunnel under the city. Everything that hangs together with it in the tiles comes along. */
 const SEED = 'Fellestunnelen';
@@ -152,6 +153,28 @@ export function metroDirections(edges) {
       if (want) { e.way = want; changed = true; }
     }
   }
+  // A train cannot turn round where two pieces of plain track meet, so every piece from one set of points to the next runs the same way: the
+  // way most of their length runs. Short bridges by Berg that OSM gives the wrong way, and a piece west of Majorstuen where the track
+  // beside it is the line parting, are turned round.
+  const ends = new Map();
+  for (const i of own) for (const n of [edges[i].a, edges[i].b]) ends.set(n, [...(ends.get(n) ?? []), i]);
+  const plain = (n) => ends.get(n).length === 2 && !ends.get(n).some((i) => crossover(edges[i]));
+  const seen = new Set();
+  for (const i of own) {
+    if (seen.has(i) || crossover(edges[i])) continue;
+    const run = [[i, 1]]; // pieces, each +1 where it points from a to b of the first
+    seen.add(i);
+    for (const [start, sign] of [[edges[i].b, 1], [edges[i].a, -1]]) {
+      for (let n = start, at = i; plain(n);) {
+        const j = ends.get(n).find((k) => k !== at);
+        if (j === undefined || seen.has(j)) break;
+        run.push([j, edges[j].a === n ? sign : -sign]); seen.add(j);
+        at = j; n = edges[j].a === n ? edges[j].b : edges[j].a;
+      }
+    }
+    const way = Math.sign(run.reduce((v, [j, s]) => v + edges[j].length * edges[j].way * s, 0));
+    if (way) for (const [j, s] of run) if (edges[j].way === -way * s) edges[j].way = way * s;
+  }
 }
 
 /** Where a platform reaches along a run, as placeStop in railway.mjs finds it. */
@@ -289,10 +312,23 @@ export const UNDER = 10;
 /** The gradient on the way down to such a crossing and up from it, as on the rest of the metro. */
 const DOWN = 0.04;
 /**
+ * The same where main lines cross close by their junctions, north of Carl Berners plass (the Ring under Grorudbanen) and where Lørenbanen
+ * leaves the Ring (under both its tracks): there is no room for more than the steepest the metro climbs elsewhere, a little under the 7 %
+ * the heights are solved to (maxGrade in tools/build-map.mjs).
+ */
+const STEEP = 0.06;
+/**
+ * Stations that lie no higher than a height of their own: every tunnel sample within `r` of `at`, and the track on either way no higher than
+ * a ramp up from there at `slope`. Løren comes straight after Lørenbanen has gone under the Ring: as high as the land over it would have it
+ * (91 m) the way up from under the Ring would be too steep, and so would the crossover west of its platforms, which joins the track on its
+ * way up to the other.
+ */
+export const LEVEL = [{ name: 'Løren', at: [3483, -1265], r: 75, y: 81, slope: 0.02 }];
+/**
  * Where one metro tunnel crosses under another, as OSM's layers have it (the turning loop at Stortinget goes down on a slope and passes under
  * the main tracks), but the heights solved so far leave their tubes in each other, the lower track is pinned: `UNDER` metres under the upper for `reach` metres either
- * side of the crossing, and from there up at `DOWN` until it meets its heights as they were.
- * Samples right by other track that is not pinned are left alone, as a pin holds whatever track lies at its place.
+ * side of the crossing, and from there up at `DOWN` (`STEEP` on the main lines) until it meets its heights as they were.
+ * Samples right by other track are left alone, unless it is pinned to the same height, as a pin holds whatever track lies at its place.
  */
 export function beneath(edges, reach = 20) {
   const box = edges.map((e) => { const xs = e.xz.map((p) => p[0]), zs = e.xz.map((p) => p[1]); return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]; });
@@ -306,7 +342,20 @@ export function beneath(edges, reach = 20) {
     e.segs.forEach((s, k) => { const [a, b] = [e.pts[k], e.pts[k + 1]], d = Math.hypot((a[0] + b[0]) / 2 - x, (a[1] + b[1]) / 2 - z); if (d < best.d) best = { d, s: s.way.tags.service }; });
     return best.s === 'crossover';
   };
-  const step = (e) => e.length / (e.xz.length - 1), want = edges.map((e) => e.y.map(() => Infinity)), notes = [];
+  const step = (e) => e.length / (e.xz.length - 1), cones = [], notes = [];
+  /** Metres along the track from the nearest of some places on it (edge, metres along), to every tunnel sample less than `far` from them. */
+  const spread = (from, far) => {
+    const dist = new Map(), queue = [], on = new Map();
+    const reach = (n, d) => { if (d < Math.min(dist.get(n) ?? Infinity, far)) { dist.set(n, d); queue.push(n); } };
+    for (const [k, s] of from) { reach(edges[k].a, s); reach(edges[k].b, edges[k].length - s); on.set(k, [...(on.get(k) ?? []), s]); }
+    while (queue.length) { const n = queue.shift(); for (const g of edges) for (const [end, there] of [[g.a, g.b], [g.b, g.a]]) if (end === n) reach(there, dist.get(n) + g.length); }
+    return edges.map((g, k) => g.y.map((_, m) => {
+      if (!g.tunnel) return Infinity;
+      const s = m * step(g);
+      return Math.min((dist.get(g.a) ?? Infinity) + s, (dist.get(g.b) ?? Infinity) + g.length - s, ...(on.get(k) ?? []).map((o) => Math.abs(s - o)));
+    }));
+  };
+  let want = edges.map((e) => e.y.map(() => Infinity));
   edges.forEach((e, i) => {
     if (!e.tunnel) return;
     edges.forEach((f, j) => {
@@ -320,53 +369,202 @@ export function beneath(edges, reach = 20) {
         const at = [p[0] + t * ux, p[1] + t * uz], upper = f.y[b - 1] + u * (f.y[b] - f.y[b - 1]), lower = e.y[a - 1] + t * (e.y[a] - e.y[a - 1]);
         const ends = [e.xz[0], e.xz.at(-1), f.xz[0], f.xz.at(-1)].some(([x, z]) => Math.hypot(x - at[0], z - at[1]) < 15); // where they part, at points
         if (ends || layer(e, at) >= layer(f, at) || upper - lower >= UNDER) continue;
-        // Only the turning loop for now: the main lines that cross at Carl Berners plass would need steeper ramps than the metro has elsewhere.
-        if (!loop(e, at)) { notes.push(`metro: track under track at ${at.map(Math.round)}, only ${(upper - lower).toFixed(1)} m apart`); continue; }
+        const slope = loop(e, at) ? DOWN : STEEP;
         notes.push(`metro: track under track at ${at.map(Math.round)}, ${(upper - lower).toFixed(1)} m apart, laid ${UNDER} m under`);
-        // Metres along the track from the crossing, to every sample near enough to matter.
-        const far = reach + 400, mid = (a - 1 + t) * step(e), dist = new Map([[e.a, mid], [e.b, e.length - mid]]), queue = [e.a, e.b];
-        while (queue.length) {
-          const n = queue.shift();
-          for (const g of edges) for (const [end, there] of [[g.a, g.b], [g.b, g.a]]) if (end === n && dist.get(n) + g.length < Math.min(dist.get(there) ?? Infinity, far)) { dist.set(there, dist.get(n) + g.length); queue.push(there); }
-        }
-        edges.forEach((g, k) => g.y.forEach((_, m) => {
-          const d = Math.min(k === i ? Math.abs(m * step(g) - mid) : Infinity, ...[[g.a, m * step(g)], [g.b, g.length - m * step(g)]].map(([n, o]) => (dist.get(n) ?? Infinity) + o));
-          if (d < far && g.tunnel) want[k][m] = Math.min(want[k][m], upper - UNDER + DOWN * Math.max(0, d - reach));
-        }));
+        const far = reach + 400;
+        cones.push({ j, b, upper, slope, d: spread([[i, (a - 1 + t) * step(e)]], far), far });
       }
     });
   });
-  // Pins where the way down lies under the heights as they are, and no other track is in the way.
+  // The upper track may be on its way down to a crossing of its own (the Ring from under Grorudbanen, over Lørenbanen): the lower goes under
+  // it as it will lie, which a few rounds settle.
+  const levels = LEVEL.map(({ at: [cx, cz], r, y, slope }) => {
+    const inside = edges.flatMap((g, k) => (g.tunnel ? g.xz.flatMap(([x, z], m) => (Math.hypot(x - cx, z - cz) < r ? [[k, m * step(g)]] : [])) : []));
+    return spread(inside, 450).map((row) => row.map((v) => (v < 450 ? y + slope * v : Infinity)));
+  });
+  for (let round = 0; round < 4; round++) {
+    const next = edges.map((e, k) => e.y.map((_, m) => Math.min(...levels.map((l) => l[k][m]))));
+    for (const { j, b, upper, slope, d, far } of cones) {
+      const top = Math.min(upper, want[j][b - 1], want[j][b]);
+      d.forEach((row, k) => row.forEach((v, m) => { if (v < far) next[k][m] = Math.min(next[k][m], top - UNDER + slope * Math.max(0, v - reach)); }));
+    }
+    want = next;
+  }
+  // Pins where the way down lies under the heights as they are, and no other track is in the way: where a track that is pinned itself, by
+  // another crossing, passes over (the Ring over Lørenbanen, on its way down from under Grorudbanen), it is in the way all the same.
   const pinned = edges.map((g, k) => g.y.map((y, m) => want[k][m] < y - 0.05)), pins = [];
   edges.forEach((g, k) => g.xz.forEach(([x, z], m) => {
     if (!pinned[k][m]) return;
-    const clash = edges.some((h, j) => j !== k && h.xz.some(([p, q], o) => !pinned[j][o] && Math.abs(p - x) < 1.5 && Math.abs(q - z) < 1.5));
+    const clash = edges.some((h, j) => j !== k && h.xz.some(([p, q], o) => (!pinned[j][o] || Math.abs(want[j][o] - want[k][m]) > 0.5) && Math.abs(p - x) < 1.5 && Math.abs(q - z) < 1.5));
     if (!clash) pins.push([x, z, want[k][m], true]);
   }));
   return { pins, notes };
 }
 
 /**
- * Røabanen (line 2) from the portal at Volvat out past Smestad runs in a cutting between concrete walls, some metres under the ground beside it,
- * with no level crossings: roads go over it on bridges, as at Skøyenveien, and over the junction at Smestad (docs/metro-plan.md). `ways` is
- * the westbound track the stretch is measured along, from the east end of the tunnel out of Majorstuen; the cutting begins at the end of the
- * first, and is kept deep as far as the end of the third, past Smestad, from where it climbs back to the track as it was. `deep` is how far
- * the rails lie under the ground beside, `least` how far at least, `cover` the least ground over the tunnel's rails by Sørkedalsveien, where
- * the tube must stay under it (COVER in tools/world.mjs). Gradients stay under `grade`, at the stations under `flat`, and on the way back up
- * under `ramp`, a little steeper than the real line's 5 %, as it starts lower.
+ * Where one of the metro's tracks crosses over another in the open, and where a road crosses it on a bridge. The heights as solved would
+ * leave them on the level, as track.mjs pulls tracks that lie close together to one height. At Frøen Holmenkollbanen's inward track goes
+ * over both of Sognsvannsbanen's on a bridge, and west of Majorstuen Røabanen's goes over them and the Ring's: there the upper track is
+ * raised and the lower lowered, by `up` and the rest of what is missing of `gap` between their rails (the deck 0.9 m under the upper ones,
+ * DECK in src/world/tracks.ts, and 4.5 m for the train). Under a road's bridge the rails lie at least `room` under the underside of its deck,
+ * `top` being its surface over the track and `thick` the deck (`grade` and `reach` as for the others, if not GRADES'). Each change holds for `reach` metres along the track either way, and fades
+ * out as a cosine so that it adds no more than `grade` (`low` for the lower track) to the gradient. It never reaches the track the scenery
+ * draws, whose heights are its own. Kartverket's dtm1 has the rails under those roads 1 to 2.5 m lower than the 50 m grid would lay them.
+ * The two crossings of track over track are not drawn apart yet (`over` is empty): between Frøen and Majorstuen six tracks lie side by side,
+ * and with 5.6 m between the upper and the lower ones the land between them needs walls for some 200 m, which the scenery does not have.
+ * Their entries would be { name, at, up, grade, low }: at Frøen [-1055, -1810], 1.8, 0.025, 0.035; west of Majorstuen [-1032, -1643], 3, 0.045, 0.05.
  */
-export const CUTTING = { ways: [211735253, 4239723, 312668019, 312668016, 52003987], deep: 4.8, least: 4.3, cover: 7.9, grade: 0.04, flat: 0.012, ramp: 0.06 };
+export const GRADES = {
+  gap: 5.6, room: 4.6, reach: 18, grade: 0.025,
+  over: [],
+  roads: [
+    { name: 'Slemdalsveien at Frøen', at: [-1036, -1954], top: 62, thick: 0.5, grade: 0.02, reach: 12 }, // a thin slab, and a short dip, so that the street beside it does not drop like a stair
+    { name: 'Risløkkveien', at: [4600, -1136], top: 101.9, thick: 0.7 },
+    { name: 'Brobekkveien', at: [5565, -1680], top: 120.9, thick: 0.7 },
+    { name: 'The cycleway at Vollebekk', at: [5962, -2315], top: 138.3, thick: 0.5 },
+    { name: 'Linderudveien', at: [6238, -2541], top: 148.4, thick: 0.7 },
+    { name: 'Aasta Hansteens vei', at: [10642, -4811], top: 173.2, thick: 0.7 },
+  ],
+};
+
+/**
+ * The changes of GRADES, made to the solved heights of the metro's `edges` and its nodes (`nodeY`, by the edges' a and b) alike: a node lies
+ * as far along the track from a crossing whichever edge it is reached by. `own` tells the track the scenery draws. Returns notes.
+ */
+export function grades(edges, nodeY, own) {
+  const step = (e) => e.length / (e.xz.length - 1), notes = [];
+  const cross = (p, q, r, w) => { const ux = q[0] - p[0], uz = q[1] - p[1], vx = w[0] - r[0], vz = w[1] - r[1], den = ux * vz - uz * vx; if (Math.abs(den) < 1e-9) return; const t = ((r[0] - p[0]) * vz - (r[1] - p[1]) * vx) / den, u = ((r[0] - p[0]) * uz - (r[1] - p[1]) * ux) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [t, u] : undefined; };
+  /** Where two edges cross: metres along each, and the height of the rails of each there. */
+  const crossings = (e, f) => {
+    const out = [], lerp = (y, k, t) => y[k - 1] + (y[k] - y[k - 1]) * t;
+    for (let k = 1; k < e.xz.length; k++) for (let j = 1; j < f.xz.length; j++) { const c = cross(e.xz[k - 1], e.xz[k], f.xz[j - 1], f.xz[j]); if (c) out.push({ se: (k - 1 + c[0]) * step(e), ye: lerp(e.y, k, c[0]), sf: (j - 1 + c[1]) * step(f), yf: lerp(f.y, j, c[1]), x: e.xz[k][0], z: e.xz[k][1] }); }
+    return out;
+  };
+  /** Metres along the track from a place on an edge to every sample and node, as far as `far`. */
+  const spread = (i, s, far) => {
+    const dist = new Map(), queue = [];
+    const reach = (n, d) => { if (d < Math.min(dist.get(n) ?? Infinity, far)) { dist.set(n, d); queue.push(n); } };
+    reach(edges[i].a, s); reach(edges[i].b, edges[i].length - s);
+    while (queue.length) { const n = queue.shift(); for (const g of edges) for (const [end, there] of [[g.a, g.b], [g.b, g.a]]) if (end === n) reach(there, dist.get(n) + g.length); }
+    const samples = edges.map((g, k) => g.y.map((_, m) => { const t = m * step(g); return Math.min((dist.get(g.a) ?? Infinity) + t, (dist.get(g.b) ?? Infinity) + g.length - t, k === i ? Math.abs(t - s) : Infinity); }));
+    return { samples, nodes: dist };
+  };
+  // Every change, as an edge, a place on it, how far up (or down), and how fast it may fade.
+  const changes = [];
+  for (const o of GRADES.over) {
+    const near = (e) => e.xz.some(([x, z]) => Math.hypot(x - o.at[0], z - o.at[1]) < 40);
+    edges.forEach((e, i) => {
+      if (!e.bridge || !near(e)) return;
+      edges.forEach((f, j) => {
+        if (j === i || f.bridge || f.tunnel || !near(f) || [f.a, f.b].some((n) => n === e.a || n === e.b)) return; // not the track it goes on in
+        for (const c of crossings(e, f)) {
+          const missing = GRADES.gap - (c.ye - c.yf);
+          if (missing <= 0) continue;
+          changes.push({ i, s: c.se, by: Math.min(o.up, missing), grade: o.grade }, { i: j, s: c.sf, by: -Math.max(0, missing - o.up), grade: o.low });
+          notes.push(`metro: ${o.name}, edge ${i} over edge ${j} at ${Math.round(c.x)},${Math.round(c.z)}: ${(c.ye - c.yf).toFixed(2)} m apart, the one raised ${Math.min(o.up, missing).toFixed(2)} m and the other lowered ${Math.max(0, missing - o.up).toFixed(2)} m`);
+        }
+      });
+    });
+  }
+  // Every track under a road is lowered as far as the one that must go furthest, so that they stay level with each other.
+  for (const r of GRADES.roads) {
+    const under = edges.flatMap((e, i) => {
+      if (e.tunnel || e.bridge) return [];
+      let best;
+      e.xz.forEach(([x, z], k) => { const d = Math.hypot(x - r.at[0], z - r.at[1]); if (d < 12 && d < (best?.d ?? Infinity)) best = { d, k }; });
+      return best ? [{ e, i, k: best.k, by: r.top - r.thick - GRADES.room - Math.max(...e.y.filter((_, k) => Math.abs(k - best.k) * step(e) <= (r.reach ?? GRADES.reach))) }] : []; // the highest under it
+    });
+    const by = Math.min(0, ...under.map((u) => u.by));
+    for (const u of under) {
+      if (by < 0) changes.push({ i: u.i, s: u.k * step(u.e), by, grade: r.grade ?? GRADES.grade, reach: r.reach });
+      notes.push(`metro: ${r.name} over edge ${u.i}, rails ${u.e.y[u.k].toFixed(2)} m, ${by < 0 ? `lowered ${(-by).toFixed(2)} m` : 'room enough'} for ${GRADES.room} m under its deck`);
+    }
+  }
+  // The changes, the largest up and down at each sample.
+  const up = edges.map((e) => e.y.map(() => 0)), down = edges.map((e) => e.y.map(() => 0)), nodeUp = new Map(), nodeDown = new Map();
+  const fade = (d, fadeOut, R) => (d <= R ? 1 : d >= R + fadeOut ? 0 : 0.5 * (1 + Math.cos((Math.PI * (d - R)) / fadeOut)));
+  for (const c of changes) {
+    const R = c.reach ?? GRADES.reach, fadeOut = (Math.abs(c.by) * Math.PI) / 2 / c.grade, { samples, nodes } = spread(c.i, c.s, R + fadeOut), [list, at] = c.by > 0 ? [up, nodeUp] : [down, nodeDown];
+    samples.forEach((row, k) => row.forEach((d, m) => {
+      const v = Math.abs(c.by) * fade(d, fadeOut, R);
+      if (v < 0.005) return;
+      const [x, z] = edges[k].xz[m];
+      if (own(x, z)) throw new Error(`metro: the change at edge ${c.i} reaches the scenery's track at ${Math.round(x)},${Math.round(z)}, ${v.toFixed(2)} m`);
+      list[k][m] = Math.max(list[k][m], v);
+    }));
+    for (const [n, d] of nodes) at.set(n, Math.max(at.get(n) ?? 0, Math.abs(c.by) * fade(d, fadeOut, R)));
+  }
+  edges.forEach((e, k) => { e.y = e.y.map((y, m) => Math.round((y + up[k][m] - down[k][m]) * 100) / 100); });
+  for (const n of new Set([...nodeUp.keys(), ...nodeDown.keys()])) nodeY[n] = Math.round((nodeY[n] + (nodeUp.get(n) ?? 0) - (nodeDown.get(n) ?? 0)) * 100) / 100;
+  return notes;
+}
+
+/**
+ * Heights for the 10 m grid round the roads over the track (GRADES.roads), where the rails are lowered to pass under them: the land there is
+ * Kartverket's, as tools/metrobridges.mjs fetched it every 5 m, and comes down to the rails from as far as 45 m off, lying at their height
+ * only within 3 m of them, so that the street on its way over the track never drops to them as down a stair (in the game the scenery has its
+ * own land there, src/world/metro/bridges/crossings.ts). Out to ROUND[0] from the crossing it is so, by ROUND[1] as everywhere else, and over
+ * the last 10 m of Kartverket's grid it goes over into the map's.
+ */
+const ROUND = [35, 55], RAIL = [3, 45];
+export function roadland(heights, file = 'data/raw/metro-bridges-dtm1.json') {
+  const sites = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).sites : {};
+  const grids = GRADES.roads.flatMap((r) => {
+    for (const [key, v] of Object.entries(sites)) {
+      if (!key.startsWith('over ') || !v.grid) continue;
+      const [x0, z0, n] = key.slice(5).split(',').map(Number), x1 = x0 + (n - 1) * 5, z1 = z0 + (n - 1) * 5;
+      if (r.at[0] > x0 && r.at[0] < x1 && r.at[1] > z0 && r.at[1] < z1) return [{ at: r.at, x0, z0, n, x1, z1, g: v.grid }];
+    }
+    return [];
+  });
+  const mine = (x, z) => {
+    for (const { at, x0, z0, n, x1, z1, g } of grids) {
+      const w = Math.min(1, (ROUND[1] - Math.hypot(x - at[0], z - at[1])) / (ROUND[1] - ROUND[0]));
+      if (w <= 0) continue;
+      const e = Math.max(0, Math.min(1, Math.min(x - x0, x1 - x, z - z0, z1 - z) / 10));
+      const fx = Math.max(0, Math.min(n - 1.001, (x - x0) / 5)), fz = Math.max(0, Math.min(n - 1.001, (z - z0) / 5)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * n + i;
+      return { h: (g[k] * (1 - u) + g[k + 1] * u) * (1 - v) + (g[k + n] * (1 - u) + g[k + n + 1] * u) * v, e: e * w, w, rail: RAIL };
+    }
+  };
+  return {
+    ...heights,
+    near: (x, z) => mine(x, z) ?? heights.near?.(x, z),
+    at(x, z) { const h = heights.at(x, z), q = mine(x, z); return q ? h + (q.h - h) * q.e : h; },
+  };
+}
+
+/**
+ * Røabanen (line 2) from the portal at Volvat out to Hovseter runs in a cutting between concrete walls, some metres under the ground beside it,
+ * with no level crossings: roads go over it on bridges, as at Skøyenveien, Sørkedalsveien at Makrellbekken and Gamle Hovsetervei at Hovseter,
+ * where the station building stands on the track too (docs/metro-plan.md). `ways` is the westbound track the stretch is measured along, from the
+ * east end of the tunnel out of Majorstuen to the bridges past Hovseter; the cutting begins at the end of the first, and is kept deep as far as
+ * `till`, the west end of the platforms at Hovseter, from where it climbs back to the track as it was before those bridges. `deep` is how far
+ * the rails lie under the lowest ground within `side` metres of the track (as far as Smestad, and beyond), `least` how far at least, `cover`
+ * the least ground over the tunnel's rails by Sørkedalsveien, where the tube must stay under it (COVER in tools/world.mjs). Gradients stay
+ * under `grade` as far as Smestad, at the stations under `flat`. West of Smestad the land climbs 4–5 % for two kilometres: the rails climb at
+ * up to `hill` along this line, which is 4.5 % along the tracks (on the inside of a curve, and where they are drawn apart from OSM's line, a
+ * little steeper), and the stations there lie on slopes of up to `slope`, as Holmen does (Kartverket's heights along the track). Even so the
+ * rails cannot climb as fast as the land, which the 50 m grid has lower at Smestad than the streets: the cutting is 7–11 m deep from Smestad
+ * to Makrellbekken, 12 m at its deepest, and 5–8 m on to Hovseter. Kolsåsbanen (line 3, not laid yet) parts from it at `junction`, some 7 m
+ * down in the cutting: it must climb out of it westwards before its bridge over Hagan terrasse.
+ */
+export const CUTTING = {
+  ways: [211735253, 4239723, 312668019, 312668016, 52003987, 109827173, 71537404, 71537408],
+  till: [-4140, -3099], junction: [-2884, -2348], deep: 4.8, least: 4.3, side: [12, 8], cover: 7.9, grade: 0.04, flat: 0.012, hill: 0.041, slope: 0.03,
+};
 const STEP = 2;
 
 /**
  * The heights of the rails along the cutting, as pins for smoothHeights in track.mjs, and which samples of which edges lie in it. `pieces` are
  * the lines of CUTTING's ways, `ground` the height of the land as the world draws it, and `platforms` the outlines of the stations' platforms.
+ * With `real` (tools/roabanen.mjs) the rails lie on Kartverket's floor of the real line from the portal to the bridges past Hovseter, and
+ * the walls stand only where the real cutting is deep, and under the roads' decks.
  */
-export function cutting(edges, pieces, ground, platforms) {
+export function cutting(edges, pieces, ground, platforms, real) {
   const line = pieces.flat().filter((p, i, all) => !i || Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) > 0.01), offs = [0];
   for (let i = 1; i < line.length; i++) offs.push(offs[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
   const ends = pieces.map((p) => { const [x, z] = p.at(-1); return offs[line.findIndex((q) => q[0] === x && q[1] === z)]; });
-  const portal = ends[0], deepEnd = ends[2], total = offs.at(-1);
+  const portal = ends[0], smestad = ends[2], total = offs.at(-1);
   /** Metres along the line, and to its right, of a place near it. */
   const locate = (x, z) => {
     let best;
@@ -377,6 +575,7 @@ export function cutting(edges, pieces, ground, platforms) {
     }
     return best;
   };
+  const deepEnd = locate(...CUTTING.till).s;
   const along = (s) => { let i = 1; while (i < line.length - 1 && offs[i] < s) i++; const [a, b] = [line[i - 1], line[i]], l = offs[i] - offs[i - 1] || 1, t = (s - offs[i - 1]) / l; return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, nx: -(b[1] - a[1]) / l, nz: (b[0] - a[0]) / l }; };
   const n = Math.ceil(total / STEP) + 1, at = (i) => i * STEP;
   // The rails as they are, and the land beside: the least within reach of the walls, and over the tube.
@@ -389,7 +588,7 @@ export function cutting(edges, pieces, ground, platforms) {
   }));
   const was = Float64Array.from({ length: n }, (_, j) => { for (let r = 0; r < n; r++) for (const o of [j - r, j + r]) if (many[o]) return sum[o] / many[o]; return 0; });
   const land = (j, reach) => { const p = along(at(j)); let low = Infinity; for (let o = -reach; o <= reach; o += 3) low = Math.min(low, ground(p.x + p.nx * o, p.z + p.nz * o)); return low; };
-  const beside = Float64Array.from({ length: n }, (_, j) => land(j, 12)), over = Float64Array.from({ length: n }, (_, j) => land(j, 3));
+  const beside = Float64Array.from({ length: n }, (_, j) => land(j, at(j) > smestad ? CUTTING.side[1] : CUTTING.side[0])), over = Float64Array.from({ length: n }, (_, j) => land(j, 3));
   // Stations lie nearly level.
   const level = new Uint8Array(n);
   for (const p of platforms) { const s = p.map(([x, z]) => locate(x, z)).filter((q) => q && !q.out && q.off < 30).map((q) => q.s); if (s.length) for (let j = Math.floor((Math.min(...s) - 10) / STEP); j <= (Math.max(...s) + 10) / STEP; j++) if (j >= 0 && j < n) level[j] = 1; }
@@ -400,33 +599,46 @@ export function cutting(edges, pieces, ground, platforms) {
     if (s < portal) want[j] = s > portal - 100 ? Math.min(was[j], over[j] - Math.min(CUTTING.cover, Math.max(0, portal - s - 13.8))) : was[j];
     else if (s <= deepEnd) want[j] = Math.min(was[j], beside[j] - CUTTING.deep, beside[j] - CUTTING.least);
     else want[j] = was[j];
-    grade[j] = level[j] ? CUTTING.flat : s > deepEnd ? CUTTING.ramp : CUTTING.grade;
+    grade[j] = s > smestad ? (level[j] ? CUTTING.slope : CUTTING.hill) : level[j] ? CUTTING.flat : CUTTING.grade;
   }
   want[0] = was[0]; // where the tunnel begins, by Majorstuen
-  // As high as that allows, at gradients no steeper than allowed; then rounded off, never higher.
-  const y = Float64Array.from(want);
-  for (let j = 1; j < n; j++) y[j] = Math.min(y[j], y[j - 1] + grade[j] * STEP);
-  for (let j = n - 2; j >= 0; j--) y[j] = Math.min(y[j], y[j + 1] + grade[j] * STEP);
-  const W = 6, low = Float64Array.from(y, (_, j) => { let m = Infinity; for (let o = -W; o <= W; o++) m = Math.min(m, y[Math.max(0, Math.min(n - 1, j + o))]); return m; });
+  // As high as that allows, at gradients no steeper than allowed; then rounded off, never higher. On Kartverket's floor as it is, only
+  // rounded off; the track goes on as it was from 25 m before the bridges past Hovseter (CUTTING's sixth way).
+  const kart = real && real.rails({ n, step: STEP, portal, stop: ends[4] - 25, want, level, grade, real });
+  const y = kart ? kart.y : Float64Array.from(want);
+  if (!kart) for (let j = 1; j < n; j++) y[j] = Math.min(y[j], y[j - 1] + grade[j] * STEP);
+  if (!kart) for (let j = n - 2; j >= 0; j--) y[j] = Math.min(y[j], y[j + 1] + grade[j] * STEP);
+  const W = 6, low = kart ? y : Float64Array.from(y, (_, j) => { let m = Infinity; for (let o = -W; o <= W; o++) m = Math.min(m, y[Math.max(0, Math.min(n - 1, j + o))]); return m; });
   const round = Float64Array.from(y, (_, j) => { let a = 0; for (let o = -W; o <= W; o++) a += low[Math.max(0, Math.min(n - 1, j + o))]; return a / (2 * W + 1); });
   round[0] = was[0];
   const height = (s) => { const f = Math.max(0, Math.min(n - 1.001, s / STEP)), j = Math.floor(f); return round[j] + (round[j + 1] - round[j]) * (f - j); };
   // The cutting goes on past the deep part for as long as the rails are under the land beside them, and they are pinned as far as they
   // are back on the track as it was.
   let open = deepEnd, back = deepEnd;
-  while (open < total - STEP && over[Math.round(open / STEP)] - height(open) > 0.8) open += STEP;
-  while (back < total - STEP && y[Math.round(back / STEP)] < was[Math.round(back / STEP)] - 0.01) back += STEP;
+  if (kart) { open = portal; for (let s = portal; s <= kart.end; s += STEP) if (real.walled(s - portal)) open = s; back = kart.end; }
+  else while (open < total - STEP && over[Math.round(open / STEP)] - height(open) > 0.8) open += STEP;
+  if (kart) while (back < total - STEP && Math.abs(y[Math.round(back / STEP)] - was[Math.round(back / STEP)]) > 0.01) back += STEP;
+  else while (back < total - STEP && y[Math.round(back / STEP)] < was[Math.round(back / STEP)] - 0.01) back += STEP;
   if (back > total - 60) throw new Error(`Røabanen's cutting does not climb back to the track as it was before ${Math.round(back)} m`);
   const pins = [], cut = edges.map(() => []), notes = [];
   edges.forEach((e, i) => e.xz.forEach(([x, z], k) => {
     const s = mine[i][k];
     if (s === undefined || s < portal - 110 || s > back + 40) return; // the tunnel's east end, by Majorstuen, is left as it was
     pins.push([x, z, Math.round(height(s) * 100) / 100, true]);
-    if (s >= portal - 1 && s <= open) cut[i].push(k); // from the portal on
+    if (s >= portal - 1 && s <= open && (!kart || real.walled(s - portal))) cut[i].push(k); // from the portal on
   }));
   let deepest = 0, shallowest = Infinity;
   for (let j = Math.ceil(portal / STEP); j * STEP <= deepEnd; j++) { deepest = Math.max(deepest, beside[j] - round[j]); shallowest = Math.min(shallowest, beside[j] - round[j]); }
-  notes.push(`metro: Røabanen in its cutting for ${(open - portal).toFixed(0)} m from the portal at Volvat, rails ${shallowest.toFixed(1)} to ${deepest.toFixed(1)} m under the land beside as far as Smestad`);
+  notes.push(`metro: Røabanen in its cutting for ${(open - portal).toFixed(0)} m from the portal at Volvat, rails ${shallowest.toFixed(1)} to ${deepest.toFixed(1)} m under the land beside as far as Hovseter`);
+  { const s = locate(...CUTTING.junction).s, j = Math.round(s / STEP); notes.push(`metro: Kolsåsbanen's junction ${(beside[j] - round[j]).toFixed(1)} m down in the cutting, rails at ${round[j].toFixed(1)} m`); }
+  let steepest = 0;
+  for (let j = Math.ceil(portal / STEP); j * STEP < back; j++) steepest = Math.max(steepest, Math.abs(round[j + 1] - round[j]) / STEP);
+  notes.push(`metro: Røabanen's cutting at most ${(steepest * 100).toFixed(1)} % steep`);
+  if (kart) {
+    let far = 0, worst = 0;
+    for (let j = Math.ceil(portal / STEP); j * STEP <= kart.end; j++) { const d = Math.abs(round[j] - real.floor(at(j) - portal)); if (d > far) { far = d; worst = at(j) - portal; } }
+    notes.push(`metro: Røabanen on Kartverket's floor for ${(kart.end - portal).toFixed(0)} m from the portal, at most ${far.toFixed(2)} m off it (${worst.toFixed(0)} m from the portal)`);
+  }
   return { pins, cut, height, notes, locate, portal, deepEnd, open, back };
 }
 
@@ -437,9 +649,11 @@ export const platformLines = (index, geo) => [...index.values()].filter((e) => e
  * The roads and paths over a cutting (CUTTING): where one crosses the track in it, a bridge as wide as the road and a metre more on either
  * side, along the road's line. Ways that lie side by side over it, as a road and its sidewalks, are one bridge. A path mapped as going under
  * the track, as it did when that lay on the ground, goes over it now; what is deeper (Ring 3 at Smestad) stays where it is. `width` gives
- * the width of a way as the map draws it.
+ * the width of a way as the map draws it. Where the map has the bridge's deck (man_made=bridge), as at Makrellbekken and Hovseter, that is the
+ * bridge, as long as the deck along the track, with the roads on it. A building that stands over the track, as the station building at
+ * Hovseter, comes with its outline `p` and height `h` (`tall` gives it), for the cutting to draw on the bridge under it: the world leaves it out.
  */
-export function bridgesOver(edges, index, geo, width) {
+export function bridgesOver(edges, index, geo, width, tall = () => 4) {
   const cut = edges.flatMap((e) => (e.cut ? e.xz.slice(1).flatMap((b, k) => (e.cut.some((_, i) => i % 2 === 0 && k >= e.cut[i] && k + 1 <= e.cut[i + 1]) ? [[e.xz[k], b]] : [])) : []));
   const box = cut.reduce((q, [a, b]) => [Math.min(q[0], a[0], b[0]), Math.min(q[1], a[1], b[1]), Math.max(q[2], a[0], b[0]), Math.max(q[3], a[1], b[1])], [Infinity, Infinity, -Infinity, -Infinity]);
   const found = [], notes = [];
@@ -458,6 +672,44 @@ export function bridgesOver(edges, index, geo, width) {
       found.push({ x: a[0] + s * ux, z: a[1] + s * uz, dx: vx / l, dz: vz / l, w: (width(w) ?? 3) + 2, id: w.id });
     }
   }
+  // Bridge decks mapped as such (man_made=bridge), and buildings over it: as long as they reach along the track nearest their middle, across it.
+  const track = (p) => {
+    if (p.length < 4 || !p.some(([x, z]) => x > box[0] - 30 && x < box[2] + 30 && z > box[1] - 30 && z < box[3] + 30)) return undefined;
+    const mx = p.slice(1).reduce((a, q) => a + q[0], 0) / (p.length - 1), mz = p.slice(1).reduce((a, q) => a + q[1], 0) / (p.length - 1);
+    const near = cut.map(([a, b]) => { const ux = b[0] - a[0], uz = b[1] - a[1], l = Math.hypot(ux, uz), t0 = Math.max(0, Math.min(l, ((mx - a[0]) * ux + (mz - a[1]) * uz) / l)); return { x: a[0] + (ux * t0) / l, z: a[1] + (uz * t0) / l, ux: ux / l, uz: uz / l }; })
+      .sort((a, b) => Math.hypot(a.x - mx, a.z - mz) - Math.hypot(b.x - mx, b.z - mz))[0];
+    return near && Math.hypot(near.x - mx, near.z - mz) <= 15 ? near : undefined;
+  };
+  /** Points a metre apart along lines of x, z pairs. */
+  const dense = (p) => p.slice(1).flatMap((b, i) => { const a = p[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])) || 1; return Array.from({ length: n + 1 }, (_, f) => [a[0] + ((b[0] - a[0]) * f) / n, a[1] + ((b[1] - a[1]) * f) / n]); });
+  /** A bridge across the track `near`, as long as the points reach along it, and a little more. */
+  const span = (near, points, more = 0.6) => {
+    const along = points.map(([x, z]) => (x - near.x) * near.ux + (z - near.z) * near.uz), lo = Math.min(...along), hi = Math.max(...along), mid = (lo + hi) / 2;
+    return { x: near.x + near.ux * mid, z: near.z + near.uz * mid, dx: -near.uz, dz: near.ux, w: hi - lo + more };
+  };
+  const decks = [], houses = [], mapped = [];
+  for (const w of index.values()) {
+    const t = w.tags;
+    if (w.type !== 'way' || !(t?.building || t?.man_made === 'bridge') || Number(t.layer ?? 0) < 1) continue;
+    const p = geo.line(w), near = track(p);
+    if (!near) continue;
+    if (t.man_made === 'bridge') mapped.push({ p, near, id: w.id });
+    else houses.push({ ...span(near, p), id: w.id, ring: p, p: p.slice(0, -1).flatMap(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]), h: Math.round(tall(w, area(p)) * 10) / 10 });
+  }
+  // A deck reaches as far as the roads and buildings on it over the tracks, within 5 m of the one nearest, not the whole of its outline, as a
+  // ramp off to one side; or, with none, as far as its outline does there. The land kept under a bridge shows the bed of the track painted on it.
+  const over = (near) => ([x, z]) => Math.abs((z - near.z) * near.ux - (x - near.x) * near.uz) <= 5;
+  for (const { p, near, id } of mapped) {
+    const on = [...index.values()].filter((w) => w.type === 'way' && w.tags?.highway && !/^(construction|proposed|platform|corridor)$/.test(w.tags.highway)).flatMap((w) => {
+      const q = geo.line(w);
+      return q.some(([x, z]) => Math.abs(x - near.x) < 60 && Math.abs(z - near.z) < 60) ? dense(q).filter((r) => inside(r, p) && over(near)(r)) : [];
+    });
+    on.push(...houses.filter((o) => inside([o.x, o.z], p)).flatMap((o) => o.ring));
+    const own = dense(p).filter(over(near));
+    if (on.length || own.length) decks.push({ ...(on.length ? span(near, on, 2.6) : span(near, own)), id });
+  }
+  /** Whether a deck takes in the whole of a bridge or building. */
+  const covered = (o) => decks.some((d) => { const a = (o.x - d.x) * -d.dz + (o.z - d.z) * d.dx, b = (o.x - d.x) * d.dx + (o.z - d.z) * d.dz; return Math.abs(b) < 30 && Math.abs(a) + o.w / 2 <= d.w / 2 + 1; });
   // One for each place, the same way crossing both tracks; side by side, one.
   const out = found.map((f) => ({ ...f, ids: [f.id] })), across = (o, q) => (q.x - o.x) * -o.dz + (q.z - o.z) * o.dx;
   const one = (o, f) => Math.abs(o.dx * f.dz - o.dz * f.dx) < (o.ids.some((id) => f.ids.includes(id)) ? 0.5 : 0.25) && Math.abs(across(o, f)) < (o.w + f.w) / 2 + 2 && Math.hypot(f.x - o.x, f.z - o.z) < 30; // a road that bends a little between the tracks is one
@@ -473,7 +725,18 @@ export function bridgesOver(edges, index, geo, width) {
       out.splice(j, 1); again = true;
     }
   }
+  // A deck takes in the bridges of the roads that reach onto it, as long as they are; a building on none stands on a bridge of its own.
+  for (const d of decks) for (const o of out) {
+    const a = (o.x - d.x) * -d.dz + (o.z - d.z) * d.dx, b = (o.x - d.x) * d.dx + (o.z - d.z) * d.dz;
+    if (Math.abs(b) >= 30 || Math.abs(a) - o.w / 2 > d.w / 2) continue;
+    const lo = Math.min(-d.w / 2, a - o.w / 2), hi = Math.max(d.w / 2, a + o.w / 2), mid = (lo + hi) / 2;
+    d.x += -d.dz * mid; d.z += d.dx * mid; d.w = hi - lo;
+  }
+  const roads = out.filter((o) => !covered(o)), own = houses.filter((o) => !covered(o));
   const r = (v) => Math.round(v * 100) / 100;
-  for (const o of out) notes.push(`metro: a bridge over the cutting at ${Math.round(o.x)},${Math.round(o.z)}, ${o.w.toFixed(1)} m wide, for ways ${o.ids.join(', ')}`);
-  return { bridges: out.map((o) => ({ x: r(o.x), z: r(o.z), dx: r(o.dx * 1000) / 1000, dz: r(o.dz * 1000) / 1000, w: r(o.w) })), notes };
+  for (const o of roads) notes.push(`metro: a bridge over the cutting at ${Math.round(o.x)},${Math.round(o.z)}, ${o.w.toFixed(1)} m wide, for ways ${o.ids.join(', ')}`);
+  for (const o of decks) notes.push(`metro: a bridge deck over the cutting at ${Math.round(o.x)},${Math.round(o.z)}, ${o.w.toFixed(1)} m long, way ${o.id}, for ways ${out.filter(covered).filter((q) => Math.hypot(q.x - o.x, q.z - o.z) < 40).flatMap((q) => q.ids).join(', ')}`);
+  for (const o of houses) notes.push(`metro: building ${o.id} over the cutting at ${Math.round(o.x)},${Math.round(o.z)}, ${o.w.toFixed(1)} m long, ${o.h} m high`);
+  const flat = (o) => ({ x: r(o.x), z: r(o.z), dx: r(o.dx * 1000) / 1000, dz: r(o.dz * 1000) / 1000, w: r(o.w) });
+  return { bridges: [...roads.map(flat), ...decks.map(flat), ...own.map(flat), ...houses.map((o) => ({ ...flat(o), p: o.p, h: o.h }))], notes };
 }

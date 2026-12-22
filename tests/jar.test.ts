@@ -88,3 +88,18 @@ describe('Øraker to Jar', () => {
     expect(back).toBe(true);
   });
 });
+
+describe('the heights on to Jar', () => {
+  const jarTrack = net.edges.flatMap((e, i) => (e.metro && !e.third ? [i] : []));
+  /** The rail nearest a place, and its height. */
+  const rail = (x: number, z: number) => { let best = { d: Infinity, y: NaN }; for (const i of jarTrack) { const e = net.edges[i]; e.y.forEach((y, k) => { const d = Math.hypot(e.p[2 * k] - x, e.p[2 * k + 1] - z); if (d < best.d) best = { d, y }; }); } return best; };
+  it('lies on Kartverket\'s floor of the cutting, not on the coarse land', () => {
+    // Kartverket's dtm1 (tools/jar.mjs): out of the Øraker tunnel, along the cutting, and at the platforms at Jar.
+    for (const [x, z, y] of [[-5644.8, -912.4, 53.5], [-5774.3, -891.2, 58.2], [-5913, -913.5, 63.7], [-6067.4, -874.9, 68.1], [-6136.6, -806, 68.6]]) {
+      const r = rail(x, z); expect(r.d, `${x}, ${z}`).toBeLessThan(2); expect(Math.abs(r.y - y), `${x}, ${z}: ${r.y}`).toBeLessThan(0.5);
+    }
+  });
+  it('climbs no steeper than a tram may', () => {
+    for (const i of jarTrack) { const e = net.edges[i], h = e.length / (e.y.length - 1); for (let k = 1; k < e.y.length; k++) expect(Math.abs(e.y[k] - e.y[k - 1]) / h, `edge ${i}`).toBeLessThan(0.0705); }
+  });
+});

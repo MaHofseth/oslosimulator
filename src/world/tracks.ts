@@ -8,7 +8,10 @@ import { inBox as sinsen } from './areas/sinsen/land';
 import { deckHeight } from './decks';
 import { buried, roof } from './land';
 import { Cutting } from './metro/cutting';
+import { holes as wells, opened, underground, type Underground } from './areas/undergrounds/plan';
 import { Mesher, rgb, type Part, type RGB, type SignalPost, type Switch, type Vec } from './mesh';
+import { onBridge as overMouth } from './structures/mouth/plan';
+import { lidded } from './structures/west/land';
 
 export const WIRE = 5.6, GAUGE = 1.435;
 /** How high the wire hangs over the rails, which climb `rise` a metre here: lower under low bridges and in tunnels, and gently down to them, so that it starts to sink 16 m before. */
@@ -77,6 +80,9 @@ export class Tracks {
   private readonly halls = new Map<number, Hall[]>();
   /** Where the metro's track lies in a cutting between walls. */
   readonly cutting: Cutting;
+  /** The ways out of the metro's halls under the middle of town, through doors in their walls and holes in the ground. */
+  private readonly under: Underground;
+  private readonly wells: number[][];
 
   /**
    * Places others have taken, as x, z pairs: `posts` put up elsewhere, and points all over the platforms, closer than 1.5 m.
@@ -86,6 +92,7 @@ export class Tracks {
     const size = net.chunkSize, add = <T>(m: Map<string, T[]>, x: number, z: number, v: T) => push(m, `${Math.floor(x / size)}_${Math.floor(z / size)}`, v);
     this.step = net.edges.map((e) => e.length / (e.y.length - 1));
     this.cutting = new Cutting(net);
+    this.under = underground(net); this.wells = wells(this.under);
     net.edges.forEach((e, edge) => {
       for (let i = 1; i < e.y.length; i++) {
         const x = (e.p[i * 2] + e.p[i * 2 - 2]) / 2, z = (e.p[i * 2 + 1] + e.p[i * 2 - 1]) / 2;
@@ -285,8 +292,8 @@ export class Tracks {
       this.rail(rails, r);
       if (e.third) this.bed(props, r); // the metro has a third rail and no wire
       else for (let i = r.from; i < r.to; i += 4) { const a = this.at(r.edge, i), b = this.at(r.edge, Math.min(r.to, i + 4)); line(beside(a, 0, wireOver(a, this.rise(r.edge, i))), beside(b, 0, wireOver(b, this.rise(r.edge, Math.min(r.to, i + 4))))); }
-      if (e.tunnel) { if (!sinsen(e.p[0], e.p[1])) this.tunnel(props, lights, r, lamps); } // those have a model of their own
-      else if (e.bridge && deckHeight(e.p[0], e.p[1], e.y[0]) === undefined) this.bridge(props, r, near); // or on a road bridge: see decks.ts
+      if (e.tunnel) { if (!sinsen(e.p[0], e.p[1]) && !lidded(e.p[0], e.p[1])) this.tunnel(props, lights, r, lamps); } // those have a model of their own
+      else if (e.bridge && deckHeight(e.p[0], e.p[1], e.y[0]) === undefined && !overMouth(e.p[0], e.p[1])) this.bridge(props, r, near); // or on a road bridge: see decks.ts, or in the street over Akerselva at Bjørvika
     }
 
     /** Every post put up so far, the most important first. */
@@ -491,6 +498,7 @@ export class Tracks {
           continue;
         }
         const [from, to] = side > 0 ? [a, b] : [b, a], tiled = lit && lit.side === side;
+        if (tiled && this.door(a, b, side)) continue; // a way up to the street leaves the hall here
         strip(out, to, from, [side, CEILING], [side, low], tiled ? TILES : SHADE);
         if (tiled) strip(out, to, from, [side, 3.1, -0.01], [side, 2.7, -0.01], BAND);
         strip(out, from, to, [side, LID, 0.4], [side, -1.5, 0.4], CONCRETE);
@@ -522,12 +530,19 @@ export class Tracks {
     }
   }
 
-  /** Outlines of ground to cut away so trams can enter tunnels, where the coarse terrain would cover a bridge deck, and over the metro's cuttings. */
+  /** Whether a door out of a metro hall (areas/undergrounds/plan.ts) leaves the wall open between two sections. */
+  private door(a: Section, b: Section, side: 1 | -1): boolean {
+    const w = (s: Section): number => (side > 0 ? s.right : s.left).w, p = beside(a.p, side * w(a)), q = beside(b.p, side * w(b));
+    return opened(this.under, (p[0] + q[0]) / 2, (p[2] + q[2]) / 2, (p[1] + q[1]) / 2 + 1);
+  }
+
+  /** Outlines of ground to cut away so trams can enter tunnels, where the coarse terrain would cover a bridge deck, and over the metro's cuttings and the ways down to its stations. */
   holes(key: string, height: (x: number, z: number) => number): number[][] {
-    const out: number[][] = this.cutting.holes(key, this.net.chunkSize);
+    const out: number[][] = this.cutting.holes(key, this.net.chunkSize), size = this.net.chunkSize, [i, j] = key.split('_').map(Number);
+    for (const p of this.wells) { const xs = p.filter((_, k) => k % 2 === 0), zs = p.filter((_, k) => k % 2 === 1); if (Math.max(...xs) > i * size && Math.min(...xs) < (i + 1) * size && Math.max(...zs) > j * size && Math.min(...zs) < (j + 1) * size) out.push(p); }
     for (const r of this.touching.get(key) ?? []) {
       const { tunnel, bridge } = this.net.edges[r.edge];
-      if ((!tunnel && !bridge) || (tunnel && sinsen(this.net.edges[r.edge].p[0], this.net.edges[r.edge].p[1]))) continue;
+      if ((!tunnel && !bridge) || (tunnel && (sinsen(this.net.edges[r.edge].p[0], this.net.edges[r.edge].p[1]) || lidded(this.net.edges[r.edge].p[0], this.net.edges[r.edge].p[1]))) || (bridge && overMouth(this.net.edges[r.edge].p[0], this.net.edges[r.edge].p[1]))) continue;
       const s = this.sections(r, tunnel ? 2.6 : 2.5), more = tunnel ? 0.2 : -0.1;
       const inTheWay = ({ p, left, right }: Section) => {
         const h = [-left.w, 0, right.w].map((o) => { const [x, , z] = beside(p, o); return height(x, z) - p.y; });

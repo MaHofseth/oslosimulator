@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lay } from '../steps';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
 import { rooms } from '../../shade/rooms';
@@ -136,7 +137,7 @@ export class Homansbyen implements Area {
   /** One mesh per material, seen between two distances from the edge of `sphere`. */
   private *draw(works: Works[], from: number, to: number, sphere?: THREE.Sphere, when = ALWAYS): Generator<void, THREE.Sphere> {
     const found = new Map<Material, THREE.BufferGeometry[]>(), group = new THREE.Group();
-    for (const b of works) { for (const layer of LAYERS) if (b.has(layer)) { const m = b.material(layer); found.set(m, [...(found.get(m) ?? []), b.geometry(layer)]); } yield; }
+    for (const b of works) { for (const layer of LAYERS) if (b.has(layer)) { const m = b.material(layer); found.set(m, [...(found.get(m) ?? []), b.geometry(layer)]); } lay(b.flightsIn()); yield; }
     if (!found.size) return new THREE.Sphere();
     for (const [key, parts] of found) {
       const mesh = new THREE.Mesh(mergeGeometries(parts), this.mat![key]);

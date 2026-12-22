@@ -1,5 +1,6 @@
 import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
+import { lay } from '../steps';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
@@ -120,7 +121,7 @@ export class Briskeby implements Area {
   /** One mesh per material, made one after the other as a big one takes a while. From afar stone and boards look like render, and no shadows reach the eye. */
   private *draw(works: Works[], range: readonly [number, number], when: readonly Weather[], cut = 0): Generator<void> {
     const found = new Map<Skin, THREE.BufferGeometry[]>(), group = new THREE.Group();
-    for (const b of works) { for (const layer of LAYERS) if (b.has(layer)) { const far = range[0] > 0 && (layer === 'stone' || layer === 'yellow'), m = far ? 'plaster' : b instanceof Timber && layer === 'yellow' ? 'wood' : b.material(layer); found.set(m, [...(found.get(m) ?? []), b.geometry(layer)]); } yield; }
+    for (const b of works) { lay(b.flightsIn()); for (const layer of LAYERS) if (b.has(layer)) { const far = range[0] > 0 && (layer === 'stone' || layer === 'yellow'), m = far ? 'plaster' : b instanceof Timber && layer === 'yellow' ? 'wood' : b.material(layer); found.set(m, [...(found.get(m) ?? []), b.geometry(layer)]); } yield; }
     for (const [key, parts] of found) {
       const mesh = new THREE.Mesh(mergeGeometries(parts), this.mat![key]);
       mesh.castShadow = key !== 'glass' && key !== 'decal' && !range[0] && (key !== 'top' || range[1] !== SMALL); // a lawn throws none mesh.receiveShadow = true;

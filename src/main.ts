@@ -19,6 +19,7 @@ import { lineFile } from './shop/lines';
 import { Visit, type Offer } from './shop/visit';
 import { autopilot } from './sim/autopilot';
 import { Fleet, inOslo, type Runner, type Timetable } from './sim/fleet';
+import { metroIds, metroTimetable, withMetro } from './sim/metrolines';
 import { Network, pointsKey } from './sim/network';
 import { dark, falling, Sky } from './shade';
 import { hidden, lens, support } from './world/land';
@@ -70,7 +71,9 @@ interface CabControl { action: string; label: string; /** Acts for as long as it
 async function main(): Promise<void> {
   const load = async (file: string) => (await fetch(`${import.meta.env.BASE_URL}map/${file}.json`)).json();
   const [net, timetable] = await Promise.all([load('network') as Promise<NetworkData>, (load('timetable') as Promise<Timetable>).catch((): Timetable => ({ days: [{}, {}, {}] }))]); // without one, the streets are just emptier
+  withMetro(net); // the metro's lines are laid onto its track here, as network.json has the trams' only
   const network = new Network(net);
+  metroTimetable(network).forEach((day, k) => Object.assign(timetable.days[k] ??= {}, day));
 
   const renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('#view'), antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(sharpness(devicePixelRatio, 'balanced'));
@@ -92,6 +95,8 @@ async function main(): Promise<void> {
   }
   let service = new Service(network, { kind: 'free', depot: net.depots[0].id }); // stands in until the first drive
   const world = new World(net, { anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()), baseUrl: import.meta.env.BASE_URL });
+  // When too many pages draw at once, the browser takes the graphics card from the one drawn longest ago and gives it back later.
+  renderer.domElement.addEventListener('webglcontextrestored', () => world.restored());
   const stops = new Stops(net), depots = new Depots(net), landmarks = new Landmarks(net), square = new Jernbanetorget(net), areas = new Areas(net), pointSignals = new PointSignals(network), lineSignals = new LineSignals(network), traffic = new Traffic(net, world);
   stops.ground = (x, z, y) => { const h = world.surface(x, z); return h === undefined ? undefined : support(x, y, z, h); };
   // Points nobody has moved lie the way their signals say.
@@ -205,7 +210,8 @@ async function main(): Promise<void> {
     for (const b of document.querySelectorAll<HTMLElement>('#buttons [data-key="KeyB"]')) b.firstChild!.textContent = voiceOf(vehicle.kind.drive).horn ? 'Horn ' : 'Bell ';
     // With an older tram it is as it was while the SL18 was coming: every other tram is one of the old ones, each type on its own lines.
     // The metro train is a guest here, and the trams round it are today's.
-    fleet.drive = kind.kind === 'sl79' || kind.kind === 'sl95' ? oldTimes : () => KINDS.sl18.drive;
+    const trams = kind.kind === 'sl79' || kind.kind === 'sl95' ? oldTimes : () => KINDS.sl18.drive;
+    fleet.drive = (trip) => (metroIds.has(trip.line) ? KINDS.mx3000.drive : trams(trip)); // the metro's own trains are always MX3000s
   }
   const post = new THREE.Vector3(); let postAt = -Infinity;
   /** Free camera: where it looks, and the keys held down. */
@@ -314,7 +320,7 @@ async function main(): Promise<void> {
     van.setWeather(weather);
     trams.clear();
     stops.overshoot = jolt = 0;
-    company = new Company(network, to, weather, Math.random, (line) => fleet.runs(line), vehicle.kind.drive);
+    company = new Company(network, to, weather, Math.random, (line) => fleet.runs(line) && !metroIds.has(line), vehicle.kind.drive); // the van looks after trams, not the metro
     tend();
     auto = autoUsed = paused = leaving = false; cam = 1; look = { yaw: 0, pitch: 0 };
     van.park(to);
@@ -1184,7 +1190,7 @@ async function main(): Promise<void> {
       if (CAMERAS[cam] === 'cab') { hands.group.visible = false; van!.model.renderMirrors(renderer, scene); hands.group.visible = true; }
       hud.ready(false, CAMERAS[cam] === 'cab');
     } else {
-      sound.update(tram, service.path.curvature(tram.s), weather === 'rain', !running || still, !!service.loose, service.loose ? 0 : [0, 0.5, 1].filter((k) => net.edges[service.path.locate(tram.s - k * tram.type.length).edge].tunnel).length / 3);
+      sound.update(tram, service.path.curvature(tram.s), weather === 'rain', !running || still, !!service.loose, service.loose ? 0 : [0, 0.5, 1].filter((k) => net.edges[service.path.locate(tram.s - k * tram.type.length).edge].tunnel).length / 3, !service.loose && !!net.edges[service.path.locate(tram.s).edge].third);
       if (running || service.finished) { hud.update(service, auto, paused); $('#hud').classList.toggle('cab', CAMERAS[cam] === 'cab'); }
       const ahead = service.points?.s! - tram.s < 200 ? service.points : undefined;
       vehicle.setPoints(ahead && { right: ahead.chosen > 0, locked: ahead.locked });

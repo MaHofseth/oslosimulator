@@ -2,6 +2,7 @@
  * Where the land is not as the map has it. The map knows one height every 10 m; parts of town that need more than that, with cuttings,
  * tunnels and banks, answer here, for the main thread (world.ts) and for the worker that makes the ground (chunk.worker.ts) alike. No graphics.
  */
+import { SITES as AKERSELVA } from './areas/akerselva/land';
 import { SITE as FILIPSTAD } from './areas/filipstad/land';
 import { PLACE as FORSKNINGSPARKEN, SMALL_PLACE as TYRIHANSVEIEN } from './areas/forskningsparken/land';
 import { swept } from './areas/forskningsparken/plan';
@@ -11,14 +12,20 @@ import { floor as platform, yard } from './areas/oslos/plan';
 import { SITE as SAETER } from './areas/saeter/land';
 import { SITE as SINSEN } from './areas/sinsen/land';
 import { besideRails } from './areas/sinsen/rails';
+import { SITE as MOUTH } from './structures/mouth/land';
+import { SITES as WEST } from './structures/west/land';
+import { SITES as METRO_BRIDGES } from './metro/bridges/land';
 import { SITE as SKOYEN } from './areas/skoyen/land';
 import { SITE as STORO, clear } from './areas/storo/land';
 import type { Site } from './cuts/site';
 import { ceiling, deckHeight } from './decks';
 
 /** Places with finer land and cuttings in it. A new one is added here. */
-export const SITES: readonly Site[] = [SINSEN, STORO, FORSKNINGSPARKEN, TYRIHANSVEIEN, SAETER, SKOYEN, FILIPSTAD];
-const site = (x: number, z: number): Site | undefined => { for (const s of SITES) if (s.has(x, z)) return s; return undefined; };
+export const SITES: readonly Site[] = [SINSEN, STORO, FORSKNINGSPARKEN, TYRIHANSVEIEN, SAETER, SKOYEN, FILIPSTAD, ...AKERSELVA, MOUTH, ...WEST, ...METRO_BRIDGES];
+/** The places in each square of 100 m, in the order above, so that finding one is quick though there are many. */
+const NONE: readonly Site[] = [], CELL = 100, cells = new Map<number, Site[]>(), key = (i: number, j: number): number => (i + 2000) * 4096 + j + 2000;
+for (const s of SITES) for (let i = Math.floor(s.box[0] / CELL); i <= Math.floor(s.box[2] / CELL); i++) for (let j = Math.floor(s.box[1] / CELL); j <= Math.floor(s.box[3] / CELL); j++) { const k = key(i, j), l = cells.get(k); if (l) l.push(s); else cells.set(k, [s]); }
+const site = (x: number, z: number): Site | undefined => { for (const s of cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NONE) if (s.has(x, z)) return s; return undefined; };
 const inBox = (x: number, z: number): boolean => site(x, z) !== undefined, floor = (x: number, z: number, covered = false): ReturnType<Site['floor']> => site(x, z)?.floor(x, z, covered);
 let dug: ((x: number, z: number) => number | undefined) | undefined;
 /** The floor of the metro's cuttings (metro/cutting.ts), known once the network is: whoever has that says so here. */

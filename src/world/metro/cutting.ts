@@ -1,8 +1,8 @@
 /**
- * The metro's cuttings (CUTTING in tools/metro.mjs): Røabanen from the portal at Volvat out past Smestad lies some metres under the land beside
- * it, between concrete walls with a fence on top, and roads cross it on bridges (`over` in network.json). Here is how far the walls stand from
- * each track, the land to cut away between them (tracks.ts, holes), the floor for whoever goes down there (land.ts), and the walls, floor and
- * bridges as a few plain faces. No graphics but the Mesher's.
+ * The metro's cuttings (CUTTING in tools/metro.mjs): Røabanen from the portal at Volvat out to Hovseter lies some metres under the land beside
+ * it, between concrete walls with a fence on top, and roads cross it on bridges (`over` in network.json), as does the station building at
+ * Hovseter. Here is how far the walls stand from each track, the land to cut away between them (tracks.ts, holes), the floor for whoever goes
+ * down there (land.ts), and the walls, floor, bridges and that building as a few plain faces. No graphics but the Mesher's.
  */
 import type { NetworkData } from '../../map';
 import { rgb, type Mesher, type RGB, type Vec } from '../mesh';
@@ -17,9 +17,14 @@ const FLOOR = 0.06;
 const THICK = 0.3, UP = 0.3, FENCE = 1.2;
 /** The underside of a bridge under the road on it, and its parapets over the road. */
 const SLAB = 0.9, PARAPET = 1.0;
+/** How fast a wall may step out or in, metres across for each metre along, where a platform widens the cutting. */
+const TAPER = 0.5;
 const CONCRETE = rgb('#9a978f'), COPING = rgb('#b6b3ab'), DARK = rgb('#77746e'), GRAVEL = rgb('#6c665c'), STEEL = rgb('#4b5157');
+/** The building on a bridge: its walls, the band of windows round it, and its roof. */
+const HOUSE = rgb('#b9ad98'), GLASS = rgb('#3d4a52'), ROOF = rgb('#6f6a63');
 
-export interface Bridge { x: number; z: number; dx: number; dz: number; w: number }
+/** Across the track at x, z, `dx` and `dz` the way of the road on it, `w` wide along the track; a building on it has its outline `p` and height `h`. */
+export interface Bridge { x: number; z: number; dx: number; dz: number; w: number; p?: readonly number[]; h?: number }
 /** A cross-section of a track in a cutting: where it is, how far the cutting reaches to its left and right, and whether a wall stands there. */
 export interface Section { edge: number; k: number; x: number; y: number; z: number; dx: number; dz: number; l: number; r: number; wl: boolean; wr: boolean }
 
@@ -59,6 +64,7 @@ export class Cutting {
       if (near >= SHARED) for (const p of outlines) for (const across of crossing(p, q)) if (across * side > 0) reach = Math.max(reach, Math.abs(across) + 0.3);
       if (side < 0) { q.l = reach; q.wl = near >= SHARED; } else { q.r = reach; q.wr = near >= SHARED; }
     }
+    for (const list of this.sections.values()) for (const run of runs(list)) smooth(run);
   }
 
   private *around(x: number, z: number, r = 1): Generator<Section> {
@@ -70,13 +76,13 @@ export class Cutting {
     return this.bridges.some((b) => Math.abs(x - b.x) < 40 && Math.abs(z - b.z) < 40 && Math.abs((x - b.x) * -b.dz + (z - b.z) * b.dx) < b.w / 2 - by);
   }
 
-  /** The cross-section a place lies in, between the walls of a cutting, if it does. */
-  within(x: number, z: number): Section | undefined {
+  /** The cross-section a place lies in, between the walls of a cutting, if it does; or within `by` metres outside them. */
+  within(x: number, z: number, by = 0): Section | undefined {
     if (x < this.box[0] || z < this.box[1] || x > this.box[2] || z > this.box[3]) return undefined;
     let best: Section | undefined, off = 1.6;
     for (const q of this.around(x, z)) {
       const a = (x - q.x) * q.dx + (z - q.z) * q.dz, lateral = (z - q.z) * q.dx - (x - q.x) * q.dz;
-      if (Math.abs(a) < off && lateral > -q.l - 0.02 && lateral < q.r + 0.02) { off = Math.abs(a); best = q; }
+      if (Math.abs(a) < off && lateral > -q.l - 0.02 - by && lateral < q.r + 0.02 + by) { off = Math.abs(a); best = q; }
     }
     return best;
   }
@@ -157,6 +163,8 @@ export class Cutting {
     });
     const floors = ends.flatMap((q) => (q.floor === undefined ? [] : [q.floor]));
     if (!floors.length) return;
+    // A building stands on the bridge under it (tools/metro.mjs gives it one), as high as the land.
+    if (b.p && b.h) { house(out, b.p, Math.max(...ends.flatMap((q) => q.hi)), b.h); return; }
     const under = Math.min(...ends.flatMap((q) => q.hi)) - SLAB;
     const [l, r] = ends, v = (p: [number, number], y: number): Vec => [p[0], y, p[1]];
     face(out, v(l.from, under), v(l.to, under), v(r.to, under), v(r.from, under), DARK, [0, -1, 0]);
@@ -173,6 +181,42 @@ export class Cutting {
 }
 
 const cell = (x: number, z: number): string => `${Math.floor(x / 10)},${Math.floor(z / 10)}`;
+/** The unbroken stretches of a track's cross-sections. */
+function runs(list: Section[]): Section[][] {
+  const out: Section[][] = [];
+  for (const q of list) if (out.length && out.at(-1)!.at(-1)!.k === q.k - 1) out.at(-1)!.push(q); else out.push([q]);
+  return out;
+}
+/**
+ * Walls without kinks: where a platform widens the cutting, its wall steps out no faster than TAPER, is held out over the jogs in the
+ * platform's outline, and rounded off; never nearer the track than it was. Sides without a wall (another track beside) are left.
+ */
+function smooth(run: Section[]): void {
+  for (const side of ['l', 'r'] as const) {
+    const wall = side === 'l' ? 'wl' : 'wr', v = run.map((q) => q[side]), d = run.map((q, i) => (i ? Math.hypot(q.x - run[i - 1].x, q.z - run[i - 1].z) : 0));
+    for (let i = 1; i < v.length; i++) if (run[i][wall] && run[i - 1][wall]) v[i] = Math.max(v[i], v[i - 1] - TAPER * d[i]);
+    for (let i = v.length - 2; i >= 0; i--) if (run[i][wall] && run[i + 1][wall]) v[i] = Math.max(v[i], v[i + 1] - TAPER * d[i + 1]);
+    const span = (i: number, r: number): number[] => { const out: number[] = []; for (let o = -r; o <= r; o++) { const j = i + o; if (j >= 0 && j < v.length && run[j][wall]) out.push(j); } return out; };
+    const high = v.map((x, i) => (run[i][wall] ? Math.max(...span(i, 3).map((j) => v[j])) : x));
+    run.forEach((q, i) => { if (q[wall]) { const s = span(i, 2); q[side] = Math.max(q[side], s.reduce((a, j) => a + high[j], 0) / s.length); } });
+  }
+}
+/** A plain building of `h` metres on `y`, its outline x, z pairs: walls, a band of windows a little out from them, and a flat roof. */
+function house(out: Mesher, p: readonly number[], y: number, h: number): void {
+  const n = p.length / 2, mx = p.filter((_, i) => i % 2 === 0).reduce((a, x) => a + x, 0) / n, mz = p.filter((_, i) => i % 2 === 1).reduce((a, z) => a + z, 0) / n;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, [ax, az, bx, bz] = [p[i * 2], p[i * 2 + 1], p[j * 2], p[j * 2 + 1]], l = Math.hypot(bx - ax, bz - az) || 1;
+    // Out from the middle.
+    let nx = (bz - az) / l, nz = -(bx - ax) / l;
+    if (nx * ((ax + bx) / 2 - mx) + nz * ((az + bz) / 2 - mz) < 0) { nx = -nx; nz = -nz; }
+    face(out, [ax, y - 0.3, az], [bx, y - 0.3, bz], [bx, y + h, bz], [ax, y + h, az], HOUSE, [nx, 0, nz]);
+    if (l < 3) continue;
+    // A storey's band of windows, 0.6 m in from the corners and 3 cm out from the wall.
+    const at = (f: number, up: number): Vec => [ax + (bx - ax) * f + nx * 0.03, y + up, az + (bz - az) * f + nz * 0.03], t = 0.6 / l;
+    for (let f = 0; f + 3.3 <= h - 0.5; f += 3.3) face(out, at(t, f + 0.9), at(1 - t, f + 0.9), at(1 - t, f + 2.6), at(t, f + 2.6), GLASS, [nx, 0, nz]);
+  }
+  for (let i = 1; i + 1 < n; i++) face(out, [p[0], y + h, p[1]], [p[i * 2], y + h, p[i * 2 + 1]], [p[i * 2 + 2], y + h, p[i * 2 + 3]], [p[i * 2 + 2], y + h, p[i * 2 + 3]], ROOF, [0, 1, 0]);
+}
 /** A point `side` metres to the right of a cross-section's track, `up` over its rails. */
 const at = (q: Section, side: number, up = 0): Vec => [q.x - q.dz * side, q.y + up, q.z + q.dx * side];
 /** Where an outline (x, z pairs) crosses the line across a track at a cross-section, in metres to its right. */

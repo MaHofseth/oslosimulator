@@ -1,4 +1,5 @@
 import type { Link } from '../map';
+import { metroBlocks } from './metroblocks';
 import { flip, key, pointsKey, same, type Network, type PointsOption } from './network';
 import type { Pose, RailView, StopAhead } from './types';
 
@@ -31,6 +32,8 @@ export class RailPath implements RailView {
   /** In order of `s`, for the direction of travel only. */
   stops: StopAhead[] = [];
   signals: { index: number; s: number }[] = [];
+  /** The metro's main signals the same way, by index into metroBlocks(network).signals. */
+  metro: { index: number; s: number }[] = [];
   facing: Facing[] = [];
   private segs: Segment[] = [];
   private limits: { s: number; v: number }[] = [];
@@ -81,13 +84,15 @@ export class RailPath implements RailView {
   /** Rebuilds everything looked up by odometer from the list of segments. */
   private index(): void {
     const { network, segs } = this;
-    this.stops = []; this.signals = []; this.facing = []; this.limits = []; this.cursor = 0;
+    const blocks = metroBlocks(network);
+    this.stops = []; this.signals = []; this.metro = []; this.facing = []; this.limits = []; this.cursor = 0;
     segs.forEach((seg, i) => {
       const { link, from, to } = seg, edge = network.edge(link);
       const odo = (s: number) => (link.dir === 1 ? from + s : to - s);
       seg.kink = i ? network.kink(segs[i - 1].link, link) : 0;
       for (const site of network.stopsOn(link)) this.stops.push({ site, s: odo(site.s) });
       for (const g of network.signalsOn(link)) this.signals.push({ index: g.index, s: odo(g.s) });
+      if (edge.third) for (const g of blocks.signalsOn(link)) this.metro.push({ index: g.index, s: odo(g.s) });
       // Read backwards, each limit starts where it would have ended.
       const { limits } = edge;
       for (let k = 0; k < limits.length; k++) {

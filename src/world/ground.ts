@@ -14,6 +14,8 @@ import { BALLAST, CUTOUT } from './areas/oslos/plan';
 import { aloft } from './areas/saeter/plan';
 import { grounded } from './decks';
 import { FINE, SITES, sunk, surface } from './land';
+import { inside } from './index2d';
+import { BENDS, aside } from './areas/akerselva/plan';
 
 type Ctx = OffscreenCanvasRenderingContext2D;
 interface Shape { box: [number, number, number, number]; path: Path2D; draw: (c: Ctx, p: Path2D, pal: Palette) => void }
@@ -30,6 +32,24 @@ function toPath(rings: number[][], close: boolean): { path: Path2D; box: Shape['
   }
   return { path, box };
 }
+
+/** How far past the modelled river's edge the map's outline of it may reach: the map's is up to 5.5 m wider. */
+export const RIVERSIDE = 8;
+let corridor: { quads: { path: Path2D; box: Shape['box'] }[]; box: Shape['box'] } | undefined;
+/** Akerselva where it is modelled (areas/akerselva/plan.ts), as a quadrilateral for each piece of its course, RIVERSIDE wider on each side. */
+function river(): NonNullable<typeof corridor> {
+  if (corridor) return corridor;
+  const quads: { path: Path2D; box: Shape['box'] }[] = [], box: Shape['box'] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 1; i < BENDS.length; i++) {
+    // Each a little longer than its piece, so that no seam is left between them.
+    const a = BENDS[i - 1], b = BENDS[i], at = (q: typeof a, side: number, on: number): number[] => { const [x, z] = aside(q, side); return [x + q.dx * on, z + q.dz * on]; };
+    const q = toPath([[...at(a, -a.l - RIVERSIDE, -0.5), ...at(b, -b.l - RIVERSIDE, 0.5), ...at(b, b.r + RIVERSIDE, 0.5), ...at(a, a.r + RIVERSIDE, -0.5)]], true);
+    quads.push(q);
+    for (let k = 0; k < 4; k++) box[k] = k < 2 ? Math.min(box[k], q.box[k]) : Math.max(box[k], q.box[k]);
+  }
+  return (corridor = { quads, box });
+}
+const touches = (r: { box: Shape['box'] }, b: Shape['box']): boolean => r.box[2] >= b[0] && r.box[0] <= b[2] && r.box[3] >= b[1] && r.box[1] <= b[3];
 
 /** A street without what lies in a cutting, which is painted as its bed: a round end there would lie on the land behind the mouth of the tunnel. */
 function unsunk(p: number[]): number[][] {
@@ -64,7 +84,7 @@ export class Painter {
 
     for (const ring of data.sea) fill([ring], 'water');
     const color = { w: 'water', g: 'green', f: 'wood', s: 'sand', p: 'plaza' } as const;
-    for (const a of data.areas) fill([a.p, ...a.o], color[a.t]);
+    for (const a of data.areas) if (a.t === 'w' && touches(river(), toPath([a.p], true).box)) this.water([a.p, ...a.o]); else fill([a.p, ...a.o], color[a.t]);
     // What runs over a bridge is drawn with it, and not down here: see decks.ts.
     const low = (t: 'f' | 'r') => data.roads.flatMap((r) => (r.t === t ? grounded(r.p, t === 'f').flatMap(unsunk).map((p) => ({ p, t: r.t, k: r.k, w: r.w, cap: (p === r.p ? 'round' : 'butt') as CanvasLineCap })) : [])), streets = low('r');
     for (const r of low('f')) stroke(r.p, 'foot', r.w, [], r.cap);
@@ -85,6 +105,18 @@ export class Painter {
       stroke(e.a === sw.node ? e.p.slice(0, k * 2) : e.p.slice((n - k) * 2), 'plate', 1.9, [], 'butt');
     });
     if (laid) this.sidewalks(laid);
+  }
+
+  /** Water of the map but for the modelled Akerselva, whose own water lies below its banks: painted here, the map's wider outline shows blue on them. */
+  private water(rings: number[][]): void {
+    const { path, box } = toPath(rings, true), { quads } = river();
+    this.shapes.push({ path, box, draw: (c, p, pal) => {
+      const t = c.getTransform(), layer = new OffscreenCanvas(c.canvas.width, c.canvas.height), l = layer.getContext('2d')!;
+      l.setTransform(t); l.fillStyle = pal.water; l.fill(p, 'evenodd');
+      l.globalCompositeOperation = 'destination-out'; l.fillStyle = '#000';
+      for (const q of quads) if (touches(q, box)) l.fill(q.path);
+      c.save(); c.resetTransform(); c.drawImage(layer, 0, 0); c.restore();
+    } });
   }
 
   /** Two tracks in each half of a street, where wheels have worn the asphalt light, or the snow dark. */
@@ -138,21 +170,34 @@ export class Painter {
 const mix = (a: string, b: string, t: number) => `color-mix(in srgb, ${a}, ${b} ${Math.round(t * 100)}%)`;
 
 const SHORT = 32; // samples two metres apart
+/** Oslo inside Ring 2, as AREAS in tools/places.mjs. The trams' rails lie in paving all over it: across squares, past platforms and over crossings. */
+export const CENTRE = [-1295, -440, -1130, -670, -648, -1187, -261, -1489, 72, -1814, 234, -1933, 721, -1877, 1083, -1828, 1334, -1708, 1769, -1563, 2228, -1270, 2635, -894,
+  2650, -87, 2741, 578, 2640, 1010, 2280, 1450, 2030, 1390, 1500, 1100, 760, 950, 100, 800, -470, 600, -925, 636, -1422, 475];
+/** But for these, on a bed of their own (x0, z0, x1, z1): along Bispegata and Middelalderparken to St. Halvards plass, where Ekebergbanen begins. */
+export const OPEN: readonly (readonly [number, number, number, number])[] = [[1570, 1130, 2090, 1390]];
+/** Whether a tram's track here lies in paving, whatever the map says is round it. */
+export const paving = (x: number, z: number): boolean => inside(x, z, CENTRE) && !OPEN.some(([a, b, c, d]) => x > a && z > b && x < c && z < d);
+
 /** Cuts a run where the track leaves or joins a street. */
 export function split(r: Run, tracks: Tracks, onRoad: (x: number, z: number) => boolean): { kind: 'street' | 'ballast' | 'grass'; p: number[] }[] {
   const e = tracks.net.edges[r.edge];
   if (e.tunnel || e.bridge) return [];
   const road: boolean[] = [];
-  for (let i = r.from; i <= r.to; i++) road.push(!!e.depot || onRoad(e.p[i * 2], e.p[i * 2 + 1]));
+  for (let i = r.from; i <= r.to; i++) road.push(!!e.depot || onRoad(e.p[i * 2], e.p[i * 2 + 1]) || (!e.metro && paving(e.p[i * 2], e.p[i * 2 + 1])));
   const out: { kind: 'street' | 'ballast' | 'grass'; p: number[] }[] = [];
   let kind: 'street' | 'ballast' | 'grass' | undefined;
   // A crossing street does not turn the track into a street; look 16 m either way.
   const paved = road.map((on, k) => { let yes = 0, all = 0; for (let q = Math.max(0, k - 8); q <= Math.min(road.length - 1, k + 8); q++) { all++; if (road[q]) yes++; } return on || yes > all * 0.6; });
   // Nor is there a bed of stones for less than SHORT samples between two streets, as beside a platform in the middle of one.
   for (let k = 0, last = -1; k < paved.length; k++) if (paved[k]) { if (last >= 0 && k - last <= SHORT) paved.fill(true, last, k); last = k; }
+  const kinds = road.map((_, k) => { const i = (r.from + k) * 2; return reserved(e.p[i], e.p[i + 1]) || lawn(e.p[i], e.p[i + 1]) ? 'grass' : !paved[k] ? 'ballast' : 'street'; }); // Dronning Eufemias gate has no street round its lawns
+  // Where a path crosses the lawns, the rails lie in paving.
+  for (let k = 0, last = -1; k < kinds.length; k++) if (kinds[k] !== 'ballast') { if (last >= 0 && k - last > 1 && k - last <= SHORT && kinds.slice(last + 1, k).every((b) => b === 'ballast')) kinds.fill('street', last + 1, k); last = k; }
+  // In a cutting the track lies on a floor of its own, and the land kept over it is a bridge's: no bed is painted there.
+  const cut = e.cut ?? [], sunken = (k: number): boolean => { for (let q = 0; q < cut.length; q += 2) if (k >= cut[q] && k <= cut[q + 1]) return true; return false; };
   for (let k = 0; k < road.length; k++) {
-    const i = (r.from + k) * 2; if (aloft(e.p[i], e.p[i + 1])) { kind = undefined; continue; }
-    const now = reserved(e.p[i], e.p[i + 1]) || (paved[k] && lawn(e.p[i], e.p[i + 1])) ? 'grass' : !paved[k] ? 'ballast' : 'street'; // Dronning Eufemias gate has no street round its lawns
+    const i = (r.from + k) * 2; if (aloft(e.p[i], e.p[i + 1]) || sunken(r.from + k)) { kind = undefined; continue; }
+    const now = kinds[k];
     if (now !== kind) { if (out.length && kind) out[out.length - 1].p.push(e.p[i], e.p[i + 1]); out.push({ kind: kind = now, p: [] }); }
     out[out.length - 1].p.push(e.p[i], e.p[i + 1]);
   }

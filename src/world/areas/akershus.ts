@@ -1,6 +1,7 @@
 import { flood } from '../../shade/flood';
 import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
+import { lay } from '../steps';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
@@ -85,6 +86,7 @@ export class Akershus implements Area {
       const [b, at] = made instanceof Fort ? [made, undefined] : made, m = at && new THREE.Matrix4().makeRotationY(at.turn).setPosition(at.x, 0, at.z);
       for (const [skin, g] of b.pieces() as [Skin, THREE.BufferGeometry][]) { if (m) g.applyMatrix4(m); found.set(skin, [...(found.get(skin) ?? []), g]); }
       if (m) { const g = b.collider().applyMatrix4(m); for (const n of g.attributes.position.array) solid.push(n); } else for (const n of b.solid) solid.push(n);
+      lay(b.flightsIn(m));
       yield;
     }
     if (solid.length) p.solid.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(solid, 3));

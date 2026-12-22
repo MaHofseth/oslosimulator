@@ -6,6 +6,8 @@ import type { Platform } from '../world/stops/layout';
 import { DECKS } from '../world/decks';
 import { SITES, surface } from '../world/land';
 import { walks } from '../world/sidewalks/walks';
+import { stepped } from '../world/steps';
+import { floor as down, gates, underground, walls as passages } from '../world/areas/undergrounds/plan';
 import type { Street, TramView } from '../world/traffic/drivers';
 import { CityGround, KERBS } from './ground';
 import { HULL, type Car, type Ground } from './physics';
@@ -19,6 +21,8 @@ const WALLS = 260, TREES = 150; // metres around within which walls and trees co
 const LOOK = 25; // it looks for new ones after so many metres
 export const HALF_TRAM = 1.33;
 const ball = new THREE.Sphere();
+/** Owns the walls of the ways down to the metro. */
+const UNDER = 'underground';
 
 export class Around {
   readonly ground: CityGround;
@@ -27,10 +31,17 @@ export class Around {
 
   /** `fixed` are shapes to bump into that are always there, next to those the city streams in, and `trams` those parked in the depots. */
   constructor(net: NetworkData, private readonly city: City, platforms: readonly Platform[], private readonly fixed: readonly THREE.Object3D[], trams: readonly THREE.Matrix4[]) {
-    this.ground = new CityGround(net, platforms, (x, z) => { const h = city.height(x, z); return h === undefined ? undefined : h + walks.rise(x, z, true); });
+    // Steps that areas draw on the terrain are climbed one by one, by feet and by wheels alike.
+    this.ground = new CityGround(net, platforms, (x, z) => { const h = city.height(x, z); if (h === undefined) return undefined; const s = stepped(x, z); return s === undefined ? h + walks.rise(x, z, true) : Math.max(h, s); });
     // Parapets and columns of road bridges, and the walls of cuttings and tunnels, up to the railing on top.
     for (const d of DECKS) { const low = Math.min(...d.stations.map((q) => q.y)) - 14; d.walls(this.ground.walls, net, () => low); }
     for (const { cuts } of SITES) for (const c of cuts) c.walls(this.ground.walls, net, (x, z, y) => surface(x, z, y));
+    // The ways down to the metro's halls under the middle of town: on them one stands on their floor and not on the street over them, and
+    // their sides are walls. Cars stop at the top.
+    const under = underground(net), above = this.ground.height.bind(this.ground);
+    this.ground.height = (x, z, y) => down(under, x, z, y) ?? above(x, z, y);
+    for (const w of passages(under)) this.ground.walls.add(UNDER, ...w);
+    for (const w of gates(under)) this.ground.walls.add(KERBS, ...w);
     for (const m of trams) {
       const corner = (x: number, z: number) => new THREE.Vector3(x, 0, z).applyMatrix4(m), ring = [corner(-HALF_TRAM, 0), corner(HALF_TRAM, 0), corner(HALF_TRAM, TRAM.length), corner(-HALF_TRAM, TRAM.length)];
       ring.forEach((a, i) => { const b = ring[(i + 1) % 4]; this.ground.walls.add(net, a.x, a.z, b.x, b.z, a.y, a.y + 3.5); });

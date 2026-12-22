@@ -2,9 +2,10 @@
 import * as THREE from 'three';
 import { STOP_MARGIN, type Service } from '../sim/service';
 import type { Weather } from '../sim/tram';
+import { METRO } from '../world/stops/layout';
 import { crowds } from '../world/stops/manners';
 import { dress, FIELDS, LOOK, wardrobe } from '../world/stops/people';
-import { CUSHION, SL18, type Plan } from './plan';
+import { CUSHION, RAIL, SL18, type Plan } from './plan';
 import { Cabin, OUTSIDE, waysOf, type Rider, type Ways } from './riders/plan';
 
 /** Somebody who has got off, as they stand outside the door. */
@@ -36,6 +37,8 @@ export class Riders {
   private readonly seen = { on: 0, off: 0 };
   private readonly ends = [new THREE.Vector3(Infinity), new THREE.Vector3(Infinity)];
   private born = 0;
+  /** At the metro's high platforms, as high as the floor: no steps down in the doorways, and only a little drop out. */
+  private high = false;
 
   constructor(private readonly sections: readonly THREE.Object3D[], private readonly random: () => number = Math.random, private readonly plan: Plan = SL18) {
     const { crowd: size } = this.ways = waysOf(plan);
@@ -74,6 +77,7 @@ export class Riders {
     was0.copy(a); was4.copy(b);
     const on = flow.on - seen.on, off = flow.off - seen.off, stop = service.loose ? undefined : service.current, shut = !tram.doorsOpen && gap === 0;
     seen.on = flow.on; seen.off = flow.off;
+    if (stop) this.high = !!service.network.data.edges[stop.site.edge]?.third;
     cabin.side = shut && stop ? (turned ? -stop.site.side : stop.site.side) : side;
     if (on > 0 || off > 0) cabin.exchange(Math.max(0, on), tram.passengers);
     else if (on < 0) cabin.shut(-on);
@@ -141,8 +145,13 @@ export class Riders {
     for (let i = 0; i < 11; i++) E[i] = E[i] * (1 - t) + f[i] * t;
     ZA = 0;
   }
-  /** One steps down on the way out, from the floor to a platform. */
-  private height(x: number, z: number): number { const y = this.plan.floor(x, z), t = Math.min(1, Math.max(0, (Math.abs(x) - 1.28) / 0.3)); return y + (STEP - y) * t; }
+  /** One steps down on the way out, from the floor to a platform: on the metro from the level floor, just outside the car. */
+  private height(x: number, z: number): number {
+    const { plan } = this, a = Math.abs(x);
+    if (this.high) { const y = plan.floor(0, z), t = Math.min(1, Math.max(0, (a - plan.half) / (OUTSIDE - plan.half))); return y + (METRO.rise - RAIL - y) * t; }
+    const y = plan.floor(x, z), t = Math.min(1, Math.max(0, (a - 1.28) / 0.3));
+    return y + (STEP - y) * t;
+  }
   private at(x: number, z: number, out: THREE.Vector3): THREE.Vector3 {
     this.frame(z);
     const y = this.height(x, z);

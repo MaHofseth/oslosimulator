@@ -4,6 +4,7 @@
  * from it (decks/model.ts), and whatever drives or walks asks here how high the road is. No graphics.
  */
 import type { Walls } from '../car/walls';
+import { PLANS as AKERSELVA } from './areas/akerselva/plan';
 import { FORSKNINGSPARKEN } from './areas/forskningsparken/plan';
 import { GAUSTAD } from './areas/gaustad/plan';
 import { MAJORSTUEN } from './areas/majorstuen/plan';
@@ -12,6 +13,9 @@ import { SAETER } from './areas/saeter/plan';
 import { SINSEN } from './areas/sinsen/plan';
 import { SKOYEN } from './areas/skoyen/plan';
 import { STORO } from './areas/storo/plan';
+import { MOUTH } from './structures/mouth/plan';
+import { STRUCTURES as WEST } from './structures/west/plan';
+import { ROAD_DECKS as METRO } from './metro/bridges/roads';
 
 export type Spot3 = readonly [x: number, z: number, y: number];
 /** `guard` crash barrier of steel, `bars` a railing for people, `wall` a parapet of concrete, `screen` a noise wall on a low parapet. */
@@ -227,7 +231,7 @@ export const out = (q: Station, side: number, up = 0): readonly [number, number,
 
 // ---------- where they are ----------
 /** Every deck in town. Each part of town writes its own in a plan.ts without graphics, and adds it here. */
-const PLANS: readonly (readonly DeckPlan[])[] = [SINSEN, GAUSTAD, OSLOS, STORO, MAJORSTUEN, FORSKNINGSPARKEN, SAETER, SKOYEN];
+const PLANS: readonly (readonly DeckPlan[])[] = [SINSEN, GAUSTAD, OSLOS, STORO, MAJORSTUEN, FORSKNINGSPARKEN, SAETER, SKOYEN, AKERSELVA, MOUTH, WEST, METRO];
 const CELL = 20, grid = new Map<string, Deck[]>(), cell = (x: number, z: number): string => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
 export const DECKS: readonly Deck[] = PLANS.flat().map((p) => {
   const d = new Deck(p), seen = new Set<string>();

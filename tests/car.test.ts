@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { ARCH, AXLES, BOTTOM, FRONT, HUB, REAR, WELL, WHEEL, shell, side, surround } from '../src/car/body';
 import { bases } from '../src/car/bases';
 import { Company } from '../src/car/company';
 import { CityGround } from '../src/car/ground';
@@ -182,5 +183,60 @@ describe('other traffic', () => {
     expect(drivers.riders.length).toBe(1);
     for (let t = 0; t < 40 && drivers.riders.some((r) => !r.landed); t += 0.05) { drivers.step(0.05, eye, tram, view); for (const r of drivers.riders) expect(Number.isFinite(r.age)).toBe(true); }
     expect(drivers.riders.every((r) => r.landed)).toBe(true);
+  });
+});
+
+describe('bodywork', () => {
+  const corners = (g: { getAttribute(n: string): { array: ArrayLike<number> } }) => {
+    const a = g.getAttribute('position').array, out: number[][][] = [];
+    for (let i = 0; i < a.length; i += 9) out.push([0, 3, 6].map((k) => [a[i + k], a[i + k + 1], a[i + k + 2]]));
+    return out;
+  };
+  const open = [...corners(shell(FRONT, REAR, false, true)), ...corners(surround())];
+
+  it('turns the front wheels inside their openings, at full lock either way', () => {
+    for (const axle of AXLES) for (const s of [1, -1]) for (const steer of axle < 0 ? [-CAR.lock, 0, CAR.lock] : [0]) {
+      const cx = s * (side(axle, 0.5) - 0.095), c = Math.cos(-steer), n = Math.sin(-steer);
+      let far = 0, inner = Infinity;
+      for (let k = 0; k < 48; k++) for (const w of [-0.11, 0.11]) {
+        const a = (k / 48) * Math.PI * 2, y = WHEEL + WHEEL * Math.sin(a), d = WHEEL * Math.cos(a), x = cx + w * c + d * n, z = axle - w * n + d * c;
+        if (y > BOTTOM) far = Math.max(far, Math.hypot(z - axle, y - HUB)); // below the body it may stand where it likes
+        inner = Math.min(inner, s * x);
+      }
+      expect(far).toBeLessThan(ARCH - 0.08); // room for the body to lean on its springs
+      expect(inner).toBeGreaterThan(side(axle, 0.6) - WELL + 0.05);
+    }
+  });
+
+  it('has no bodywork across an opening', () => {
+    const into = (p: number[], q: number[], axle: number) => { // how close a side of a triangle comes to the hub, seen from the side
+      const dz = q[2] - p[2], dy = q[1] - p[1], t = Math.max(0, Math.min(1, ((axle - p[2]) * dz + (HUB - p[1]) * dy) / (dz * dz + dy * dy || 1)));
+      return Math.hypot(p[2] + dz * t - axle, p[1] + dy * t - HUB);
+    };
+    let near = 0;
+    const across: string[] = [];
+    for (const t of open) if (t.every((p) => Math.abs(p[0]) > 0.3)) for (const axle of AXLES) {
+      const d = Math.min(into(t[0], t[1], axle), into(t[1], t[2], axle), into(t[2], t[0], axle));
+      const cross = (a: number[], b: number[]) => (b[2] - a[2]) * (HUB - a[1]) - (b[1] - a[1]) * (axle - a[2]), k = [cross(t[0], t[1]), cross(t[1], t[2]), cross(t[2], t[0])];
+      // The hub is under no triangle, and no side of one comes closer to it than the circle through the opening's corners.
+      if (k.every((v) => v > 0) || k.every((v) => v < 0) || d < ARCH - 0.002) across.push(`${d.toFixed(4)} ${JSON.stringify(t.map((p) => p.map((v) => +v.toFixed(3))))}`);
+      if (d < ARCH + 0.01) near++;
+    }
+    expect(across).toEqual([]);
+    expect(near).toBeGreaterThan(4 * 30); // and the opening is round
+  });
+
+  it('closes the bodywork round each opening without a gap', () => {
+    const loose = (tris: number[][][]) => {
+      const key = (p: number[]) => p.map((v) => Math.round(v * 1e4)).join(), count = new Map<string, number>();
+      for (const t of tris) for (let i = 0; i < 3; i++) { const e = [key(t[i]), key(t[(i + 1) % 3])].sort().join('|'); count.set(e, (count.get(e) ?? 0) + 1); }
+      return [...count].filter(([, n]) => n === 1).map(([e]) => e);
+    };
+    const before = new Set(loose(corners(shell()))), on = (k: string) => {
+      const [x, y, z] = k.split(',').map((v) => Number(v) / 1e4);
+      return Math.abs(x) > 0.3 && AXLES.some((a) => Math.abs(Math.hypot(z - a, y - HUB) - ARCH) < 1e-3);
+    };
+    const left = loose(open).filter((e) => !before.has(e) && !e.split('|').every(on) && !e.split('|').every((k) => Math.abs(Number(k.split(',')[1]) / 1e4 - BOTTOM) < 1e-3)); // the circle, or the bottom of the body
+    expect(left).toEqual([]);
   });
 });

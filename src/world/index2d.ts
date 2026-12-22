@@ -5,6 +5,7 @@ import { carried } from './decks';
 export class Index2d {
   private readonly roads = new Map<number, number[]>(); // ax, az, bx, bz, half width, one way
   private readonly houses = new Map<number, { p: number[]; h: number }[]>();
+  private readonly squares = new Map<number, { p: number[]; o: number[][] }[]>(); // paved squares and pedestrian areas
 
   constructor(data: ChunkData | undefined) {
     for (const r of data?.roads ?? []) {
@@ -20,10 +21,18 @@ export class Index2d {
       for (let i = 0; i < b.p.length; i += 2) { x0 = Math.min(x0, b.p[i]); x1 = Math.max(x1, b.p[i]); z0 = Math.min(z0, b.p[i + 1]); z1 = Math.max(z1, b.p[i + 1]); }
       each(x0, z0, x1, z1, (k) => add(this.houses, k, b));
     }
+    for (const a of data?.areas ?? []) if (a.t === 'p') {
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (let i = 0; i < a.p.length; i += 2) { x0 = Math.min(x0, a.p[i]); x1 = Math.max(x1, a.p[i]); z0 = Math.min(z0, a.p[i + 1]); z1 = Math.max(z1, a.p[i + 1]); }
+      each(x0, z0, x1, z1, (k) => add(this.squares, k, a));
+    }
   }
 
-  /** Whether a track here runs in a street. Between the halves of one it does, too. */
-  street(x: number, z: number): boolean { return this.road(x, z, 0.8, 1.7); }
+  /** Whether a track here runs in a street. Between the halves of one it does, too, and across a paved square. */
+  street(x: number, z: number): boolean { return this.road(x, z, 0.8, 1.7) || this.square(x, z); }
+
+  /** On a paved square or a pedestrian area. */
+  square(x: number, z: number): boolean { return !!this.squares.get(cell(x, z))?.some(({ p, o }) => inside(x, z, p) && !o.some((h) => inside(x, z, h))); }
 
   road(x: number, z: number, margin = 0.2, half = margin): boolean {
     const l = this.roads.get(cell(x, z));

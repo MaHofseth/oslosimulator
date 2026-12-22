@@ -43,6 +43,9 @@ export function ladegard(b: Site, y: (u: number, v: number) => number): void {
   // Stairs up to the garden door from both sides, with a dark balustrade.
   const out = 2.1; b.bar(W, mid - 1.6, mid + 1.6, G - 1.5, floor - 0.02, 0, out, STONE, 1);
   for (const s of [-1, 1]) for (let i = 0; i < 7; i++) { const a = mid + s * (1.6 + i * 0.34), c = a + s * 0.34; b.bar(W, Math.min(a, c), Math.max(a, c), G - 1.5, floor - 0.2 - i * 0.2, 0.2, out, STONE, 0.95 + (i % 2) * 0.06); }
+  // To stand on: the landing, and each flight from its foot at the far end.
+  b.flights.push({ foot: [b.at(W, mid - 1.6, floor - 0.02, out), b.at(W, mid + 1.6, floor - 0.02, out)], head: [b.at(W, mid - 1.6, floor - 0.02, 0), b.at(W, mid + 1.6, floor - 0.02, 0)], n: 1 });
+  for (const s of [-1, 1]) { const end = mid + s * (1.6 + 7 * 0.34), top = mid + s * 1.6; b.flights.push({ foot: [b.at(W, end, floor - 1.6, 0.2), b.at(W, end, floor - 1.6, out)], head: [b.at(W, top, floor - 0.2, 0.2), b.at(W, top, floor - 0.2, out)], n: 7 }); }
   const line = (x0: number, t0: number, x1: number, t1: number, o: number, n: number): void => { const p = (k: number, h: number): Point => b.at(W, x0 + (x1 - x0) * k, t0 + (t1 - t0) * k + h, o); b.rod(p(0, 0.95), p(1, 0.95), 0.045, IRON); for (let i = 0; i <= n; i++) b.rod(p(i / n, 0), p(i / n, 0.95), 0.025, IRON); };
   line(mid - 1.6, floor, mid + 1.6, floor, out - 0.1, 11); for (const s of [-1, 1]) line(mid + s * 1.6, floor, mid + s * 3.9, floor - 1.35, out - 0.1, 8);
   b.panel('decal', S, 0.9, 2.1, floor + 1, floor + 1.45, 0.06, '#ffffff', 1, SIGN.ladegard);

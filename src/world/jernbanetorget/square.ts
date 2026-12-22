@@ -1,11 +1,11 @@
 import { lamps as light } from '../../shade/lamps';
 import type { Point } from '../landmarks/builder';
 import { PLAIN, area, at, face, walls, type Kit, type Plan } from './kit';
+import { ASIDE, DECK, EDGE, FOOT, GARDEN, HEAD, HIGH, LOW, SMALL, STEPS, TOWER, W0, W1 } from './steps';
 import { SIGN, WINDOW } from './textures';
 
 const BRICK = '#8d6f62', PAVING = '#a09b92', STEEL = '#a9bfae', BRONZE = '#5b4d40', POST = '#6b6f70', SOIL = '#3a3533';
-/** The upper level, outside Byporten and Oslo S. */
-export const DECK = 6.05;
+export { DECK };
 
 /** Clock tower, built in 1987: a granite foot, a glazed steel shaft and four boxes with clocks and louvres. */
 export function tower(k: Kit, p: number[], ground: number): Plan {
@@ -87,15 +87,22 @@ export function tower(k: Kit, p: number[], ground: number): Plan {
 
 /** Upper level with its granite wall towards the trams, and the two flights of steps. */
 export function deck(k: Kit, base: Plan | undefined): void {
-  // Steps, from OpenStreetMap: 27 up from the lower square, and a smaller flight at the corner by Byporten.
-  const foot = [at(1247.3, 800), at(1269.4, 810.4)], head = [at(1252.3, 788.7), at(1274.7, 799.5)];
-  const corner = base?.[0] ?? at(1251, 781), low = [at(1272.6, 741.6), at(1265.2, 756.9)], high = [at(1275.9, 742.4), at(1268.9, 757.6)];
+  // Steps, from OpenStreetMap: 27 up from the lower square, and a smaller flight at the corner by Byporten. See steps.ts.
+  const foot = FOOT.map((p) => at(...p)), head = HEAD.map((p) => at(...p));
+  const corner = base?.[0] ?? at(...TOWER), low = LOW.map((p) => at(...p)), high = HIGH.map((p) => at(...p));
   const mix = (a: [number, number], b: [number, number], t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  const edge: Plan = [head[0], head[1], at(1278.5, 801), at(1286.2, 803), at(1293.9, 803.6), at(1298.5, 794.5), at(1313.5, 763.7), at(1316.2, 752.2), at(1310, 749.2), at(1307.8, 753.1), at(1303.8, 751.2), at(1284.1, 741.8), high[0], high[1], at(1265.2, 756.9), at(1260.1, 775.2), corner];
+  const edge: Plan = [...EDGE.map((p) => at(...p)), corner];
   if (area(edge) < 0) edge.reverse();
   k.cap(edge, DECK, PAVING);
-  k.prism(edge, 1, DECK);
+  k.prism(edge, 1, DECK - 1.2); // lower than the paving, so that the van at the head of the steps does not bump into it: the ground there stops whoever comes from below
 
+  /** A thin wall for the camera and for whoever walks or drives: from `a` to `b` in `n` pieces, `top` high at each end. */
+  const wall = (a: [number, number], b: [number, number], y0: number, top: [number, number], n = 1, thick = 0.4) => {
+    for (let i = 0; i < n; i++) {
+      const p = mix(a, b, i / n), q = mix(a, b, (i + 1) / n), f = face(p, q), [u, v] = [f.dv * thick, -f.du * thick];
+      k.prism([p, q, [q[0] - u, q[1] - v], [p[0] - u, p[1] - v]], y0, Math.max(top[0] + ((top[1] - top[0]) * i) / n, top[0] + ((top[1] - top[0]) * (i + 1)) / n));
+    }
+  };
   const masonry = (a: [number, number], b: [number, number], y0: number, parapet: number) => {
     const f = face(a, b);
     k.panel('stone', f, 0, f.len, y0, DECK + parapet, 0, BRICK, 1, [0, y0 / 2, f.len / 2, (DECK + parapet) / 2]);
@@ -103,6 +110,7 @@ export function deck(k: Kit, base: Plan | undefined): void {
     k.bar(f, 0, f.len, DECK + parapet - 0.12, DECK + parapet + 0.06, -0.45, 0.08, '#a58d80');
     const back = face(b, a);
     k.panel('stone', back, 0, back.len, DECK, DECK + parapet, 0.4 - 0.8, BRICK, 0.9, [0, 0, back.len / 2, parapet / 2]);
+    wall(a, b, DECK - 1.5, [DECK + parapet, DECK + parapet]);
     return f;
   };
   // Towards the trams: the office wall with shuttered windows, seen from the platforms.
@@ -111,6 +119,7 @@ export function deck(k: Kit, base: Plan | undefined): void {
   k.bays(office, 1, office.len - 0.8, 3.5, 5.4, 3.6, WINDOW.shutter, 0.04);
   masonry(high[0], low[0], 2.5, 0); masonry(at(1284.1, 741.8), high[0], 2.5, 0.9);
   masonry(at(1278.5, 801), at(1286.2, 803), 2, 0.9); masonry(at(1286.2, 803), at(1293.9, 803.6), 2, 0.9);
+  wall(low[0], high[0], 1, [SMALL.y0 + 0.4, DECK], 4, -0.4); // the side of the small flight, for those on it
 
   const flight = (a: [number, number][], b: [number, number][], y0: number, n: number, css: string) => {
     for (let i = 0; i < n; i++) {
@@ -120,21 +129,22 @@ export function deck(k: Kit, base: Plan | undefined): void {
     }
   };
   // A wall stands between the tower and the steps, so these begin a little further along.
-  const t = 0.14, a0 = mix(foot[0], foot[1], t), b0 = mix(head[0], head[1], t);
+  const a0 = mix(foot[0], foot[1], ASIDE), b0 = mix(head[0], head[1], ASIDE);
   masonry(head[0], b0, 1.5, 0.95);
-  flight([a0, foot[1]], [b0, head[1]], 2.75, 27, '#a88f83');
-  flight([low[1], low[0]], [high[1], high[0]], 3.75, 15, '#a88f83');
+  flight([a0, foot[1]], [b0, head[1]], STEPS.y0, STEPS.n, '#a88f83');
+  flight([low[1], low[0]], [high[1], high[0]], SMALL.y0, SMALL.n, '#a88f83');
   const cheek = (a: [number, number], b: [number, number], y0: number, flip: boolean) => {
     const f = flip ? face(b, a) : face(a, b), [p, q] = flip ? [b, a] : [a, b], h = flip ? [DECK + 0.5, y0 + 0.5] : [y0 + 0.5, DECK + 0.5];
     for (const s of [0, -0.4]) k.quad('stone', k.at(f, 0, y0 - 1.5, s), k.at(f, f.len, y0 - 1.5, s), k.at(f, f.len, h[1], s), k.at(f, 0, h[0], s), BRICK, PLAIN, 0.95);
     k.quad('top', [p[0], h[0], p[1]], [q[0], h[1], q[1]], k.at(f, f.len, h[1], -0.4), k.at(f, 0, h[0], -0.4), '#a58d80', PLAIN);
+    wall(p, q, y0 - 1.5, [h[0], h[1]], 6);
   };
-  cheek(a0, b0, 2.75, true);
+  cheek(a0, b0, STEPS.y0, true);
   // Stepped water garden along the east side of the steps.
-  const w0 = at(1272.8, 812), w1 = at(1278.5, 801);
-  cheek(foot[1], head[1], 2.75, false);
-  for (let i = 0; i < 8; i++) {
-    const a = mix(foot[1], head[1], i / 8), b = mix(w0, w1, i / 8), f = face(a, b), y = 3.2 + i * 0.36, deep = Math.hypot(w1[0] - w0[0], w1[1] - w0[1]) / 8;
+  const w0 = at(...W0), w1 = at(...W1);
+  cheek(foot[1], head[1], STEPS.y0, false);
+  for (let i = 0; i < GARDEN.n; i++) {
+    const a = mix(foot[1], head[1], i / GARDEN.n), b = mix(w0, w1, i / GARDEN.n), f = face(a, b), y = GARDEN.y0 + (i + 1) * GARDEN.rise, deep = Math.hypot(w1[0] - w0[0], w1[1] - w0[1]) / GARDEN.n;
     k.bar(f, 0.45, f.len, 1.8, y, -deep, 0, '#cfc9bd');
   }
   cheek(w0, w1, 3, false);
@@ -142,6 +152,7 @@ export function deck(k: Kit, base: Plan | undefined): void {
   for (const s of [0.36, 0.58, 0.8]) {
     const a = mix(foot[0], foot[1], s), b = mix(head[0], head[1], s), n = 5;
     k.rod([a[0], 3.75, a[1]], [b[0], DECK + 0.95, b[1]], 0.035, '#8b8f91');
+    wall(a, b, STEPS.y0 - 1, [3.75, DECK + 0.95], 6, 0.08);
     for (let i = 0; i <= n; i++) { const c = mix(a, b, i / n), y = 2.75 + ((DECK - 2.75) * i) / n; k.rod([c[0], y, c[1]], [c[0], y + 1, c[1]], 0.03, '#8b8f91'); }
   }
 }

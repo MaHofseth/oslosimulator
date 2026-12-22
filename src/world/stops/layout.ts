@@ -68,6 +68,8 @@ export interface Platform {
   design?: Design;
   /** Set for the metro's platforms underground, which nothing up in the street need make room for. */
   deep?: boolean;
+  /** Set for all the metro's platforms: long and high, with more people along them. */
+  metro?: boolean;
 }
 
 const BIG = /^(Majorstuen|Jernbanetorget|Storo|Nationaltheatret|Stortorvet|Aker brygge|Stortinget|Tinghuset|Grefsen stasjon|Bjørvika|Kirkeristen|Olaf Ryes plass|Ljabru|Rikshospitalet|Skøyen)\b/i;
@@ -278,7 +280,7 @@ export function layout(net: NetworkData): Platform[] {
     }
     if (run.length > 1) runs.push(run);
 
-    const platform: Platform = { site, length, marker, runs, items: [], slots: [], calls: calls[site.id] ?? [], big, look: row?.look ?? look(site.name), letter: LETTERED.has(site.name) ? 'ABCDEF'[family.indexOf(site)] : undefined, design: DESIGNS[site.name], deep: (metro && net.edges[site.edge].tunnel) || undefined };
+    const platform: Platform = { site, length, marker, runs, items: [], slots: [], calls: calls[site.id] ?? [], big, look: row?.look ?? look(site.name), letter: LETTERED.has(site.name) ? 'ABCDEF'[family.indexOf(site)] : undefined, design: DESIGNS[site.name], deep: (metro && net.edges[site.edge].tunnel) || undefined, metro: metro || undefined };
     furnish(platform, tracks, at);
     platform.slots = standing(platform, at);
     return platform;
@@ -469,7 +471,8 @@ function standing(p: Platform, at: (q: number) => Frame): Slot[] {
     if (o.kind === 'shelter') { const wall = o.wall ?? o.r + o.across / 2; return dq < 0.3 && r > wall - (o.ends ?? o.across) - 0.3 && !(dq < -0.35 && r < wall - 0.85); }
     return dq < 0.35 && dr < 0.35;
   });
-  const want = p.big ? 34 : 26, home = shelters.find((s) => s.plan);
+  // On the metro people wait all along the train, which is twice a tram's length.
+  const want = p.metro ? 40 : p.big ? 34 : 26, spread = p.metro ? 53 : 31, home = shelters.find((s) => s.plan);
   /** Now and then somebody waits in the house, before the bench. */
   const indoors = (): boolean => {
     const { face, wall, open } = home!.plan!, q = open[0] + 0.35 + rnd() * (open[1] - open[0] - 0.7), r = face + 0.35 + rnd() * (wall - face - 1.25), turn = -Math.PI / 2 - (rnd() - 0.4) * 1.6;
@@ -487,7 +490,7 @@ function standing(p: Platform, at: (q: number) => Frame): Slot[] {
       q = mate.q + Math.cos(a) * gap; r = mate.r + Math.sin(a) * gap;
       turn = Math.atan2(mate.r - r, mate.q - q) + (rnd() - 0.5) * 0.6;
     } else {
-      q = s && rnd() < 0.55 ? s.q + (rnd() - 0.5) * (s.along + 5) : p.marker - 1.5 - rnd() * Math.min(p.length - 4, 31);
+      q = s && rnd() < 0.55 ? s.q + (rnd() - 0.5) * (s.along + 5) : p.marker - 1.5 - rnd() * Math.min(p.length - 4, spread);
       r = 0;
       turn = rnd() < 0.3 ? Math.PI * (0.8 + rnd() * 0.2) : -Math.PI / 2 - (rnd() - 0.3) * 1.5; // towards the next tram, or the track
     }

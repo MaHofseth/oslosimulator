@@ -9,6 +9,8 @@ import { drawnAs, KINDS, kindOf, oldTimes, type TramKind } from '../src/vehicle/
 import { Pantograph, TOP } from '../src/vehicle/pantograph';
 import { CAPS, PAGE, type DeskPlan } from '../src/vehicle/old/desk';
 import { past, printed } from '../src/vehicle/old/shell';
+import { CAB_SKY, CAB_SUN, weathered } from '../src/vehicle/old/body';
+import { indoors } from '../src/shade/dark';
 import { DESK as SL79_DESK } from '../src/vehicle/sl79/desk';
 import { DESK as SL95_DESK } from '../src/vehicle/sl95/desk';
 import { DESK as MX3000_DESK } from '../src/vehicle/mx3000/desk';
@@ -52,6 +54,29 @@ describe('the types of tram', () => {
     a.parts.forEach((p, i) => { const [x, y] = [box(p.paint), box(b.parts[i].paint)]; for (const e of ['min', 'max'] as const) expect(x[e].distanceTo(y[e])).toBeLessThan(0.12); });
     // Its lamps shine where they are painted, in front of the nose and not inside it.
     for (const m of then.flash!()) { const p = new THREE.Vector3().setFromMatrixPosition(m); expect(p.y).toBeCloseTo(then.glow!.front[1], 1); expect(p.z).toBeLessThan(0.35); }
+  });
+
+  it('draws the shade into the flat sides of the SL79 and SL95, and keeps the sun and some of the sky out of their cabs', () => {
+    // Along a side, the same paint is darker by the skirt than by the windows, and the roof is not lit as new.
+    const side = new THREE.Vector3(1, 0, 0), up = new THREE.Vector3(0, 1, 0), at = (y: number) => new THREE.Vector3(1.3, y, 0);
+    expect(weathered(at(0.5), side)).toBeLessThan(0.65); expect(weathered(at(2.7), side)).toBeGreaterThan(0.97); expect(weathered(at(3.4), up)).toBeLessThan(0.9);
+    for (const k of OLD) {
+      const { paint } = k.model().parts[1], { position: p, normal: n, color: c } = paint.attributes, blue = new THREE.Color(k.kind === 'sl95' ? '#6ea3d6' : '#5fa3da');
+      const lit: [number, number][] = []; // height and brightness of every side-facing corner in the body's blue
+      for (let i = 0; i < p.count; i++) if (Math.abs(n.getX(i)) > 0.97 && Math.abs(c.getX(i) / c.getZ(i) - blue.r / blue.b) < 0.01 && Math.abs(c.getY(i) / c.getZ(i) - blue.g / blue.b) < 0.01) lit.push([p.getY(i), c.getZ(i) / blue.b]);
+      const low = lit.filter(([y]) => y < 0.9).map(([, b]) => b), high = lit.filter(([y]) => y > 2.4 && y < 3).map(([, b]) => b);
+      expect(low.length, k.kind).toBeGreaterThan(4); expect(high.length, k.kind).toBeGreaterThan(4);
+      expect(Math.max(...low) / Math.min(...high), k.kind).toBeLessThan(0.78); // 0.83 with the light of the metro train
+      // The cab's shell: the SL18's colour, which its cab light turns up, but in less of the light.
+      const trim = k.model().material.trim; expect(trim).not.toBe(KINDS.sl18.model().material.trim); expect(trim.color).toBe(KINDS.sl18.model().material.trim.color);
+      expect(trim.customProgramCacheKey()).toBe(`indoors${CAB_SUN}/${CAB_SKY}`);
+    }
+    // The metro train keeps its own cab as it was, and the sky is let in in full where nothing else is asked for.
+    expect(KINDS.mx3000.model().material.trim.customProgramCacheKey()).toBe('indoors0.3');
+    const shader = { fragmentShader: '#include <lights_fragment_begin>' } as THREE.WebGLProgramParametersWithUniforms, m = indoors(new THREE.MeshStandardMaterial(), 0.42, 0.62);
+    m.onBeforeCompile(shader, undefined as never); expect(shader.fragmentShader).toContain('0.620 * getHemisphereLightIrradiance'); expect(shader.fragmentShader).toContain('directLight.color *= 0.420');
+    const all = { fragmentShader: '#include <lights_fragment_begin>' } as THREE.WebGLProgramParametersWithUniforms; indoors(new THREE.MeshStandardMaterial(), 0.3).onBeforeCompile(all, undefined as never);
+    expect(all.fragmentShader).not.toContain('* getHemisphereLightIrradiance');
   });
 
   it.each(each(OWN))('%s is as long, wide and high as the real one, and costs no more to draw than an SL18', (_, k) => {
