@@ -5,7 +5,7 @@ import { beside, boxOf, covered, crowd, keyStations, pads, settled, tight, withi
 import { withMetro } from '../src/sim/metrolines';
 import { bases } from '../src/car/bases';
 import type { NetworkData } from '../src/map';
-import { along, board, drive, HOME, metroOf, modeOf, nearest, onMetro, pickStop, railOf, restore, siteOf, startIndex, startsOf, step, tramLines, turn, type Start } from '../src/pick';
+import { along, board, drive, HOME, metroOf, bothOf, metroLineOf, metroLines, modeOf, nearest, onMetro, pickAny, pickStop, railOf, restore, roam, siteOf, startIndex, startsOf, step, take, tramLines, turn, type Start } from '../src/pick';
 import { festive, nameOf, typeOf, vehicleOf, VEHICLES } from '../src/livery';
 import { farther } from '../src/camera/outside';
 import { frame } from '../src/showroom';
@@ -121,7 +121,40 @@ describe('changing the rest of the choice', () => {
   });
 });
 
+describe('trams and metro together', () => {
+  const net = withMetro(JSON.parse(readFileSync('public/map/network.json', 'utf8')) as NetworkData); // with the metro's lines, as in the game
+  const both: Start = { ...fresh, both: true };
+  it('starts at every stop and every station, on the network it belongs to', () => {
+    expect(metroLines(net).length).toBe(5);
+    for (const c of [both, { ...both, metro: true }, { ...both, what: '13' }, { ...both, metro: true, tbane: '3' }]) for (const [list, deep] of [[names, false], [stations, true]] as const) for (const name of list) {
+      const to = pickAny(net, c, name, deep), mode = modeOf(net, from, to), roaming = modeOf(net, from, c).kind === 'free';
+      expect(begins(to), name).toBe(name);
+      expect(metroOf(net, to), name).toBe(deep); expect(to.both).toBe(true);
+      if (roaming) expect(mode.kind, name).toBe('free'); // a roam stays one
+      const id = mode.kind === 'line' ? net.lines.find((l) => l.id === mode.line)!.dirs[mode.dir].stops[mode.from ?? 0] : -1;
+      expect(metro(mode.kind === 'line' ? net.stops[id].id : mode.site), name).toBe(deep);
+    }
+  });
+  it('takes any line of either, and roams where the choice is', () => {
+    for (const l of net.lines) for (const c of [both, { ...both, metro: true }]) {
+      const to = take(net, c, l.id), mode = modeOf(net, from, to);
+      expect(mode).toMatchObject({ kind: 'line', line: l.id });
+      expect(modeOf(net, from, roam(net, to)).kind).toBe('free'); expect(roam(net, to).metro).toBe(to.metro);
+      expect(take(net, to, 'free')).toEqual(roam(net, to));
+    }
+    expect(metroLineOf(net, take(net, both, metroLines(net)[0].id))).toBe(metroLines(net)[0]);
+  });
+  it('is not for the van, and is remembered', () => {
+    expect(bothOf(net, both)).toBe(true); expect(bothOf(net, { ...both, what: 'car' })).toBe(false);
+    expect(restore(net, from, JSON.parse(JSON.stringify(both)))).toEqual(both);
+  });
+});
+
 describe('what is remembered', () => {
+  it('begins with free roam, on the trams and on the metro', () => {
+    expect(fresh).toMatchObject({ what: 'free', tbane: 'free', metro: false, both: false });
+    expect(restore(net, from, { what: '99', tbane: '99' })).toMatchObject({ what: 'free', tbane: 'free' });
+  });
   it('survives old and damaged data', () => {
     for (const saved of [{}, { what: 13 }, { what: '99', dir: 7, site: -1, stop: 'Solli' }, { what: 'free', depot: 'x', site: '3' }, { what: '13', dir: 1, site: 1e9 }, { what: 'car', base: null, stop: {} },
       { metro: 'yes', station: 'x', hall: 3 }, { what: 'free', metro: true, station: -4, hall: 'Solli' }, { what: 'free', stop: 'Grønland', site: net.stops.find((s) => s.name === 'Grønland')!.id }]) {

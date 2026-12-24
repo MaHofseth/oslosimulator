@@ -129,8 +129,8 @@ describe.skipIf(!hasMap)('the metro\'s lines', () => {
   }, 180_000);
 
   it('are chosen in the start menu like the trams\' lines, from any station they call at, either way', () => {
-    const fresh = restore(net, [], {}), c: Start = { ...fresh, metro: true };
-    expect(c.tbane).toBe('1'); // the first in turn, from Frognerseteren towards the city
+    const fresh = restore(net, [], {}), c: Start = { ...fresh, metro: true, tbane: '1' }; // from Frognerseteren towards the city
+    expect(modeOf(net, [], { ...fresh, metro: true }).kind).toBe('free'); // roaming, until a line is chosen
     expect(modeOf(net, [], c)).toEqual({ kind: 'line', line: '1', dir: 0 });
     // From a station on the way, and the other way from there.
     const at = pickStop(net, { ...c, tbane: '5' }, 'Stortinget');

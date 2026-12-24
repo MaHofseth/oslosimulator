@@ -9,7 +9,7 @@ Drive Oslo's trams through the real city, right in your browser. The track, stop
 ## Getting started
 
 1. **Pick what to drive.** Choose the SL18, SL95 or SL79 tram, the MX3000 metro train, or the fagleder's van, then its paint, such as the Christmas tram (Juletrikken). Press **Select**.
-2. **Pick where to drive.** Choose a line and the stop to start from, or **Free roam** to drive anywhere and set the points yourself. You can also click a stop on the map. Choose day, evening or night, and dry, rain or snow.
+2. **Pick where to drive.** Choose **Free roam** to drive anywhere and set the points yourself, or a line and the stop to start from. The buttons at the top show the trams, the metro or both. You can also click a stop on the map. Choose day, evening or night, and dry, rain or snow.
 3. **Press the big blue button** at the bottom, and you're in the driver's seat.
 
 ![Choosing a line and where to start](docs/pictures/lines.jpg)

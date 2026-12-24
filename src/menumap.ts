@@ -1,6 +1,6 @@
 import { Backdrop } from './backdrop';
 import type { Base } from './car/bases';
-import type { Link, NetworkData } from './map';
+import type { Link, NetworkData, StopSite } from './map';
 import { along, lineOf, nearest, siteOf, step, type CarShift } from './pick';
 import type { Place } from './sim/travel';
 import { METRO_PLAN } from './sim/metroplan';
@@ -48,15 +48,19 @@ function spot(net: NetworkData, link: Link, s: number): Point {
   return [p[i * 2] + (p[i * 2 + 2] - p[i * 2]) * f, p[i * 2 + 1] + (p[i * 2 + 3] - p[i * 2 + 1]) * f];
 }
 
-/** What each of the two maps shows: its stops, the lines at each, and what it is fitted to. */
-interface Sheet { stops: Place[]; lines: string[][]; box: ReturnType<typeof boxOf> }
+/** What the map can show: either network, or both together. */
+export type View = 'tram' | 'metro' | 'both';
+/** What each of the maps shows: its stops, whether each is the metro's, the lines there, and what it is fitted to. */
+interface Sheet { stops: Place[]; deep: boolean[]; lines: string[][]; box: ReturnType<typeof boxOf> }
 
 /**
  * The network to scale, north up, for picking where to start. Redrawn in pixels on every change so that text and strokes
  * keep their size. On the metro its track and stations come to the front, and the trams' network stays faint behind.
+ * With both, each network has its own colour, and any stop of either can be picked.
  */
 export class NetworkMap {
-  onStop: (name: string) => void = () => {};
+  /** A stop of the trams, or a station of the `metro`: some names are both. */
+  onStop: (name: string, metro: boolean) => void = () => {};
   onDepot: (id: string) => void = () => {};
 
   private readonly svg: SVGSVGElement;
@@ -69,10 +73,10 @@ export class NetworkMap {
   private readonly base: Point[][];
   /** The metro's own track. */
   private readonly tube: Point[][];
-  private readonly sheets: [Sheet, Sheet];
+  private readonly sheets: Record<View, Sheet>;
   private readonly text = document.createElement('canvas').getContext('2d')!;
   private mode?: Mode | CarShift;
-  private metro = false;
+  private view: View = 'tram';
   /** Where the stops are on the screen, then the pins of the depots. */
   private spots: Spot[] = [];
   private pins: { id: string; name: string }[] = [];
@@ -95,22 +99,23 @@ export class NetworkMap {
     [this.world, this.tip] = this.svg.querySelectorAll('g');
     this.zooms = [...root.querySelectorAll('button')];
     this.land = new Backdrop(root, (text, font) => { this.text.font = `${font} "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif`; return this.text.measureText(text).width; }, () => this.draw());
-    const sheet = (stops: Place[], metro: boolean): Sheet => ({ stops, lines: stops.map((p) => [...new Set(p.platforms.flatMap((f) => f.lines))].sort()), box: boxOf(net, metro) });
-    this.sheets = [sheet(trams, false), sheet(stations, true)];
+    const sheet = (stops: Place[], metro: boolean): Sheet => ({ stops, deep: stops.map(() => metro), lines: stops.map((p) => [...new Set(p.platforms.flatMap((f) => f.lines))].sort()), box: boxOf(net, metro) });
+    const tram = sheet(trams, false), metro = sheet(stations, true), a = tram.box, b = metro.box;
+    this.sheets = { tram, metro, both: { stops: [...trams, ...stations], deep: [...tram.deep, ...metro.deep], lines: [...tram.lines, ...metro.lines], box: { x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1), z0: Math.min(a.z0, b.z0), z1: Math.max(a.z1, b.z1) } } };
     this.base = drawn(net, false); this.tube = drawn(net, true);
     this.listen();
     new ResizeObserver(() => this.draw()).observe(this.svg);
   }
 
-  /** `metro` turns to the metro's map, or back, as a fresh view of the whole of it. */
-  show(mode: Mode | CarShift, animate: boolean, metro = false): void {
-    if (metro !== this.metro) { this.metro = metro; this.zoom = 1; this.middle = undefined; this.roam = this.hover = -1; }
+  /** Another `view` than before is a fresh one of the whole of it. */
+  show(mode: Mode | CarShift, animate: boolean, view: View = 'tram'): void {
+    if (view !== this.view) { this.view = view; this.zoom = 1; this.middle = undefined; this.roam = this.hover = -1; }
     this.mode = mode; this.draw(animate); this.reveal(this.chosen);
   }
 
-  private get stops(): Place[] { return this.sheets[Number(this.metro)].stops; }
-  private get lines(): string[][] { return this.sheets[Number(this.metro)].lines; }
-  private get box(): Sheet['box'] { return this.sheets[Number(this.metro)].box; }
+  private get stops(): Place[] { return this.sheets[this.view].stops; }
+  private get lines(): string[][] { return this.sheets[this.view].lines; }
+  private get box(): Sheet['box'] { return this.sheets[this.view].box; }
   private at(link: Link, s: number): Point { return spot(this.net, link, s); }
 
   // --- pointing at it ---
@@ -169,7 +174,7 @@ export class NetworkMap {
 
   private pick(i: number): void {
     const pin = this.pins[i - this.stops.length];
-    if (pin) this.onDepot(pin.id); else if (i >= 0) { this.roam = i; this.onStop(this.stops[i].name); }
+    if (pin) this.onDepot(pin.id); else if (i >= 0) { this.roam = i; this.onStop(this.stops[i].name, this.sheets[this.view].deep[i]); }
   }
 
   private magnify(by: number, x: number, y: number): void {
@@ -204,7 +209,7 @@ export class NetworkMap {
     const at = this.spots[i], { width: w } = this.svg.getBoundingClientRect();
     this.svg.style.cursor = this.hover >= 0 ? 'pointer' : '';
     if (!at) return void (this.tip.innerHTML = '');
-    const stop = this.stops[i], name = stop?.name ?? this.pins[i - this.stops.length].name, lines = stop ? this.lines[i].join(' ') || (this.metro ? '' : 'no line') : ''; // the metro's stations still to come have no line
+    const stop = this.stops[i], name = stop?.name ?? this.pins[i - this.stops.length].name, lines = stop ? this.lines[i].join(' ') || (this.sheets[this.view].deep[i] ? '' : 'no line') : ''; // the metro's stations still to come have no line
     const size = (text: string, font: string) => { this.text.font = `${font} "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif`; return this.text.measureText(text).width; };
     const a = size(name, '600 15px'), b = lines ? size(lines, '500 13px') + 10 : 0, width = a + b + 20, gap = stop ? 14 : 18;
     const x = Math.max(4, Math.min(w - width - 4, at.x - width / 2)), y = at.y - gap - 28 < 4 ? at.y + gap : at.y - gap - 28;
@@ -215,7 +220,9 @@ export class NetworkMap {
   // --- drawing ---
 
   private draw(animate = false): void {
-    const { width: w, height: h } = this.svg.getBoundingClientRect(), { mode, net, metro } = this;
+    const { width: w, height: h } = this.svg.getBoundingClientRect(), { mode, net, view } = this, { deep } = this.sheets[view];
+    /** The metro is on the map, and both are. */
+    const metro = view !== 'tram', both = view === 'both';
     if (w < 50 || h < 50 || !mode) return;
     const { x0, x1, z0, z1 } = this.box, small = w < 400 || h < 400, [padX, padY] = this.pads(w, h);
     const k = this.zoom * Math.min((w - 2 * padX) / (x1 - x0 || 1), (h - 2 * padY) / (z1 - z0 || 1));
@@ -239,15 +246,17 @@ export class NetworkMap {
     };
 
     const line = mode.kind === 'line' ? lineOf(net, mode.line) : undefined, dir = line && mode.kind === 'line' ? line.dirs[mode.dir] : undefined, from = mode.kind === 'line' ? mode.from ?? 0 : 0;
-    const index = (name: string | undefined) => this.stops.findIndex((p) => p.name === name);
-    this.route = dir?.stops.map((i) => index(net.stops[i].name)) ?? [];
-    this.chosen = dir ? this.route[from] : mode.kind === 'line' ? -1 : index(mode.site !== undefined ? siteOf(net, mode.site)?.name : mode.kind === 'car' ? this.bases.find((b) => b.id === mode.from)?.name : undefined);
+    const named = (name: string | undefined) => this.stops.findIndex((p) => p.name === name);
+    /** By its platform, as both networks may have a stop of the name. */
+    const index = (site: StopSite | undefined) => { const i = site ? this.stops.findIndex((p) => p.platforms.some((f) => f.site.id === site.id)) : -1; return i < 0 ? named(site?.name) : i; };
+    this.route = dir?.stops.map((i) => index(net.stops[i])) ?? [];
+    this.chosen = dir ? this.route[from] : mode.kind === 'line' ? -1 : mode.site !== undefined ? index(siteOf(net, mode.site)) : named(mode.kind === 'car' ? this.bases.find((b) => b.id === mode.from)?.name : undefined);
     const last = this.route.at(-1) ?? -1;
     const marks = this.stops.map((p) => px([p.x, p.z]));
     dir?.stops.forEach((i, n) => { const s = net.stops[i]; marks[this.route[n]] = px(this.at(s, s.s)); }); // on the route exactly, not between the platforms
 
-    const out = [`<path class="base${dir ? '' : metro ? ' faint' : ' lit'}" d="${this.base.map(path).join('')}"/>`], rails = (metro ? this.tube : this.base).flatMap(dotted);
-    if (metro) out.push(`<path class="tube" d="${this.tube.map(path).join('')}"/>`);
+    const out = [`<path class="base${dir ? '' : view === 'metro' ? ' faint' : ' lit'}" d="${this.base.map(path).join('')}"/>`], rails = (both ? [...this.base, ...this.tube] : metro ? this.tube : this.base).flatMap(dotted);
+    if (metro) out.push(`<path class="tube${both ? ` own${dir ? ' quiet' : ''}` : ''}"${both ? ` style="--line:${METRO}"` : ''} d="${this.tube.map(path).join('')}"/>`);
     let track: Point[] = [];
     if (dir) {
       const raw: Point[] = [];
@@ -268,7 +277,7 @@ export class NetworkMap {
     }
 
     // The depots stand beside the rails with a stroke to where they are, as both are next to a stop and one must be able to point at either.
-    const taken: Box[] = [], depots = (metro ? [] : net.depots).map((d) => ({ id: d.id as string, name: d.name, p: px(this.at(d.start, d.start.s)) }));
+    const taken: Box[] = [], depots = (view === 'metro' ? [] : net.depots).map((d) => ({ id: d.id as string, name: d.name, p: px(this.at(d.start, d.start.s)) }));
     const pinned = depots.map((d): Spot => {
       let best = Infinity, spot = { x: d.p[0], y: d.p[1] };
       for (const r of [24, 30, 38]) for (let i = 0; i < 16; i++) {
@@ -288,7 +297,7 @@ export class NetworkMap {
     const order = marks.map((_, i) => i).sort((a, b) => Number(a === this.chosen) - Number(b === this.chosen) || Number(onRoute.has(a)) - Number(onRoute.has(b)));
     out.push(`<g role="listbox" aria-label="Stops to start from">${order.map((i) => {
       const on = i === this.chosen, [x, y] = marks[i];
-      return `<circle class="${on ? 'on' : i === last ? 'last' : dir && !onRoute.has(i) ? 'far' : 'halt'}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${on ? 7.5 : i === last ? 6 : metro ? 4.5 : small ? 2.8 : 3.4}" data-at="${i}" role="option" aria-selected="${on}" tabindex="${i === tab ? 0 : -1}" aria-label="${esc(this.stops[i].name)}${on ? ', chosen' : ''}"/>`;
+      return `<circle class="${on ? 'on' : i === last ? 'last' : dir && !onRoute.has(i) ? 'far' : 'halt'}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${on ? 7.5 : i === last ? 6 : deep[i] ? (both ? 4 : 4.5) : small || both ? 2.8 : 3.4}" data-at="${i}" role="option" aria-selected="${on}" tabindex="${i === tab ? 0 : -1}" aria-label="${esc(this.stops[i].name)}${on ? ', chosen' : ''}"/>`;
     }).join('')}</g>`);
     depots.forEach(({ id, name, p }, i) => {
       const { x, y } = pinned[i], on = this.chosen < 0 && (mode.kind === 'free' ? mode.depot === id : mode.kind === 'car' && mode.from === id);
@@ -300,9 +309,10 @@ export class NetworkMap {
     taken.push([8, h - 34, bar + 70, h], [0, h - 84, 108, h - 34]); // the scale, and the buttons above it
     /** Sizes of the names. They must agree with style.css, where `small` is the class on the map. The whole T-bane on a smaller window gets the small names too. */
     const fine = small || tight(w, h, metro), sizes = { main: fine ? 14 : 16, stop: fine ? 12 : 14, depot: fine ? 12 : 14, other: fine ? 11 : 12.5 };
+    const said = new Set<string>();
     /** Puts a name beside a point where it covers no other name, preferring spots clear of the route. Left out if it would cover more than `most`: a bit of the route or a stop is 1, the edge 50, another name 100. */
     const name = (text: string, { x, y }: Spot, cls: keyof typeof sizes, gap: number, most = Infinity, far = false) => {
-      if (!inside(x, y)) return;
+      if (!inside(x, y) || (both && said.has(text))) return; // once for the tram stop and the station of the same name
       this.text.font = `${cls === 'main' ? 700 : 500} ${sizes[cls]}px "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif`;
       const best = beside(x, y, this.text.measureText(text).width, sizes[cls] * 0.62, gap, w, h, taken, (box) => {
         const covers = ([a, b]: Point) => a > box[0] && a < box[2] && b > box[1] && b < box[3];
@@ -314,7 +324,7 @@ export class NetworkMap {
         return cost;
       }, far);
       if (!best || best.cost > most) return;
-      taken.push(best.box);
+      taken.push(best.box); said.add(text);
       out.push(`<text class="${cls}" x="${best.x.toFixed(1)}" y="${best.y.toFixed(1)}" text-anchor="${best.anchor}" dy=".35em">${esc(text)}</text>`);
     };
     for (const i of [this.chosen, last]) if (i >= 0) name(this.stops[i].name, this.spots[i], 'main', 13, Infinity, metro);
@@ -324,9 +334,10 @@ export class NetworkMap {
     // L14: on the metro the ends of its lines and the stations where they part come first, so that they are named at every zoom; the rest as
     // there is room, more of them the further in it is zoomed (tests/menu.test.ts).
     const keys = metro ? keyStations(net) : new Set<string>(), key = (i: number) => Number(keys.has(this.stops[i].name));
-    const rest = order.filter((i) => i !== this.chosen && i !== last).sort((a, b) => key(b) - key(a) || Number(onRoute.has(b)) - Number(onRoute.has(a)) || (metro ? crowd(marks, b) - crowd(marks, a) : weight(b) - weight(a)));
+    const rest = order.filter((i) => i !== this.chosen && i !== last).sort((a, b) => key(b) - key(a) || Number(onRoute.has(b)) - Number(onRoute.has(a)) || (view === 'metro' ? crowd(marks, b) - crowd(marks, a) : weight(b) - weight(a)));
     // The stations of the metro all get their names, unless one would cover another or run off the map.
-    for (const i of rest) name(this.stops[i].name, this.spots[i], dir && !onRoute.has(i) ? 'other' : 'stop', metro ? 10 : 9, metro ? 49 : dir ? 0.9 : 1.5, metro);
+    // With both networks there are too many for that: the ends and the partings, then what there is room for.
+    for (const i of rest) { const all = view === 'metro' || (both && deep[i] && !!key(i)); name(this.stops[i].name, this.spots[i], dir && !onRoute.has(i) ? 'other' : 'stop', deep[i] ? 10 : 9, all ? 49 : dir ? 0.9 : 1.5, all); }
 
     const clear = (b: Box) => b[0] > 6 && b[2] < w - 6 && b[1] > 6 && b[3] < h - 6 && !taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1])
       && ![...rails, ...marks].some(([x, y]) => x > b[0] - 6 && x < b[2] + 6 && y > b[1] - 6 && y < b[3] + 6);
@@ -343,8 +354,8 @@ export class NetworkMap {
     out.push(this.land.words(px, fine ? 10.5 : 12, clear));
     out.push(`<g class="scale" transform="translate(16 ${h - 14})"><path d="M0-4V0H${bar.toFixed(1)}V-4"/><text x="${(bar + 8).toFixed(1)}">${km < 1 ? `${km * 1000} m` : `${km} km`}</text></g>`);
     const focus = this.world.contains(document.activeElement) ? document.activeElement!.getAttribute('data-at') : null;
-    this.svg.setAttribute('class', `${fine ? 'small ' : ''}${mode.kind}${metro ? ' metro' : ''}`);
-    this.svg.setAttribute('aria-label', metro ? 'Map of the metro' : 'Map of the tram network');
+    this.svg.setAttribute('class', `${fine ? 'small ' : ''}${mode.kind} ${view}`);
+    this.svg.setAttribute('aria-label', both ? 'Map of the trams and the metro' : metro ? 'Map of the metro' : 'Map of the tram network');
     this.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     this.svg.style.touchAction = this.zoom > 1 || innerWidth >= 820 ? 'none' : 'pan-y'; // on phones the page scrolls under a finger until the map is zoomed in
     this.world.innerHTML = out.join('');
