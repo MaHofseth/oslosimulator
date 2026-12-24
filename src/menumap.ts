@@ -28,16 +28,15 @@ export function settled(mid: number, from: number, to: number, size: number, pad
   return from + room >= to - room ? (from + to) / 2 : Math.max(from + room, Math.min(to - room, mid));
 }
 
-/** The edges of the tram network, or of the metro, as drawn. */
-const drawn = (net: NetworkData, metro: boolean) => net.edges.filter((e) => !e.depot && !!e.third === metro).map((e) => simplify(pairs(e.p), 8));
+/** The edges of the tram network, or of the metro, as drawn: from Jar to Bekkestua, under the trams' wire, both have the same track. */
+const drawn = (net: NetworkData, metro: boolean) => net.edges.filter((e) => !e.depot && (!!e.third === metro || (!metro && !!e.wire))).map((e) => simplify(pairs(e.p), 8));
 /** The whole T-bane as public/map/backdrop.json draws it, from Kolsås to Vestli and Frognerseteren to Mortensrud: the metro's map shows all of it, the part still to come grey. */
 export const TBANE = { x0: -12700, z0: -7086, x1: 11282, z1: 7849 } as const;
 /**
- * What the map is fitted to: the trams' own network and their depots, or the whole T-bane with the metro's track. The metro
- * on to Jar lies in the trams' margin, where the backdrop still has land.
+ * What the map is fitted to: the track the trams run on and their depots, or the whole T-bane with the metro's track.
  */
 export function boxOf(net: NetworkData, metro: boolean): { x0: number; z0: number; x1: number; z1: number } {
-  const own = metro ? drawn(net, true).flat() : net.edges.filter((e) => !e.depot && !e.metro).flatMap((e) => simplify(pairs(e.p), 8));
+  const own = drawn(net, metro).flat();
   const all = [...own, ...(metro ? [] : net.depots.map((d) => spot(net, d.start, d.start.s)))], xs = all.map((p) => p[0]), zs = all.map((p) => p[1]);
   const min = (v: number[]) => v.reduce((a, b) => Math.min(a, b), Infinity), max = (v: number[]) => v.reduce((a, b) => Math.max(a, b), -Infinity);
   if (metro) { xs.push(TBANE.x0, TBANE.x1); zs.push(TBANE.z0, TBANE.z1); }
@@ -322,24 +321,29 @@ export class NetworkMap {
     depots.forEach((d, i) => name(d.name, pinned[i], 'depot', 17, dir ? 3 : 30));
     // Then as many stops as there is room for: those of the line first, then where lines end, and those with most lines.
     const weight = (i: number) => this.lines[i].length + (net.lines.some((l) => l.dirs[0].from === this.stops[i].name || l.dirs[0].to === this.stops[i].name) ? 9 : 0);
-    const rest = order.filter((i) => i !== this.chosen && i !== last).sort((a, b) => Number(onRoute.has(b)) - Number(onRoute.has(a)) || (metro ? crowd(marks, b) - crowd(marks, a) : weight(b) - weight(a)));
+    // L14: on the metro the ends of its lines and the stations where they part come first, so that they are named at every zoom; the rest as
+    // there is room, more of them the further in it is zoomed (tests/menu.test.ts).
+    const keys = metro ? keyStations(net) : new Set<string>(), key = (i: number) => Number(keys.has(this.stops[i].name));
+    const rest = order.filter((i) => i !== this.chosen && i !== last).sort((a, b) => key(b) - key(a) || Number(onRoute.has(b)) - Number(onRoute.has(a)) || (metro ? crowd(marks, b) - crowd(marks, a) : weight(b) - weight(a)));
     // The stations of the metro all get their names, unless one would cover another or run off the map.
     for (const i of rest) name(this.stops[i].name, this.spots[i], dir && !onRoute.has(i) ? 'other' : 'stop', metro ? 10 : 9, metro ? 49 : dir ? 0.9 : 1.5, metro);
 
     const clear = (b: Box) => b[0] > 6 && b[2] < w - 6 && b[1] > 6 && b[3] < h - 6 && !taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1])
       && ![...rails, ...marks].some(([x, y]) => x > b[0] - 6 && x < b[2] + 6 && y > b[1] - 6 && y < b[3] + 6);
-    if (metro) {
+    const laid = new Set(this.stops.map((p) => p.name)), more = metro && this.land.waits(laid);
+    this.land.metro(more);
+    if (more) {
       // The rest of the T-bane, grey, as coming: its stations under everything else, their names where there is room, and a word on what grey means.
       const key: Box = [w - 152, 10, w - 10, 30];
       if (clear(key)) { taken.push(key); out.push(`<g class="coming-key" transform="translate(${w - 146} 20)"><path d="M0 0h18"/><text x="26" dy=".35em">Coming later</text></g>`); }
-      const { dots, names } = this.land.coming(px, new Set(this.stops.map((p) => p.name)), fine ? 10 : 11, clear, taken);
+      const { dots, names } = this.land.coming(px, laid, fine ? 10 : 11, clear, taken);
       out.unshift(dots); out.push(names);
     }
     // Last of all the words of the land behind, where nothing at all is in their way.
     out.push(this.land.words(px, fine ? 10.5 : 12, clear));
     out.push(`<g class="scale" transform="translate(16 ${h - 14})"><path d="M0-4V0H${bar.toFixed(1)}V-4"/><text x="${(bar + 8).toFixed(1)}">${km < 1 ? `${km * 1000} m` : `${km} km`}</text></g>`);
     const focus = this.world.contains(document.activeElement) ? document.activeElement!.getAttribute('data-at') : null;
-    this.svg.setAttribute('class', `${fine ? 'small ' : ''}${mode.kind}${metro ? ' metro' : ''}`); this.land.metro(metro);
+    this.svg.setAttribute('class', `${fine ? 'small ' : ''}${mode.kind}${metro ? ' metro' : ''}`);
     this.svg.setAttribute('aria-label', metro ? 'Map of the metro' : 'Map of the tram network');
     this.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     this.svg.style.touchAction = this.zoom > 1 || innerWidth >= 820 ? 'none' : 'pan-y'; // on phones the page scrolls under a finger until the map is zoomed in
@@ -381,6 +385,23 @@ export function covered(box: Box, points: readonly Point[], x: number, y: number
 
 /** How many other points lie within 60 px of one: the most crowded stations are named first, while there is room. */
 export const crowd = (points: readonly Point[], i: number): number => points.filter((p, j) => j !== i && Math.hypot(p[0] - points[i][0], p[1] - points[i][1]) < 60).length;
+
+// L14: the stations whose names the metro's map shows at every zoom.
+/** Where a metro line ends, and where lines part: a station with more than two neighbours along the lines. By name. */
+export function keyStations(net: NetworkData): Set<string> {
+  const near = new Map<string, Set<string>>(), out = new Set<string>();
+  for (const l of net.lines) {
+    if (!net.edges[l.dirs[0]?.path[0]?.edge]?.third) continue; // the trams' lines
+    for (const d of l.dirs) {
+      const n = d.stops.map((i) => net.stops[i].name);
+      out.add(n[0]); out.add(n.at(-1)!);
+      n.forEach((s, i) => { const set = near.get(s) ?? new Set<string>(); near.set(s, set); if (i) set.add(n[i - 1]); if (i < n.length - 1) set.add(n[i + 1]); });
+    }
+  }
+  for (const [s, set] of near) if (set.size > 2) out.add(s);
+  return out;
+}
+// End of L14.
 
 /** The metro's map, the whole T-bane, on a window smaller than this has the small names, as on a phone. */
 export const tight = (w: number, h: number, metro: boolean): boolean => metro && (w < 1000 || h < 760);

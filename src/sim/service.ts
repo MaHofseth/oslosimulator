@@ -1,6 +1,10 @@
 import type { Link, StopSite } from '../map';
 import { buildTimetable } from './autopilot';
+import { markerShift } from './cars';
+import { switchFor, type DoorMode } from './doors';
+import { isMX, MX6 } from './drives';
 import { metroBlocks, type MetroAspect } from './metroblocks';
+import { startingAt } from './berths';
 import { same, type Network } from './network';
 import { RailPath, type Facing } from './railpath';
 import { SHUNTING, Tram, TRAM, type Drive, type Weather } from './tram';
@@ -25,6 +29,8 @@ export const STOP_MARGIN = 40;
 const POINTS_RANGE = 400, LOCK_TIME = 4, LOCK_MIN = 12, LOCK_MAX = 25, POINTS_LADDER = 40;
 /** Above this, m/s2, standing passengers lose their footing. Full service braking on level track stays below. */
 const ROUGH = 2.4;
+/** The metro's curves are banked, by 100 mm on 1.5 m between the wheels (CANT in tools/railway.mjs): that much of the swing outwards nobody feels. */
+const BANKED = (9.81 * 0.1) / 1.5;
 
 /** Points for stopping accuracy: 50 on the marker, 30 at the platform's edge, 10 at the outer margin. */
 export function precisionPoints(error: number): number {
@@ -52,6 +58,8 @@ export class Service {
   finished = false;
   /** Where the tram is while off its rails (src/car/loose.ts), by metres behind its nose. The odometer then stands still. */
   loose?: { pose(back: number): Pose };
+  /** Driven for its times only (autopilot.ts), with no other train about: the metro's signals are clear, and nobody else hears of it. */
+  alone = false;
   /** Seconds spent clearly over the limit, and the count of rough moments. */
   speeding = 0;
   rough = 0;
@@ -100,8 +108,10 @@ export class Service {
     if (mode.kind === 'line') {
       const dir = data.lines.find((l) => l.id === mode.line)?.dirs[mode.dir];
       if (!dir) throw new Error(`No line ${mode.line}`);
-      route = dir.path;
-      sites = dir.stops.map((i) => data.stops[i]);
+      // It may leave from the other track at the buffers (berths.ts).
+      const berth = mode.berth === undefined ? undefined : data.stops[mode.berth], way = (berth && startingAt(network, dir, berth)) ?? dir;
+      route = way.path;
+      sites = way.stops.map((i) => data.stops[i]);
       from = startOf(mode, sites.length);
       start = { ...route[0], s: 0 };
     } else {
@@ -109,8 +119,10 @@ export class Service {
       if (!depot) throw new Error(`No depot ${mode.depot}`);
       start = data.stops.find((s) => s.id === mode.site) ?? depot.start;
     }
-    const front = start.dir === 1 ? start.s : network.edge(start).length - start.s;
-    this.path = new RailPath(network, start, route ? 0 : front, route);
+    // A six-car train stops a little further on at a platform that is short behind its marker (cars.ts).
+    const shift = type === MX6 ? (site: StopSite) => markerShift(data, site, type) : undefined, ahead = shift && 'name' in start ? shift(start as StopSite) * start.dir : 0;
+    const front = start.dir === 1 ? start.s + ahead : network.edge(start).length - start.s - ahead;
+    this.path = new RailPath(network, start, route ? 0 : front, route, shift, isMX(type));
     // A line may pass a platform twice, so match its stops to the path in order.
     let k = 0;
     const along = this.path.stops.filter((a) => a.s >= 0);
@@ -121,12 +133,16 @@ export class Service {
     }
     this.route.splice(0, from); // what lies before was never part of this trip
     this.tram = new Tram(this.path, weather, type);
-    this.tram.s = route ? this.route[0].s : front;
-    if (!route) this.doneTo = front - 1; // a stop just behind is not the one it stands at
+    this.tram.doorSwitch = switchFor(type);
+    this.tram.s = route ? this.room(this.route[0].s) : front;
+    if (!route) { this.doneTo = front - 1; this.place(front); } // a stop just behind is not the one it stands at
     // Whoever is on board by now: people have got on and off at every stop before, as they will from here on.
     for (let i = 0; i < from; i++) this.tram.passengers = Math.min(type.capacity, Math.round(this.tram.passengers * (1 - this.whoGetsOff().share)) + this.crowd());
     this.alighting = this.whoGetsOff();
   }
+
+  /** Where a train that is to stand at `at` really stands: further on where the track behind it ends at buffers before its tail (the MX3000 at Bekkestua). */
+  private room(at: number): number { const { path, tram } = this, short = tram.type.length + 1.5 - (at - path.begin); return short > 0 && path.blunt ? at + short : at; }
 
   /** Scheduled arrival at each stop of the route, seconds from the start. Worked out when first asked for, for the weather then. */
   get timetable(): number[] { return this.schedule ??= buildTimetable(this.network, this.mode, this.tram.weather, undefined, this.tram.type); }
@@ -137,8 +153,13 @@ export class Service {
     if (this.loose) return undefined;
     if (this.mode.kind === 'line') return detour && this.route[this.next]?.s > detour.s ? undefined : this.route[this.next];
     const from = this.tram.s - STOP_MARGIN;
-    return this.path.stops.find((a) => a.s >= from && a.s > this.doneTo);
+    return this.path.stops.find((a) => a.s >= from && a.s > this.doneTo && !this.passes(a.site));
   }
+  /** The platform it was set down at. */
+  private placed?: StopSite;
+  private place(front: number): void { this.placed = this.path.stops.find((a) => Math.abs(a.s - front) <= STOP_MARGIN)?.site; }
+  /** Roaming where line 13 runs along the metro, a tram calls where 13 does, at the trams' own platforms at Jar, and not at the metro's, but for the one the player chose to begin at. */
+  private passes(site: StopSite): boolean { return site !== this.placed && !this.path.train && !!this.network.edge(site).wire && !this.network.tramsCall(site); }
   /** Positive = the marker is still ahead. With no stop ahead, the distance to the end of the path. */
   get toStop(): number { return (this.current?.s ?? this.path.end) - this.tram.s; }
   get limit(): number { const l = this.path.limitOver(this.tram.s - this.tram.type.length, this.tram.s); return this.tram.rear ? Math.min(l, Math.round(SHUNTING * 3.6)) : l; }
@@ -156,7 +177,7 @@ export class Service {
   get nextSignal(): { s: number; aspect: Aspect; index: number } | undefined {
     if (this.loose) return undefined;
     const g = this.path.signals.find((x) => x.s >= this.tram.s - 0.5), m = this.path.metro.find((x) => x.s > this.tram.s); // once past, its block holds this train itself
-    if (m && (!g || m.s < g.s)) return { s: m.s, index: -1 - m.index, aspect: metroBlocks(this.network).aspect(m.index) === 'stop' ? 'stop' : 'go' };
+    if (m && (!g || m.s < g.s)) return { s: m.s, index: -1 - m.index, aspect: metroBlocks(this.network).seenBy(this, m.index) === 'stop' ? 'stop' : 'go' };
     return g && { s: g.s, index: g.index, aspect: this.signalAspect(g.index) };
   }
   /** Opening the doors here and now would serve the next stop. */
@@ -180,7 +201,7 @@ export class Service {
   }
   private get facing(): Facing | undefined {
     if (this.loose) return undefined;
-    const ahead = this.path.facing.filter((f) => f.s > this.tram.s && f.s - this.tram.s <= POINTS_RANGE);
+    const ahead = this.path.facing.filter((f) => f.s > this.tram.s && f.s - this.tram.s <= POINTS_RANGE && !this.path.signalled(f) && !(this.mode.kind === 'line' && !this.path.train && this.network.edge(this.path.arriving(f)).metro)); // those the signals set are not the driver's, nor for a tram on its line the metro's crossovers
     // In a depot's ladder the points are closer together than the locking distance, so move on to the next
     // set as soon as the nearest is locked. Otherwise the far tracks could never be chosen.
     const open = this.mode.kind === 'free' ? ahead.find((f) => !this.locks(f)) : undefined;
@@ -239,7 +260,7 @@ export class Service {
     const f = this.facing;
     if (f) return this.setPoints(this.network.prefer(this.path.arriving(f)));
     // Further off, as from the end of the track at Jar back to Øraker: the first points ahead, all the same.
-    const far = this.path.facing.find((x) => x.s > this.tram.s), way = far && this.network.prefer(this.path.arriving(far));
+    const far = this.path.facing.find((x) => x.s > this.tram.s && !this.path.signalled(x)), way = far && this.network.prefer(this.path.arriving(far));
     if (far && way !== this.path.chosen(far)) this.path.choose(far, way!, this.tram.s);
   }
 
@@ -257,6 +278,7 @@ export class Service {
     this.served = this.boosted = this.stopRequested = false;
     this.alighting = this.whoGetsOff();
     this.doneTo = front - 1; // a stop just behind is not the one it stands at
+    this.place(front);
   }
 
   /** Off the rails, with the doors shut. `relocate` puts it back. */
@@ -306,7 +328,7 @@ export class Service {
       const stop = this.current;
       if (!this.served || !stop) return this.onDoors(false);
       if (this.boarding > 0) {
-        const left = Math.min(this.boarded, Math.ceil(this.boarding / 0.5));
+        const left = Math.min(this.boarded, this.toBoard);
         tram.passengers -= left; this.flow.on -= left;
         if (left) {
           this.crowds.get(stop.site.id)!.left = left;
@@ -323,6 +345,7 @@ export class Service {
       return;
     }
     if (tram.v > 0) return this.onNotice({ text: 'Stop before opening the doors', tone: 'info' });
+    if (tram.doorSwitch?.mode === 'off') return this.onNotice({ text: 'The door switch is up: the doors are switched off', tone: 'info' });
     tram.doorsOpen = true;
     this.onDoors(true);
     const { halt } = this, there = halt && !this.loose && Math.abs(halt.stop.s - tram.s) <= STOP_MARGIN;
@@ -338,8 +361,29 @@ export class Service {
     this.served = true;
     const last = index >= 0 && index === this.route.length - 1;
     this.boarded = last ? 0 : this.board(stop.site.id);
-    this.boarding = Math.max(boarding, this.boarded * 0.5);
+    this.boarding = Math.max(boarding, this.boarded * 2 * this.tram.type.boardTime);
+    this.callDoors(this.toBoard, true);
   }
+  /** With a door switch, those getting on and off press at the doors (doors.ts). In the middle position the busiest door sets how long the stop takes. */
+  private callDoors(people: number, again = false): void {
+    const sw = this.tram.doorSwitch;
+    if (!sw) return;
+    const longest = sw.ask(people, this.tram.type.boardTime * sw.count, this.random);
+    if (sw.mode === 'asked') this.boarding = again ? Math.max(this.boarding, longest) : longest;
+  }
+  get doorMode(): DoorMode | undefined { return this.tram.doorSwitch?.mode; }
+  /** The door switch is moved: up closes the doors, and down opens all of them, at a standstill. */
+  setDoorMode(mode: DoorMode): void {
+    const { tram } = this, sw = tram.doorSwitch;
+    if (!sw || sw.mode === mode) return;
+    sw.mode = mode;
+    if (mode === 'off' && tram.doorsOpen) this.toggleDoors();
+    else if (mode === 'all' && !tram.doorsOpen && !this.loose) this.toggleDoors();
+  }
+  /** How much further on than a platform's marker this train stops (cars.ts): only six cars at a short one. */
+  shiftAt(site: StopSite): number { return markerShift(this.network.data, site, this.tram.type); }
+  /** How many are still to get on, by the time boarding has left. */
+  get toBoard(): number { return Math.ceil(this.boarding / (2 * this.tram.type.boardTime)); }
   /** Lets on everyone waiting whom there is room for. */
   private board(site: number): number {
     const { tram } = this, waiting = this.waiting(site), on = Math.min(waiting, tram.type.capacity - tram.passengers);
@@ -358,7 +402,8 @@ export class Service {
     this.alighting = this.whoGetsOff();
     tram.passengers -= off; this.flow.off += off;
     const on = this.boarded = last ? 0 : this.board(id);
-    this.boarding = 5 + (on + off) * 0.25;
+    this.boarding = 5 + (on + off) * tram.type.boardTime;
+    this.callDoors(on + off);
 
     const error = this.toStop, late = line ? this.time - (this.timetable[i] ?? this.time) : 0;
     let points = 0;
@@ -367,7 +412,7 @@ export class Service {
       // Being early costs nothing up to a minute; being late only has 20 s of grace.
       const outside = late > 0 ? Math.max(0, late - 20) : Math.max(0, -late - 60);
       if (line) points += Math.round(50 * Math.max(0, 1 - outside / 100));
-      this.onNotice({ text: `${name}: ${Math.abs(error).toFixed(1)} m from the marker, +${points}`, tone: points >= (line ? 60 : 35) ? 'good' : 'info' });
+      this.onNotice({ text: `${name}: ${Math.abs(error).toFixed(1)} m from the marker`, tone: points >= (line ? 60 : 35) ? 'good' : 'info' });
     }
     this.score += points;
     this.results.push({ name, error, late, points });
@@ -377,11 +422,11 @@ export class Service {
 
   private penalty(text: string, points: number): void {
     this.score -= points;
-    this.onNotice({ text: `${text}, −${points}`, tone: 'bad' });
+    this.onNotice({ text, tone: 'bad' });
   }
 
   step(dt: number): void {
-    if (this.finished) return;
+    if (this.finished) { metroBlocks(this.network).call(this); return; } // it still stands there
     const { tram, path } = this, from = tram.s;
     this.time += dt;
     this.boarding = tram.doorsOpen ? Math.max(0, this.boarding - dt) : 0;
@@ -422,7 +467,7 @@ export class Service {
     // Standing passengers feel forward/backward force and cornering together. Gravity does part of the
     // braking uphill, but it pulls on them as much as on the tram, so they do not feel that part.
     // Downhill the brakes work harder for the same stop, which the driver can do nothing about, so the lesser one counts.
-    const side = tram.v * tram.v * path.curvature(tram.s), felt = tram.a + 9.81 * path.grade(tram.s - tram.type.length / 2);
+    const swing = Math.abs(tram.v * tram.v * path.curvature(tram.s)), side = this.network.edge(path.locate(tram.s)).third ? Math.max(0, swing - BANKED) : swing, felt = tram.a + 9.81 * path.grade(tram.s - tram.type.length / 2);
     if (Math.hypot(Math.min(Math.abs(felt), Math.abs(tram.a)), side) > ROUGH && this.roughCooldown <= 0) {
       this.rough++;
       this.roughCooldown = 5;
@@ -448,20 +493,30 @@ export class Service {
    * with every brake there is. What counts is the aspect last seen before the front got there.
    */
   private stepMetro(from: number): void {
-    const { tram, seen } = this, blocks = metroBlocks(this.network);
+    const { tram, seen } = this, blocks = metroBlocks(this.network), berth = blocks.call(this);
+    if (berth) this.berth(berth);
     for (const { index, s } of this.path.metro) {
       if (s < from - 0.5) continue;
       const ahead = s - tram.s;
       if (ahead > CALL_RANGE) break;
       if (ahead < -0.5) {
-        if ((seen.get(index) ?? blocks.aspect(index)) === 'stop') {
+        if ((seen.get(index) ?? blocks.seenBy(this, index)) === 'stop') {
           this.redsPassed++;
           this.penalty('Passed a signal at stop', 50);
           tram.emergency = true;
         }
         seen.delete(index);
-      } else if (ahead > 0) seen.set(index, blocks.aspect(index));
+      } else if (ahead > 0) seen.set(index, blocks.seenBy(this, index));
     }
+  }
+
+  /** Led onto one of the tracks at the buffers: the last stop of a line is then at the platform there. */
+  private berth(link: Link): void {
+    const { path, tram, route } = this, f = path.facing.find((x) => x.s > tram.s && this.network.berths(path.arriving(x)));
+    if (!f || same(this.network.exits(path.arriving(f))[path.chosen(f)], link)) return;
+    path.berth(f, link, tram.s);
+    const last = route.at(-1), there = last && last.s > f.s - 1 && path.stops.find((a) => a.s > f.s && a.site.name === last.site.name);
+    if (there) route[route.length - 1] = there;
   }
 
   private stepSignals(dt: number, from: number): void {

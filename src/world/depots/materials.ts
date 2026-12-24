@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { insides } from '../../shade/dark';
 import { rooms } from '../../shade/rooms';
 import type { Weather } from '../../sim/tram';
 import { street } from '../street/look';
@@ -72,7 +73,7 @@ export class Materials {
   private readonly roof = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   private readonly setts = ground(setts());
   private readonly asphalt = street(ground(asphalt()), true);
-  private readonly inner = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private readonly inner = insides(3.5);
 
   constructor() {
     const plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });

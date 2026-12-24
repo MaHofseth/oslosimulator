@@ -1,4 +1,5 @@
 import { flood } from '../../shade/flood';
+import { afar } from '../../reach';
 import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
 import { lay } from '../steps';
@@ -16,7 +17,7 @@ import type { KarlJohan } from './karljohan';
 import { noise } from '../landmarks/builder';
 import { street } from '../street/look';
 import { canvas, red } from './karljohan/textures';
-import { glass, setts } from './karljohansgate/textures';
+import { setts, windows } from './karljohansgate/textures';
 import { pantiles } from './stortorvet/textures';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 };
@@ -68,7 +69,7 @@ export class Akershus implements Area {
 
   private *skins(): Generator<void> {
     const make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o }), { DoubleSide } = THREE, { plaster, stone, top } = this.square.mat;
-    const maps: THREE.Texture[] = []; for (const t of [glass, signs, rubble, boards, pantiles, leaves, rock, lawn, red, setts]) { maps.push(t()); yield; }
+    const maps: THREE.Texture[] = []; for (const t of [windows, signs, rubble, boards, pantiles, leaves, rock, lawn, red, setts]) { maps.push(t()); yield; }
     const [panes, letters, stones, wood, tiles, leaf, cliffs, ground, brick, cobbles] = maps, over = (n: number) => ({ polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -2 * n });
     this.frost.map = leaf;
     this.mat = {
@@ -122,12 +123,12 @@ export class Akershus implements Area {
 
   update(camera: THREE.Vector3, dt = 0): void {
     if (!this.pond) return;
-    const near = Math.hypot(camera.x - 500, camera.z - 1280), sees = near < Math.min(700, SIGHT[this.weather] + 200);
+    const near = Math.hypot(camera.x - 500, camera.z - 1280), sees = near < Math.min(700, afar(SIGHT[this.weather]) + 200);
     this.pond.visible = near < 400; for (const f of this.flags) f.visible = sees;
     if (sees) { this.time += dt; wave(this.flags[0].geometry, this.time); }
     let next: Place | undefined, best = Infinity;
     for (const p of this.places) {
-      const d = p.done ? camera.distanceTo(p.sphere.center) - p.sphere.radius : Math.hypot(camera.x - p.sphere.center.x, camera.z - p.sphere.center.z) - p.sphere.radius, sight = Math.min(p.sight, SIGHT[this.weather]);
+      const d = p.done ? camera.distanceTo(p.sphere.center) - p.sphere.radius : Math.hypot(camera.x - p.sphere.center.x, camera.z - p.sphere.center.z) - p.sphere.radius, sight = Math.min(p.sight, afar(SIGHT[this.weather]));
       p.group.visible = p.done && d < sight;
       const shade = p.done && p.box.distanceToPoint(camera) < SHADE; if (shade !== p.shade && p.done) { p.shade = shade; for (const m of p.casts) m.castShadow = shade; }
       if (!p.done && d < sight + AHEAD && d < best) { best = d; next = p; }

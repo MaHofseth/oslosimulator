@@ -1,4 +1,5 @@
 import { CLOUDS, HEIGHT, RIPPLES } from './air';
+import { WIDE } from './nooks';
 import { ACROSS, UNIT } from './pools';
 import { SPAN } from './roofs';
 
@@ -9,7 +10,7 @@ import { SPAN } from './roofs';
  * `air` is one array of numbers for all of it, filled in by index.ts. Colours of the sky are as on the screen, not light: fog is
  * mixed in after the picture is turned into screen colours.
  */
-export const FIELDS = 12;
+export const FIELDS = 15;
 const n = (v: number) => v.toFixed(6);
 
 export const SKY = /* glsl */`
@@ -42,6 +43,11 @@ export const SKY = /* glsl */`
   #define airPoolAt air[10]
   // The same for the picture of all roofs over the streets, then the height of the eye, and what falls: 1 for rain, 2 for snow, 0 for neither or where there is no roof.
   #define airRoofAt air[11]
+  // The same for the picture of how much of the sky houses hide (nooks.ts), nothing yet, and how strong that shade is and the grain on things: 0 in the showroom.
+  #define airNookAt air[12]
+  // Light from the sky and from the sun as it is used inside vehicles (cabin.ts), and whether there is any sun: gone at night, when their lamps are all there is.
+  #define airRoomSky air[13].rgb
+  #define airRoomSun air[14]
   // The sky without its clouds, in one direction. Anything far away ends up in this colour, so hills and streets meet it without an edge.
   vec3 airSky(vec3 d) {
     float low = 1. - max(d.y, 0.), s = max(dot(d, airSun), 0.);
@@ -54,11 +60,13 @@ const PARS = /* glsl */`
   uniform float fogNear, fogFar;
   // From the eye to here, in metres, along the axes of the map.
   varying vec3 vAir;
+  // 1 on what never turns, as all of the town: only there may a grain be laid by the place on the map, or it would slide over whatever moves.
+  varying float vAirStill;
   #define vFogDepth length(vAir)
   ${SKY}
   // The haze as light, for materials that mirror it themselves.
   #define fogColor (airHaze * airHaze * 1.2)
-  uniform sampler2D airPools; uniform sampler2D airRoofs;
+  uniform sampler2D airPools; uniform sampler2D airRoofs; uniform sampler2D airNooks;
   #define AIR_WARM vec3(1., .72, .4)
   // What the lamps of the town throw on a surface (see pools.ts). It must not be far above its lamp, or under another street.
   vec3 airPool(vec3 normal) {
@@ -69,6 +77,23 @@ const PARS = /* glsl */`
     float facing = max(dot(normal, normalize((viewMatrix * vec4(to, 0.)).xyz)), 0.);
     return AIR_WARM * (min(p.r, 1.6) * share * airPoolAt.w * (.2 + .8 * facing) * (vFogDepth < airInside ? .25 : 1.));
   }
+  // Underground neither sun nor sky comes in. AIR_UNDER says how far a place is out of their reach (0 to 1), and AIR_LAMPS how bright its lamps are;
+  // without them the picture of the nooks tells, for trains, people and whatever else comes down there. Lamps hang from the roof, so floors get most
+  // of their light, and roofs only what comes back up. Shade towards the corners is in the vertices (lamplit.ts).
+  float airBelow = 0., airTubes = 1.;
+  vec4 airNook = vec4(0.); float airUp = 0.; // what that picture says, and how high over the ground this is
+  void airDown(vec3 normal) {
+    if (airNookAt.w > 0. && max(abs(vAir.x), abs(vAir.z)) < 215.) {
+      // A wall is looked up a little in front of it.
+      airNook = texture2D(airNooks, (vAir.xz + (vec4(normal, 0.) * viewMatrix).xz * 2.5) * ${n(1 / WIDE)} + airNookAt.xy);
+      airUp = vAir.y + airRoofAt.z - airNook.g;
+      airBelow = min(airNook.a * 3., 1.) * smoothstep(-1.4, -3., airUp); airTubes = mix(2.2, 2.6, smoothstep(.55, .95, airNook.a));
+    }
+    #ifdef AIR_UNDER
+      airTubes = mix(airTubes, AIR_LAMPS, step(.5, AIR_UNDER)); airBelow = max(airBelow, AIR_UNDER);
+    #endif
+  }
+  vec3 airLamps(vec3 normal) { return vec3(1., .955, .87) * (airTubes * (.72 + .28 * dot(normal, viewMatrix[1].xyz))); }
   #ifdef TONE_MAPPING
     // Straight onto the screen: the pictures in the mirrors make do with the haze.
     #define AIR_LIT
@@ -81,7 +106,36 @@ const PARS = /* glsl */`
     // Light from the sky is not the same from all sides: walls turned away from the sun are darker, and edges against it light up.
     float airSide(vec3 normal, vec3 eye) {
       float edge = 1. - abs(dot(normal, eye)), to = max(-dot(eye, (viewMatrix * vec4(airSun, 0.)).xyz), 0.);
-      return 1. + .2 * dot(normal, (viewMatrix * vec4(airSun.x, 0., airSun.z, 0.)).xyz) + airRim * edge * edge * edge * to * to * step(airInside, vFogDepth);
+      return 1. + .26 * dot(normal, (viewMatrix * vec4(airSun.x, 0., airSun.z, 0.)).xyz) + airRim * edge * edge * edge * to * to * step(airInside, vFogDepth);
+    }
+    // How much of the sky's light is kept from here, 0 to 1: by the houses round a street or a courtyard, less and less further up, and by the ground close to it.
+    float airHide(vec3 normal) {
+      float off = vFogDepth, y = airUp; if (off < airInside) return 0.;
+      vec3 n = (vec4(normal, 0.) * viewMatrix).xyz; float upright = 1. - n.y * n.y;
+      // There a wall hides half of the sky itself, and that half it never saw.
+      float by = mix(airNook.r, max(airNook.r - .36, 0.) * 1.45, upright) * clamp(1. - y / max(airNook.b, 1.), 0., 1.);
+      by = max(by, .42 * upright * exp(-1.1 * max(y, 0.))); // the foot of a wall, wheels and shoes
+      by = max(by, .6 * smoothstep(.3, .9, -n.y) * (1. - smoothstep(.8, 5., y))); // and what is low over the ground, from below
+      return by * .9 * airNookAt.w * smoothstep(-7., -2., y) * (1. - smoothstep(130., 210., off));
+    }
+    // Further off than shadows are drawn, narrow streets would lie in full sun.
+    float airFar(vec3 normal) { float off = vFogDepth; return off < 85. ? 1. : 1. - .85 * airHide(normal) * smoothstep(85., 125., off); }
+    // Where the sun only grazes a wall, each grain that leans towards it would shine out as a white patch: none gets much more of it than the wall as a whole.
+    float airGraze(vec3 flat_, vec3 rough, vec3 sun) { return min(1., 1.35 * max(dot(flat_, sun), 0.) / max(dot(rough, sun), .001)); }
+    // What dull things are made of, seen from near: fine grains with some relief, and slow changes in colour over some metres.
+    void airGrain(inout vec3 color, inout float rough, inout vec3 normal) {
+      #ifndef AIR_SMOOTH
+        float off = vFogDepth, dull = smoothstep(.35, .8, rough) * vAirStill * airNookAt.w;
+        if (dull <= 0. || airFull < .5 || off < airInside) return;
+        vec3 n = (vec4(normal, 0.) * viewMatrix).xyz, a = abs(n), p = vec3(vAir.xz * ${n(1 / RIPPLES)} + airRippleAt, (vAir.y + airRoofAt.z) * ${n(1 / RIPPLES)});
+        bool level = a.y > max(a.x, a.z), east = a.x > a.z;
+        vec2 at = level ? p.xy : vec2(east ? p.y : p.x, p.z);
+        float near = 1. - smoothstep(8., 45., off);
+        vec4 fine = mix(vec4(.5), texture2D(airMap, at * 13.), near), broad = texture2D(airMap, mat2(1., 1., -1., 1.) * at);
+        color *= 1. + dull * ((fine.r - .5) * .16 + (broad.r - .5) * .15 + (broad.g - .5) * .1);
+        rough = clamp(rough + dull * (fine.g - .5) * .2, .05, 1.);
+        normal = normalize(normal + dull * near * .22 * ((fine.b - .5) * viewMatrix[level || !east ? 0 : 2].xyz + (fine.a - .5) * viewMatrix[level ? 2 : 1].xyz));
+      #endif
     }
     // Seen from a street, houses hide the lowest part of the sky. The sea sees all of it.
     #ifndef AIR_ROOFS
@@ -152,14 +206,15 @@ const FOG = /* glsl */`
 export interface Patch { /** Name in THREE.ShaderChunk. */ chunk: string; /** What is replaced: the whole piece if left out, and then it must have each of `has` once. */ from?: string; to: string; has?: string[] }
 /** Every change made to three.js, checked by tests/shade.test.ts against the version that is installed. */
 export const PATCHES: Patch[] = [
-  { chunk: 'fog_pars_vertex', to: '#ifdef USE_FOG\n  varying vec3 vAir;\n#endif', has: ['varying float vFogDepth;'] },
-  { chunk: 'fog_vertex', to: '#ifdef USE_FOG\n  vAir = (vec4(mvPosition.xyz, 0.) * viewMatrix).xyz;\n#endif', has: ['vFogDepth = - mvPosition.z;'] },
+  { chunk: 'fog_pars_vertex', to: '#ifdef USE_FOG\n  varying vec3 vAir; varying float vAirStill;\n#endif', has: ['varying float vFogDepth;'] },
+  { chunk: 'fog_vertex', to: '#ifdef USE_FOG\n  vAir = (vec4(mvPosition.xyz, 0.) * viewMatrix).xyz;\n  #if defined(USE_SKINNING) || defined(USE_INSTANCING)\n    vAirStill = 0.;\n  #else\n    vAirStill = 1. - step(1e-5, abs(modelMatrix[0].x - 1.) + abs(modelMatrix[1].y - 1.));\n  #endif\n#endif', has: ['vFogDepth = - mvPosition.z;'] },
   { chunk: 'fog_pars_fragment', to: PARS, has: ['uniform vec3 fogColor;', 'varying float vFogDepth;', 'uniform float fogNear;', 'uniform float fogFar;'] },
   { chunk: 'fog_fragment', to: FOG, has: ['float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );', 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );'] },
-  { chunk: 'lights_fragment_begin', from: 'getDirectionalLightInfo( directionalLight, directLight );', to: 'getDirectionalLightInfo( directionalLight, directLight );\n#ifdef AIR_LIT\n  directLight.color *= airLight();\n#endif' },
-  { chunk: 'lights_fragment_begin', from: 'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', to: 'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal )\n#ifdef AIR_LIT\n  * airSide(geometryNormal, geometryViewDir)\n#endif\n;\n#ifdef AIR_LIT\n  if (airLamp.w > 0.) irradiance += airBeam(geometryNormal);\n#endif\n#ifdef airPoolAt\n  if (airPoolAt.w > 0.) irradiance += airPool(geometryNormal);\n#endif' },
+  { chunk: 'lights_fragment_begin', from: 'vec3 geometryNormal = normal;', to: 'vec3 geometryNormal = normal;\n#ifdef USE_FOG\n  airDown(geometryNormal);\n#endif' },
+  { chunk: 'lights_fragment_begin', from: 'getDirectionalLightInfo( directionalLight, directLight );', to: 'getDirectionalLightInfo( directionalLight, directLight );\n#ifdef AIR_LIT\n  directLight.color *= airLight() * airFar(geometryNormal) * airGraze(nonPerturbedNormal, geometryNormal, directLight.direction);\n#endif\n#ifdef USE_FOG\n  directLight.color *= 1. - airBelow;\n#endif' },
+  { chunk: 'lights_fragment_begin', from: 'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', to: 'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal )\n#ifdef AIR_LIT\n  * airSide(geometryNormal, geometryViewDir) * (1. - airHide(geometryNormal))\n#endif\n;\n#ifdef USE_FOG\n  irradiance = mix(irradiance, airLamps(geometryNormal), airBelow);\n#endif\n#ifdef AIR_LIT\n  if (airLamp.w > 0.) irradiance += airBeam(geometryNormal);\n#endif\n#ifdef airPoolAt\n  if (airPoolAt.w > 0.) irradiance += airPool(geometryNormal) * (1. - airBelow);\n#endif' },
   { chunk: 'lights_fragment_end', from: '#if defined( RE_IndirectSpecular )', to: '#if defined( AIR_LIT ) && defined( RE_IndirectSpecular ) && ! defined( USE_ENVMAP )\n  radiance += airMirror(geometryViewDir, geometryNormal, material.roughness);\n#endif\n#if defined( RE_IndirectSpecular )' },
-  { chunk: 'lights_physical_fragment', from: 'PhysicalMaterial material;', to: '#ifdef AIR_LIT\n  if (airWetness + airRoofAt.w > 0.) airRain(diffuseColor.rgb, roughnessFactor, normal);\n#endif\nPhysicalMaterial material;' },
+  { chunk: 'lights_physical_fragment', from: 'PhysicalMaterial material;', to: '#ifdef AIR_LIT\n  airGrain(diffuseColor.rgb, roughnessFactor, normal);\n  if (airWetness + airRoofAt.w > 0.) airRain(diffuseColor.rgb, roughnessFactor, normal);\n#endif\nPhysicalMaterial material;' },
 ];
 
 /** Applies the changes to the pieces given: all of them, or none if one does not fit, as they need each other. Returns those that did not. */

@@ -69,7 +69,7 @@ export const DESK: DeskPlan = {
   ],
   gauges: [
     { show: 'speed', look: 'dial', face: 'middle', u: 0.14, v: 0.6, w: 0.115, h: 0.115, round: true },
-    { show: 'pull', look: 'meter', face: 'left', u: 0.27, v: 0.78, w: 0.062, h: 0.062 }, { show: 'volt', look: 'meter', face: 'left', u: 0.45, v: 0.78, w: 0.062, h: 0.062 },
+    { show: 'pull', look: 'meter', face: 'left', u: 0.26, v: 0.78, w: 0.062, h: 0.062 }, { show: 'volt', look: 'meter', face: 'left', u: 0.46, v: 0.78, w: 0.062, h: 0.062 },
     { show: 'press', look: 'dial', face: 'side', u: 0.5, v: 0.36, w: 0.085, h: 0.085, round: true },
   ],
   sticks: [
@@ -164,6 +164,6 @@ export const DESK: DeskPlan = {
     // An armrest at the seat's side.
     round(0.08, 0.05, 0.32, '#26292c', at(-0.39, 1.66, 0.16), 0.022); to.rod([-0.39, 1.64, 0.24], [-0.25, 1.42, 0.3], 0.014, BLACK, 8);
   },
-  colours: { panel: '#1d1f21', plastic: '#222426', lining: '#c9cdcc', low: '#2a2d2f', ceiling: '#dfe1de', frame: '#2a2d2f', seat: '#33363d', cushion: '#42464f', knob: '#141516', floor: '#3b3a38', ink: '#dfe3e3' },
+  colours: { panel: '#2c2f31', plastic: '#33373a', lining: '#c9cdcc', low: '#3a3e41', ceiling: '#dfe1de', frame: '#2a2d2f', seat: '#33363d', cushion: '#42464f', knob: '#141516', floor: '#3b3a38', ink: '#dfe3e3' },
   button: [0.024, 0.024], rocks: false, scale: 90,
 };

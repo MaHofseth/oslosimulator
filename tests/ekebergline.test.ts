@@ -17,7 +17,8 @@ const dir = new URL('../public/map/', import.meta.url), read = (name: string): u
 const net = read('network') as NetworkData, size = net.chunkSize, maps = new Map<string, Float32Array>(), line = new Course(net);
 const chunks = new Map(net.chunks.filter((k) => { const [i, j] = k.split('_').map(Number); return i >= 2 && i <= 9 && j >= 2 && j <= 15; }).map((k) => [k, read(`chunks/${k}`) as ChunkData])), all = [...chunks.values()];
 const y = (x: number, z: number): number => { const k = `${Math.floor(x / size)}_${Math.floor(z / size)}`, c = chunks.get(k)!; let h = maps.get(k); if (!h) maps.set(k, h = Float32Array.from(c.terrain.h, (v) => v / 100)); return bilinear(h, c.terrain.n, size, x - Math.floor(x / size) * size, z - Math.floor(z / size) * size); };
-const track = net.edges.filter((e) => e.depot === undefined || e.depot === null || !e.depot).flatMap((e) => Array.from({ length: e.p.length / 2 }, (_, i) => [e.p[i * 2], e.p[i * 2 + 1], e.y[i]] as const)).filter(([x, z]) => x > 1650 && x < 4300 && z > 1690);
+// The tram's own track: Lambertseterbanen (third rail) runs through the same box from Ryen to Karlsrud, and has tests of its own (tests/lines14.test.ts).
+const track = net.edges.filter((e) => (e.depot === undefined || e.depot === null || !e.depot) && !e.third).flatMap((e) => Array.from({ length: e.p.length / 2 }, (_, i) => [e.p[i * 2], e.p[i * 2 + 1], e.y[i]] as const)).filter(([x, z]) => x > 1650 && x < 4300 && z > 1690);
 const rails = (x: number, z: number): number => track.reduce((d, [a, b]) => Math.min(d, Math.hypot(a - x, b - z)), Infinity);
 
 describe('the line over Holtet to Ljabru', () => {

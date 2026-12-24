@@ -6,14 +6,18 @@ import type { Weather } from '../sim/tram';
 
 export const CAR = {
   length: 4.95, width: 1.94, height: 1.98, wheelbase: 3.0, track: 1.62,
-  accel: 5.2, power: 72, // m/s2, and W per kg: where speed starts to eat the acceleration
-  top: 160 / 3.6, reverse: 30 / 3.6,
-  boostAccel: 14, boostTop: 200 / 3.6, // the same joke as the tram's
+  accel: 5.2, power: 200, // m/s2, and W per kg: where speed starts to eat the acceleration
+  top: 240 / 3.6, reverse: 30 / 3.6,
+  boostAccel: 14, boostTop: 350 / 3.6, // the same joke as the tram's, but faster
   superBrake: 20, // boost and brake at once
+  /** The handbrake bites harder the faster it goes, up to so many m/s, and then with this much of what holds it in a bend. */
+  yankAt: 40, yank: 0.7,
   lock: 0.62, // front wheels at full lock, radians
 };
 /** Tyres on the road, with winter tyres in snow. */
 export const GRIP: Record<Weather, number> = { clear: 1.0, rain: 0.7, snow: 0.32 };
+/** What holds it sideways in a bend, as a share of gravity: far more than any van has, as in an arcade game, and the weather takes less of it than of the brakes. */
+export const CORNER: Record<Weather, number> = { clear: 2.1, rain: 1.7, snow: 1.0 };
 const G = 9.81;
 /** The van as three circles along its length, for bumping into things. */
 export const HULL = { r: 0.97, at: [-1.48, 0, 1.48] } as const;
@@ -73,11 +77,12 @@ export class Car {
 
   private move(dt: number, c: Readonly<Controls>): void {
     const { dx, dz } = this;
-    const u = this.vx * dx + this.vz * dz, w = -this.vx * dz + this.vz * dx, grip = GRIP[this.weather] * G, fast = Math.abs(u);
+    const u = this.vx * dx + this.vz * dz, w = -this.vx * dz + this.vz * dx, grip = GRIP[this.weather] * G, corner = CORNER[this.weather] * G, fast = Math.abs(u), yank = c.handbrake ? Math.min(1, fast / CAR.yankAt) : 0;
 
-    // The wheels only turn as far as the tyres could ever use, or a bit more: that is what keeps it on the road.
-    const lock = Math.min(CAR.lock, Math.atan((CAR.wheelbase * grip * (c.handbrake ? 2.2 : 1.15)) / Math.max(1, u * u)));
-    const want = Math.max(-1, Math.min(1, c.turn)) * lock, rate = (want === 0 || want * this.steer < 0 ? 3.4 : 1.9) * dt;
+    // The wheels never turn further than the tyres hold, so that steering alone never makes it slide, at any speed. The handbrake does.
+    const lock = Math.min(CAR.lock, Math.atan((CAR.wheelbase * (c.handbrake ? grip * 2.2 + corner * yank * 0.8 : corner * 0.95)) / Math.max(1, u * u)));
+    const want = Math.max(-1, Math.min(1, c.turn)) * lock, back = want === 0 || want * this.steer < 0;
+    const rate = Math.min(back ? 3.4 : 1.9, lock / (back ? 0.1 : 0.18)) * dt; // at speed the little there is of it still takes a moment, or it would twitch
     this.steer += Math.max(-rate, Math.min(rate, want - this.steer));
 
     if (this.airborne) { this.ax = this.ay = 0; this.braking = false; }
@@ -86,7 +91,7 @@ export class Car {
       let pull = 0, hold = 0.12 + 0.018 * fast + 0.0006 * u * u; // rolling, the motor and the wind
       if (c.gas > 0 && u >= -0.4) pull = u < CAR.top ? c.gas * Math.min(CAR.accel, grip * 0.62, CAR.power / Math.max(1, fast)) : 0;
       else if (c.gas < 0 && u <= 0.4) pull = u > -CAR.reverse ? c.gas * Math.min(3, grip * 0.5) - (u > -2 ? Math.max(0, -G * Math.sin(this.pitch)) : 0) : 0; // slowly it gets up any slope, or it would be stuck nose down against a wall
-      if (brakes) { hold += c.handbrake && c.gas >= 0 ? grip * 0.55 : grip * 0.92; pull = 0; }
+      if (brakes) { hold += c.handbrake && c.gas >= 0 ? grip * 0.55 : grip * 0.92; hold += corner * CAR.yank * yank * (1 - 0.6 * Math.min(1, Math.abs(c.turn))); pull = 0; } // in a turn less of it, as there it throws the tail out
       if (c.boost && c.gas < 0) hold += u > 0.4 ? CAR.superBrake : 0;
       else if (c.boost && u < CAR.boostTop) { pull += CAR.boostAccel; hold = 0; }
       if (!pull && !brakes && fast < 0.6) hold += 4; // it holds itself on hills
@@ -96,12 +101,12 @@ export class Car {
       next = Math.abs(next) <= hold * dt ? 0 : next - Math.sign(next) * hold * dt;
 
       // Sideways the tyres hold until they cannot: then it slides, and the more so with the handbrake on.
-      const side = grip * (c.handbrake && fast > 3 ? 0.42 : brakes ? 0.85 : 1) * dt, keep = Math.abs(w) <= side ? 0 : w - Math.sign(w) * side;
+      const side = (c.handbrake && fast > 3 ? grip * 0.42 : corner * (brakes ? 0.9 : 1)) * dt, keep = Math.abs(w) <= side ? 0 : w - Math.sign(w) * side;
       this.slide += (Math.min(1, Math.abs(keep) / 3) - this.slide) * Math.min(1, dt * 10);
-      this.ax = (next - u) / dt; this.ay = Math.max(-grip, Math.min(grip, -u * this.spin));
-      const turn = -(next * Math.tan(this.steer)) / CAR.wheelbase * (c.handbrake && fast > 5 ? 1.5 : 1);
-      const back = -Math.atan2(w, Math.max(4, fast)) * Math.sign(u || 1) * (c.handbrake ? 0.6 : 2.4); // the tail falls in behind
-      this.spin += (turn + back - this.spin) * Math.min(1, dt * (c.handbrake ? 5 : 14));
+      this.ax = (next - u) / dt; this.ay = Math.max(-grip, Math.min(grip, -u * this.spin)); // it leans as before, or it would look about to tip over
+      const turn = -(next * Math.tan(this.steer)) / CAR.wheelbase * (c.handbrake && fast > 5 ? 1.5 + 0.7 * yank : 1);
+      const tail = -Math.atan2(w, Math.max(4, fast)) * Math.sign(u || 1) * (c.handbrake ? 0.6 : 2.4); // the tail falls in behind
+      this.spin += (turn + tail - this.spin) * Math.min(1, dt * (c.handbrake ? 5 : 14));
       if (next === 0 && keep === 0) this.spin = 0;
       this.vx = dx * next - dz * keep; this.vz = dz * next + dx * keep;
       this.rolled += next * dt;

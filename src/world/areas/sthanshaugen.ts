@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import type { ChunkData, NetworkData } from '../../map';
 import { rooms } from '../../shade/rooms';
 import type { Weather } from '../../sim/tram';
@@ -121,9 +122,9 @@ export class StHanshaugen implements Area {
 
   update(camera: THREE.Vector3): void {
     const far = away(BOX, camera.x, camera.z);
-    this.group.visible = far < SIGHT[this.weather];
+    this.group.visible = far < afar(SIGHT[this.weather]);
     this.park.visible = away(PARK_BOX, camera.x, camera.z) < PARK_NEAR; this.yard.visible = away(GRAVE_BOX, camera.x, camera.z) < GRAVES_NEAR;
-    if (far < SIGHT.clear + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
   }
   private toil(budget: number): void {
     const t0 = performance.now(); let t = t0;

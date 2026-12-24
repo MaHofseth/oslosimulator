@@ -1,4 +1,5 @@
 import { rooms } from '../shade/rooms';
+import { afar } from '../reach';
 import * as THREE from 'three';
 import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
@@ -78,6 +79,6 @@ export class Jernbanetorget {
   }
 
   update(camera: THREE.Vector3): void {
-    this.group.visible = camera.distanceTo(this.sphere.center) < SIGHT + this.sphere.radius;
+    this.group.visible = camera.distanceTo(this.sphere.center) < afar(SIGHT) + this.sphere.radius;
   }
 }

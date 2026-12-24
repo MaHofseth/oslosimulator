@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import type { ChunkData, NetworkData } from '../../map';
 import { rooms } from '../../shade/rooms';
 import type { Weather } from '../../sim/tram';
@@ -6,12 +7,11 @@ import type { Area } from '../areas';
 import { geometry } from '../decks/model';
 import { inside } from '../index2d';
 import { Mesher, type Part } from '../mesh';
-import { Boards } from '../metro/furniture';
 import { Terrain } from '../terrain';
 import { fengsel, footing, kirke, politihuset } from './gronland/buildings';
 import { LIT, block, prism, spots, type Set, type Spot } from './gronland/kit';
 import { BOX, CHURCH, FENGSEL, KIRKE, MIDDLE, POLITIHUSET } from './gronland/plan';
-import { entrance, railing, rounds, shopfronts, stalls } from './gronland/street';
+import { railing, rounds, shopfronts, stalls } from './gronland/street';
 import { Strollers, type Passing } from './karljohansgate/crowd';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, /** The stalls, the signs and the railing, from the square. */ CLOSE = 300, /** People about the square. */ CROWD = 90;
@@ -23,7 +23,7 @@ const away = (x: number, z: number): number => Math.hypot(Math.max(0, BOX[0] - x
 
 /**
  * Grønland: Politihuset, Grønland kirke and Botsfengselet in place of the map's plain houses, the greengrocers' awnings and stands along
- * Grønland and round Grønlands torg with people about, the way down to the T-bane from the square, and a railing along Akerselva.
+ * Grønland and round Grønlands torg with people about, and a railing along Akerselva. The ways down to the T-bane are in undergrounds/gronland/.
  */
 export class Gronland implements Area {
   readonly group = new THREE.Group();
@@ -67,12 +67,11 @@ export class Gronland implements Area {
     this.add(this.group, set.wall.part(), this.wall, true); this.add(this.group, set.glass.part(), rooms(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.1 }), { pane: LIT, many: 0.7 })); yield;
 
     // The street: what stands on the pavements round the square, and along the river.
-    const here = this.terrain.cells.get('3_1')?.data, things = new Mesher(...SQUARE), boards = new Boards(['Grønland', 'T'], ...SQUARE);
+    const here = this.terrain.cells.get('3_1')?.data, things = new Mesher(...SQUARE);
     const square = here?.areas.find((a) => a.t === 'p' && inside(1900, 655, a.p))?.p;
     const fronts = shopfronts(here?.buildings ?? [], square); yield; this.counts.stalls = stalls(things, fronts, g); yield;
-    entrance(things, boards, g);
     this.counts.railing = railing(things, here?.areas.find((a) => a.t === 'w')?.p, here?.roads ?? [], g); yield;
-    const street = this.add(this.near, things.part(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), true, SQUARE); this.near.add(boards.mesh()); yield;
+    const street = this.add(this.near, things.part(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), true, SQUARE); yield;
     if (street) { this.hard[1].geometry = street.geometry; this.hard[1].position.set(SQUARE[0], 0, SQUARE[1]); this.hard[1].updateMatrixWorld(); }
     this.strollers = new Strollers(g, new THREE.Vector3(SQUARE[0], g(...SQUARE), SQUARE[1]), rounds(), 70); this.strollers.dress(this.weather); this.near.add(this.strollers.mesh);
     for (const m of [...this.group.children, ...this.near.children]) if (m !== this.near && m !== this.strollers.mesh) { m.updateMatrix(); m.matrixAutoUpdate = false; }
@@ -87,8 +86,8 @@ export class Gronland implements Area {
 
   update(camera: THREE.Vector3, dt = 0, passing?: readonly Passing[]): void {
     const far = away(camera.x, camera.z);
-    this.group.visible = far < SIGHT[this.weather]; this.near.visible = Math.hypot(camera.x - SQUARE[0], camera.z - SQUARE[1]) < CLOSE;
-    if (far < SIGHT.clear + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    this.group.visible = far < afar(SIGHT[this.weather]); this.near.visible = Math.hypot(camera.x - SQUARE[0], camera.z - SQUARE[1]) < CLOSE;
+    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
     if (!this.strollers) return;
     if (Math.hypot(camera.x - SQUARE[0], camera.z - SQUARE[1]) < CROWD + 60) this.strollers.update(camera, dt, passing); else this.strollers.mesh.visible = false;
   }

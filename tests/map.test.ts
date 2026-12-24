@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { ChunkData, EdgeData, Link, NetworkData } from '../src/map';
 import { UNRECORDED, voiceFile } from '../src/voicefile';
 import { suburban } from '../src/sim/rules';
+import { placeAt } from '../src/world/land';
+import { drawn, lay } from './drawn';
 
 const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8'));
 const { edges, nodes, stops, lines } = net;
@@ -26,7 +28,15 @@ const inside = ([x, z]: readonly number[], ring: number[]) => {
   return hit;
 };
 const centre = (p: number[]) => [0, 1].map((c) => p.filter((_, i) => i % 2 === c).reduce((a, v) => a + v, 0) / (p.length / 2));
+/** The points in the squares of side `size` round x, z: all those nearer than `size`, and some more. */
+const within = <T extends readonly number[]>(points: T[], size: number) => {
+  const squares = new Map<string, T[]>(), key = (i: number, j: number) => `${i}_${j}`;
+  for (const q of points) { const k = key(Math.floor(q[0] / size), Math.floor(q[1] / size)); let l = squares.get(k); if (!l) squares.set(k, l = []); l.push(q); }
+  return (x: number, z: number): T[] => { const i = Math.floor(x / size), j = Math.floor(z / size), found: T[] = []; for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) found.push(...(squares.get(key(a, b)) ?? [])); return found; };
+};
 const bad: string[] = [];
+/** Where the trams' own track lies on a bank: tracks 3 and 4 at Bekkestua and the points before them. Edges, with pairs of first and last sample. */
+const BANKS: [number, number[]][] = [[461, [0, 57]], [462, [0, 7]], [463, [0, 38]]];
 const none = (label: string) => { const found = bad.splice(0); expect(found.slice(0, 8), `${found.length} ${label}`).toEqual([]); };
 
 describe('track', () => {
@@ -108,7 +118,7 @@ describe('track', () => {
 });
 
 describe('lines', () => {
-  const count: Record<string, number[]> = { 11: [27, 27], 12: [31, 31], 13: [27, 28], 15: [29, 29], 17: [24, 26], 18: [25, 27], 19: [19, 22] };
+  const count: Record<string, number[]> = { 11: [27, 27], 12: [31, 31], 13: [29, 30], 15: [29, 29], 17: [24, 26], 18: [25, 27], 19: [19, 22] };
   it('has all seven lines in both directions with every stop of the route', () => {
     expect(lines.map((l) => l.id)).toEqual(Object.keys(count));
     for (const l of lines) { expect(l.dirs).toHaveLength(2); expect(l.dirs.map((d) => d.stops.length).sort()).toEqual(count[l.id]); }
@@ -118,6 +128,7 @@ describe('lines', () => {
     none('impossible moves');
   });
   it('passes its stops in order, with room for the tram at the first', () => {
+    const buffers: string[] = [];
     for (const l of lines) for (const d of l.dirs) {
       let last = -1;
       const start = [0];
@@ -128,14 +139,19 @@ describe('lines', () => {
         if (where === undefined || !s.lines.includes(l.id) || (n === 0 && where < 36)) bad.push(`${l.id} to ${d.to}: ${s.name} at ${where}`);
         else last = where;
       });
-      if (start.at(-1)! - last < 10) bad.push(`${l.id} to ${d.to}: no track after the last stop`);
+      // By buffers a tram stops short of them, as the driver sees them: only where the track ends, with no other there, and the map has buffers. What
+      // is asked for in place of the 10 m is in tests/bekkestua.test.ts: room for every tram, and nobody runs off the end.
+      const end = d.path.at(-1)!, node = end.dir === 1 ? edges[end.edge].b : edges[end.edge].a, blunt = !ahead(end).length && !!net.nodes[node].buffers && edges.filter((e) => e.a === node || e.b === node).length === 1;
+      if (blunt) buffers.push(`${l.id} to ${d.to}`);
+      if (start.at(-1)! - last < (blunt ? 2 : 10)) bad.push(`${l.id} to ${d.to}: no track after the last stop`);
     }
     none('stops out of order');
+    expect(buffers).toEqual(['13 to Bekkestua']);
   });
   it('starts and ends where the line says', () => {
     for (const l of lines) for (const d of l.dirs) expect([stops[d.stops[0]].name, stops[d.stops.at(-1)!].name], l.id).toEqual([d.from, d.to]);
     const ends = (id: string) => lines.find((l) => l.id === id)!.dirs.flatMap((d) => [d.from, d.to]);
-    expect(ends('13')).toContain('Øraker'); expect(ends('17')).toContain('Gaustadalléen'); expect(ends('18')).toContain('Gaustadalléen');
+    expect(ends('13')).toContain('Bekkestua'); expect(ends('17')).toContain('Gaustadalléen'); expect(ends('18')).toContain('Gaustadalléen');
   });
   it('takes line 11 by Briskeby, both ways', () => {
     for (const d of lines.find((l) => l.id === '11')!.dirs) {
@@ -151,10 +167,10 @@ describe('lines', () => {
     }
     expect(stops.filter((s) => s.name === 'Jomfrubråten').map((s) => s.lines)).toEqual([['13', '19']]);
   });
-  it.each(['13', '17', '18'])('lets line %s turn round at its western terminus by changing ends', (id) => {
+  it.each([['13', 'Øraker'], ['17', 'Gaustadalléen'], ['18', 'Gaustadalléen']])('lets line %s turn round at %s by changing ends', (id, west) => { // 13 turned there until it went on to Bekkestua, and a tram still can
     // Drive on past the last stop to the end of an edge, change ends there, and look for a way to the departure platform.
-    const TRAM = 34.2, dirs = lines.find((l) => l.id === id)!.dirs, west = ['Øraker', 'Gaustadalléen'];
-    const arrival = stops[dirs.find((d) => west.includes(d.to))!.stops.at(-1)!], departure = stops[dirs.find((d) => west.includes(d.from))!.stops[0]];
+    const TRAM = 34.2, dirs = lines.find((l) => l.id === id)!.dirs, at = (d: (typeof dirs)[number]) => stops[d.stops.find((i) => stops[i].name === west)!];
+    const arrival = at(dirs.find((d) => d.from === 'Ljabru' || d.to === west)!), departure = at(dirs.find((d) => d.to === 'Ljabru' || d.from === west)!);
     const reaches = (l: Link, left: number): boolean => (l.edge === departure.edge && l.dir === departure.dir) || (left > 0 && ahead(l).some((n) => reaches(n, left - edges[n.edge].length)));
     const turn = (route: Link[], length: number): boolean => {
       let rear = TRAM, i = route.length - 1; // the new front is a tram length back along the route
@@ -163,6 +179,10 @@ describe('lines', () => {
       return length < 300 && ahead(route.at(-1)!).some((n) => turn([...route, n], length + edges[n.edge].length));
     };
     expect(turn([{ edge: arrival.edge, dir: arrival.dir }], 0)).toBe(true);
+  });
+  it('lets line 13 set out from the buffers at Bekkestua where it came in, from the other end', () => {
+    const dirs = lines.find((l) => l.id === '13')!.dirs, arrival = stops[dirs.find((d) => d.to === 'Bekkestua')!.stops.at(-1)!], departure = stops[dirs.find((d) => d.from === 'Bekkestua')!.stops[0]];
+    expect([departure.edge, departure.dir]).toEqual([arrival.edge, -arrival.dir]);
   });
   it('has well formed stop sites', () => {
     stops.forEach((s, i) => {
@@ -217,9 +237,13 @@ describe('world', () => {
     }
     none('border differences');
   });
-  it('has ground at rail level within 2 m of surface tracks, and below it in depot sites', () => {
-    const metroNear = (x: number, z: number) => edges.flatMap((f) => (f.third && !f.tunnel ? f.y.filter((_, k) => Math.hypot(f.p[2 * k] - x, f.p[2 * k + 1] - z) < 25) : []));
-    const street = edges.flatMap((e) => (e.depot ? [] : e.y.map((_, k) => at(e, k))));
+  it('has ground at rail level within 2 m of surface tracks, and below it in depot sites', async () => {
+    await lay();
+    // Samples in 25 m squares, so that a look round one place reads only the squares about it, not the whole network.
+    const metro = within(edges.flatMap((f) => (f.third && !f.tunnel ? f.y.map((y, k) => [f.p[2 * k], f.p[2 * k + 1], y]) : [])), 25);
+    const metroNear = (x: number, z: number) => metro(x, z).filter((q) => Math.hypot(q[0] - x, q[1] - z) < 25).map((q) => q[2]);
+    const street = within(edges.flatMap((e) => (e.depot ? [] : e.y.map((_, k) => at(e, k)))), 20);
+    const banked = new Map<number, number[]>();
     edges.forEach((e, i) => {
       if (e.tunnel || e.bridge) return;
       const area = net.depots.find((d) => d.id === e.depot)?.area;
@@ -228,22 +252,29 @@ describe('world', () => {
         if (e.own?.some((_, j) => j % 2 === 0 && k >= e.own![j] - 10 && k <= e.own![j + 1] + 10)) return;
         // Nor in Røabanen's cutting, where the ground stays at its own height behind the walls (the user agreed; tests/metro.test.ts checks the cut).
         if (e.cut?.some((_, j) => j % 2 === 0 && k >= e.cut![j] && k <= e.cut![j + 1])) return;
+        // Nor the trams' own track on its bank over the metro's at Bekkestua, listed below: tests/bekkestua.test.ts holds the top of the bank to the same limits.
+        if (e.bank?.some((_, j) => j % 2 === 0 && k >= e.bank![j] && k <= e.bank![j + 1])) { banked.set(i, e.bank); return; }
         const p = at(e, k);
         // Where two metro lines part, one climbing away from the other, the 10 m grid cannot draw the bank between them (north of Majorstuen).
         if (e.third && metroNear(p[0], p[1]).some((q) => Math.abs(q - y) > 0.5)) return;
         const along = heading(at(e, Math.max(0, k - 1)), at(e, Math.min(e.y.length - 1, k + 1)));
-        const yard = !!area && inside(p, area), clear = yard && !street.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 20); // beside running tracks the two levels blend
+        const yard = !!area && inside(p, area), clear = yard && !street(p[0], p[1]).some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 20); // beside running tracks the two levels blend
         for (const side of [-2, 0, 2]) {
           const x = p[0] - Math.sin(along) * side, z = p[1] + Math.cos(along) * side, ci = Math.floor(x / net.chunkSize), cj = Math.floor(z / net.chunkSize), h = chunks.get(`${ci}_${cj}`)!.terrain.h;
           const u = (x - ci * net.chunkSize) / 10, v = (z - cj * net.chunkSize) / 10, a = Math.min(n - 2, Math.floor(u)), b = Math.min(n - 2, Math.floor(v)), q = b * n + a, fu = u - a, fv = v - b;
           // On the triangles that get drawn. The rails stand up 5 cm, so ground above them hides them, and ground below does little harm.
           const d = (fu + fv < 1 ? h[q] + fu * (h[q + 1] - h[q]) + fv * (h[q + n] - h[q]) : h[q + n + 1] + (1 - fu) * (h[q + n] - h[q + n + 1]) + (1 - fv) * (h[q + 1] - h[q + n + 1])) / 100 - y;
-          if (yard ? d > (clear ? -0.1 : 0.1) || d < -0.8 : d > (side ? 0.12 : 0.08) || d < -0.2) bad.push(`edge ${i}${yard ? ' in the yard' : ''} at ${x.toFixed(0)},${z.toFixed(0)}: ${d.toFixed(2)} m`);
+          const off = (d: number): boolean => (yard ? d > (clear ? -0.1 : 0.1) || d < -0.8 : d > (side ? 0.12 : 0.08) || !(d > -0.2));
+          if (!off(d)) continue;
+          // In a place with finer land of its own (land.ts) that is what the game draws, not this grid: there it has to keep to the same limits.
+          const own = placeAt(x, z) ? (drawn(x, z) ?? NaN) - y : NaN;
+          if (own !== own || off(own)) bad.push(`edge ${i}${yard ? ' in the yard' : ''} at ${x.toFixed(0)},${z.toFixed(0)}: ${d.toFixed(2)} m${placeAt(x, z) ? `, ${own.toFixed(2)} m as drawn` : ''}`);
         }
       });
     });
+    expect([...banked]).toEqual(BANKS);
     none('places where the ground is at the wrong height');
-  });
+  }, 600_000);
   it('puts the fjord under water and the city above it', () => {
     let wet = 0;
     for (const [key, c] of chunks) {
@@ -286,7 +317,7 @@ describe('world', () => {
   });
   it('stays small', () => {
     expect(existsSync('public/map/network.json')).toBe(true);
-    expect(readFileSync('public/map/network.json').length).toBeLessThan(3e6);
+    expect(readFileSync('public/map/network.json').length).toBeLessThan(4e6); // 3 MB until lines 1 to 5 came whole (tests/north.test.ts)
     for (const k of net.chunks) expect(readFileSync(`public/map/chunks/${k}.json`).length, k).toBeLessThan(250e3);
   });
 });
@@ -301,7 +332,7 @@ describe('rules of the line', () => {
 
 describe('announcements', () => {
   it('has a recording for every stop and every terminus', () => {
-    for (const { name } of stops) if (!UNRECORDED.includes(voiceFile(name, false))) expect(existsSync(`public/voice/${voiceFile(name, false)}`), name).toBe(true);
-    for (const d of lines.flatMap((l) => l.dirs)) { const { name } = stops[d.stops.at(-1)!]; expect(existsSync(`public/voice/${voiceFile(name, true)}`), name).toBe(true); }
+    for (const { name } of stops) if (!UNRECORDED.includes(voiceFile(name))) expect(existsSync(`public/voice/${voiceFile(name)}`), name).toBe(true);
+    for (const d of lines.flatMap((l) => l.dirs)) { const { name } = stops[d.stops.at(-1)!]; expect(existsSync(`public/voice/${voiceFile(name)}`), name).toBe(true); }
   });
 });

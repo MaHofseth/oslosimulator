@@ -3,19 +3,22 @@ import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
 import type { Request } from './chunk.worker';
 import { Materials, paved } from './materials';
-import { TILE, type ChunkResult, type Forest, type Part, type Result, type SignalPost, type Switch } from './mesh';
+import { COARSE, TILE, type ChunkResult, type Forest, type Part, type Result, type SignalPost, type Switch } from './mesh';
 import { height as fortress } from './areas/akershus/ground';
 import { bilinear, faceted } from './terrain';
 import { exact } from './areas/majorstuen/plan';
 import { harbour, onPaving } from './areas/vestbanen/plan';
 import { digging, land } from './land';
 import { Cutting } from './metro/cutting';
-import { airAt } from '../shade/air';
+import { Bank } from './metro/bank';
+import { distances, fogOf, type Distances, type Reach } from '../reach';
 import { around, extent } from '../lean';
 import { lamps } from '../shade/lamps';
+import { nookMap } from '../shade/nooks';
 import { walks, type Spot } from './sidewalks/walks';
 import { MARK_RANGE, street } from './street/look';
 import { RAIL } from './tracks';
+import { pave } from './street/bed';
 
 import type { Aspect } from '../sim/service';
 type GroundMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
@@ -27,16 +30,26 @@ interface Chunk {
   waiting: number;
   /** The weather its ground was painted for, or LOST once the graphics card no longer has the picture. */
   ground: GroundMesh; weather: Weather | typeof LOST;
+  /** Pixels across its ground as asked for: fewer far off. */
+  res: number;
   walk?: THREE.Object3D; mark?: THREE.Object3D;
   points?: { mesh: THREE.Mesh; open: Float32Array; closed: Float32Array; switches: Switch[] };
 }
 interface Tile { mesh: GroundMesh; weather: Weather | typeof LOST; waiting: boolean }
 
-const LOAD = 1100, DROP = 1400; // metres from the camera to a chunk; fog ends at 900 m at most
 const SHARP_RANGE = 330, NEAR_BY = 130, SIGNAL_RANGE = 400, WALK_RANGE = 280, MAX_LAMPS = 96;
 const NONE: ChunkResult['streets'] = [];
 /** From how many metres the trees of a square are drawn all at once, and no longer by quarters. */
 const WOODS = 250;
+/**
+ * Beyond this many metres a chunk's ground is painted coarser, where a pixel of the finest is smaller than one on the screen anyway: further than
+ * a chunk is ever kept at Medium, which so stays as it was. Only the larger draw distances have so many chunks that it matters to the graphics card.
+ */
+export const FINE = 1400, FAR_RES = 256;
+/** How far round a place ready() waits for chunks at most. */
+export const READY = 1700;
+/** Chunks let go of at most in one prune, every eighth picture: a jump across town at Very far is done within a second or so. */
+const DROPS = 12;
 const BYTES_PER_FRAME = 1.5e6, IN_FLIGHT = 3;
 
 /** The streamed city: ground, houses, trees, and everything along the rails except platforms and depots. */
@@ -53,12 +66,17 @@ export class World {
   private readonly nearTrack = new Set<string>();
   /** Tiles of the parts of town away from the tracks, sharp only when one is right there. */
   private readonly elsewhere = new Set<string>();
-  private readonly asked = new Map<number, { kind: 'chunk' | 'paint' | 'tile'; key: string }>();
+  private readonly asked = new Map<number, { kind: 'chunk' | 'paint' | 'tile'; key: string; res?: number }>();
   private readonly failed = new Map<string, number>();
   private id = 0;
   private weather: Weather = 'clear';
   /** Where the fog leaves nothing to be seen, in metres. */
   private fog = 900;
+  /** How far the world is drawn (src/reach.ts): chunks are loaded within `far.load` m of the camera and let go of beyond `far.drop`. */
+  private reach: Reach = 'medium';
+  private limits: Distances | undefined;
+  /** As far as the weather's fog lets anyone see: less in rain and snow. */
+  private get far(): Distances { return (this.limits ??= distances(this.reach ?? 'medium', this.weather ?? 'clear')); }
   /** Finished objects, brought into the scene a few at a time so the graphics card never gets a big upload at once. */
   private readonly queue: { bytes: number; chunk?: Chunk; show: () => THREE.Object3D }[] = [];
   private fresh: THREE.Object3D[] = [];
@@ -85,7 +103,8 @@ export class World {
   constructor(net: NetworkData, private readonly opts: { anisotropy: number; baseUrl: string }) {
     this.size = net.chunkSize;
     this.known = new Set(net.chunks);
-    const cutting = new Cutting(net); digging((x, z) => cutting.floor(x, z)); // the floor of the metro's cuttings is the land there
+    const cutting = new Cutting(net), bank = new Bank(net); digging((x, z) => cutting.floor(x, z) ?? bank.floor(x, z)); // the floor of the metro's cuttings is the land there
+    pave(net, (key) => this.chunks.get(key)?.streets); // the car roads at their own heights (street/bed.ts)
     walks.open(this.size, (key) => this.send({ type: 'walks', id: 0, key }));
     this.materials = new Materials(opts.anisotropy);
     this.send({ type: 'init', net, base: new URL(opts.baseUrl, document.baseURI).href });
@@ -107,7 +126,9 @@ export class World {
     this.setWeather('clear');
   }
 
-  setWeather(w: Weather): void { this.weather = w; this.fog = airAt(w, 0).fog[1]; this.materials.setWeather(w); } // textures follow in update()
+  setWeather(w: Weather): void { this.weather = w; this.limits = undefined; this.fog = fogOf(this.reach, w, 0)[1]; this.forgot.set(Infinity, 0); this.materials.setWeather(w); } // textures follow in update(); what is now too far is let go of a few at a time
+  /** How far to draw. Nearer chunks come first, as always; those beyond go at the next prune. */
+  setReach(r: Reach): void { this.reach = r; this.limits = undefined; this.fog = fogOf(r, this.weather, 0)[1]; this.forgot.set(Infinity, 0); }
 
   /**
    * Call when the browser gives the graphics card back after taking it away, as it does from the page drawn longest ago when
@@ -143,7 +164,7 @@ export class World {
     if (dt > 0 && moved < 40) this.speed.lerp(new THREE.Vector2(camera.x - this.last.x, camera.z - this.last.z).divideScalar(dt), Math.min(1, dt * 2));
     else this.speed.set(0, 0);
     this.last.copy(camera);
-    const ahead = Math.min(3, 250 / (this.speed.length() + 1)); // load a little more in the direction of travel
+    const ahead = Math.min(3, Math.max(250, this.speed.length() * 3) / (this.speed.length() + 1)); // load a little more in the direction of travel, and as many seconds of it for a van on boost
     this.focus = [{ x: camera.x, z: camera.z }, { x: camera.x + this.speed.x * ahead, z: camera.z + this.speed.y * ahead }];
     if (this.anchor && Math.hypot(this.anchor.x - camera.x, this.anchor.z - camera.z) < 150) this.anchor = undefined;
     for (const o of this.drawn) o.frustumCulled = true;
@@ -159,7 +180,7 @@ export class World {
     if (this.tick % 15 === 0) this.posts = [...this.chunks.values()].flatMap((c) => c.signals.filter((s) => Math.hypot(s.x - camera.x, s.z - camera.z) < SIGNAL_RANGE)).slice(0, MAX_LAMPS);
     if (Math.hypot(camera.x - this.forgot.x, camera.z - this.forgot.y) > 400) {
       this.forgot.set(camera.x, camera.z);
-      if (!this.anchor) this.send({ type: 'forget', x: camera.x, z: camera.z, beyond: 2900 });
+      if (!this.anchor) this.send({ type: 'forget', x: camera.x, z: camera.z, beyond: this.far.forget });
     }
     this.cost = performance.now() - t0 + this.received;
     this.received = 0;
@@ -219,9 +240,9 @@ export class World {
 
   private send(m: Request): void { this.worker.postMessage(m); }
 
-  private ask(kind: 'chunk' | 'paint' | 'tile', key: string): void {
-    this.asked.set(++this.id, { kind, key });
-    this.send({ type: kind, id: this.id, key, weather: this.weather });
+  private ask(kind: 'chunk' | 'paint' | 'tile', key: string, res?: number): void {
+    this.asked.set(++this.id, { kind, key, res });
+    this.send({ type: kind, id: this.id, key, weather: this.weather, res });
   }
 
   private points(): { x: number; z: number }[] { return this.anchor ? [this.anchor, ...this.focus] : this.focus; }
@@ -244,7 +265,7 @@ export class World {
     }
     if (this.tick % 8 === 0) this.prune();
     // Looking for what is missing goes through hundreds of squares, so not in every picture.
-    if ((hurry > 1 || this.tick % 4 === 1) && this.asked.size < IN_FLIGHT && this.queue.length < 60) for (const [kind, key] of this.wanted(IN_FLIGHT - this.asked.size)) this.ask(kind, key);
+    if ((hurry > 1 || this.tick % 4 === 1) && this.asked.size < IN_FLIGHT && this.queue.length < 60) for (const [kind, key] of this.wanted(IN_FLIGHT - this.asked.size)) this.ask(kind, key, kind === 'tile' ? undefined : this.resOf(key));
   }
 
   /** The most urgent things missing. */
@@ -255,12 +276,16 @@ export class World {
       const id = kind + key;
       if (!busy.has(id) && !seen.has(id) && now > (this.failed.get(id) ?? 0)) { seen.add(id); out.push({ kind, key, d }); }
     };
+    // Chunks by how near the nearest of the points is, so that one wanted sharp by one is never painted coarse for another.
+    const close = new Map<string, number>();
+    for (const p of this.points()) this.near(p, this.size, this.far.load, (key, d) => { if (!(close.get(key)! <= d)) close.set(key, d); });
+    for (const [key, d] of close) {
+      const c = this.chunks.get(key), res = this.resAt(key, d);
+      if (!c) add('chunk', key, d);
+      else if (c.weather !== this.weather || c.res < res) add('paint', key, d + 50); // or come near
+      else if (c.res > res && d > FINE + 300) add('paint', key, d + 400); // gone far off, when there is nothing else to do
+    }
     for (const p of this.points()) {
-      this.near(p, this.size, LOAD, (key, d) => {
-        const c = this.chunks.get(key);
-        if (!c) add('chunk', key, d);
-        else if (c.weather !== this.weather) add('paint', key, d + 50);
-      });
       this.near(p, TILE, SHARP_RANGE - 60, (key, d) => {
         if (!(this.nearTrack.has(key) || (d < NEAR_BY && this.elsewhere.has(key))) || !this.known.has(this.chunkOf(key))) return;
         const t = this.tiles.get(key);
@@ -269,6 +294,13 @@ export class World {
       });
     }
     return out.sort((a, b) => a.d - b.d).slice(0, count).map((o) => [o.kind, o.key]);
+  }
+
+  /** Pixels across the ground of a chunk `d` metres from the nearest point; the plain land beyond the map is coarse anyway. */
+  private resAt(key: string, d: number): number { return d < FINE || !this.known.has(key) ? COARSE : FAR_RES; }
+  private resOf(key: string): number {
+    const [i, j] = key.split('_').map(Number);
+    return this.resAt(key, Math.min(...this.points().map((p) => this.away(i, j, this.size, p))));
   }
 
   private chunkOf(tile: string): string {
@@ -288,7 +320,8 @@ export class World {
   private complete(p: { x: number; z: number }): boolean {
     let ok = true;
     const now = performance.now();
-    this.near(p, this.size, LOAD - 150, (key) => {
+    // At the largest draw distance only so far: the rest comes nearest first while driving, rather than make the start wait twice as long.
+    this.near(p, this.size, Math.min(this.far.load, READY) - 150, (key) => {
       const c = this.chunks.get(key);
       if (c ? c.waiting > 0 || c.weather !== this.weather : now > (this.failed.get('chunk' + key) ?? 0)) ok = false;
     });
@@ -302,27 +335,30 @@ export class World {
 
   private prune(): void {
     const far = (key: string, size: number, range: number) => { const [i, j] = key.split('_').map(Number); return this.points().every((p) => this.away(i, j, size, p) > range); };
-    for (const key of this.chunks.keys()) if (far(key, this.size, DROP)) this.dropChunk(key);
+    // A few at a time, so that a smaller radius after a change of weather or draw distance costs no picture much.
+    let left = DROPS;
+    for (const key of [...this.chunks.keys()]) if (left > 0 && far(key, this.size, this.far.drop)) { this.dropChunk(key); left--; }
     for (const key of this.tiles.keys()) if (far(key, TILE, SHARP_RANGE)) this.dropTile(key);
   }
 
   private receive(r: Result): void {
     if (r.kind === 'walks') return walks.add(r.key, r.walks);
     if (r.kind === 'error' && !r.id) return walks.add(r.key);
+    const res = this.asked.get(r.id)?.res ?? COARSE;
     this.asked.delete(r.id);
     if (r.kind === 'error') {
       console.warn(`World: ${r.message}`);
       this.failed.set((this.known.has(r.key) ? 'chunk' : 'tile') + r.key, performance.now() + 20000); // try again later
       return;
     }
-    if (r.kind === 'chunk') { if (this.chunks.has(r.key)) r.texture.close(); else this.addChunk(r); return; }
+    if (r.kind === 'chunk') { if (this.chunks.has(r.key)) r.texture.close(); else this.addChunk(r, res); return; }
     if (r.kind === 'tile') return this.addTile(r.key, r.ground, r.texture, r.weather);
     const c = this.chunks.get(r.key);
     if (!c) return r.texture.close();
     const map = this.texture(r.texture);
-    c.weather = r.weather;
+    c.weather = r.weather; c.res = res;
     c.waiting++;
-    this.queue.push({ bytes: 4e6, chunk: c, show: () => {
+    this.queue.push({ bytes: 4e6 * (res / COARSE) ** 2, chunk: c, show: () => {
       if (this.chunks.get(c.key) !== c) map.dispose(), r.texture.close();
       else { c.ground.material.map?.dispose(); c.ground.material.map = map; }
       return c.ground;
@@ -339,24 +375,27 @@ export class World {
     return t;
   }
 
-  private addChunk(r: ChunkResult): void {
+  private addChunk(r: ChunkResult, res: number): void {
     const [i, j] = r.key.split('_').map(Number), group = new THREE.Group();
     group.position.set(i * this.size, 0, j * this.size);
     // Sharp tiles share the chunk's exact triangles; the offset makes them win cleanly.
     const ground: GroundMesh = new THREE.Mesh(geometry(r.ground), street(paved({ map: this.texture(r.texture), roughness: 1, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 })));
-    const c: Chunk = { key: r.key, group, n: r.n, heights: r.heights, streets: r.streets, bikes: r.bikes, signals: r.signals, solids: [], waiting: 0, ground, weather: r.weather };
+    const c: Chunk = { key: r.key, group, n: r.n, heights: r.heights, streets: r.streets, bikes: r.bikes, signals: r.signals, solids: [], waiting: 0, ground, weather: r.weather, res };
     this.chunks.set(r.key, c);
     walks.add(r.key, r.walks); lamps.set(r.key, r.lamps);
+    if (r.nooks) nookMap.set(r.key, i * this.size, j * this.size, r.nooks, (u, v) => bilinear(r.heights, r.n, this.size, u, v));
     this.group.add(group);
-    this.put(c, ground, this.known.has(r.key) ? 4e6 : 2e5, false, true);
+    this.put(c, ground, this.known.has(r.key) ? 4e6 * (res / COARSE) ** 2 : 2e5, false, true);
     for (const { mat, part, solid: wall } of r.parts) {
       const mesh = new THREE.Mesh(geometry(part), this.materials[mat]), solid = mat === 'facade' || mat === 'prop';
+      if (part.to) mesh.userData.to = part.to;
       this.put(c, mesh, sizeOf(part), solid, mat !== 'light');
-      if (mat === 'facade' || wall) c.solids.push(mesh);
+      if ((mat === 'facade' && !part.to) || wall) c.solids.push(mesh);
       if (mat === 'walk') c.walk = mesh;
       if (mat === 'mark') c.mark = mesh;
     }
-    for (const kind of new Set(r.forests.map((f) => f.kind))) {
+    for (const f of r.forests) if (f.near) { const o = this.forest(f); o.userData.near = f.near; this.put(c, o, f.matrix.byteLength + f.color.byteLength, false, true); } // grass, which throws no shadow
+    for (const kind of new Set(r.forests.flatMap((f) => (f.near ? [] : [f.kind])))) {
       const list = r.forests.filter((f) => f.kind === kind), plant = (f: Forest, range: { from?: number; to?: number }) => { const o = this.forest(f, !!range.from); Object.assign(o.userData, range); this.put(c, o, f.matrix.byteLength + f.color.byteLength, true, false); };
       for (const f of list) plant(f, list.length > 1 ? { to: WOODS } : {});
       if (list.length > 1) plant(together(list), { from: WOODS });
@@ -371,7 +410,7 @@ export class World {
   }
 
   private forest(f: Forest, distant = false): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.materials[distant && f.kind === 'leaf' ? 'leafFar' : f.kind], this.materials.tree, f.matrix.length / 16);
+    const mesh = new THREE.InstancedMesh(this.materials[distant && f.kind !== 'tuft' ? `${f.kind}Far` as const : f.kind], this.materials.tree, f.matrix.length / 16);
     mesh.instanceMatrix = new THREE.InstancedBufferAttribute(f.matrix, 16);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(f.color, 3);
     mesh.boundingSphere = sphere(f.sphere);
@@ -392,7 +431,7 @@ export class World {
 
   private dropChunk(key: string): void {
     const c = this.chunks.get(key)!;
-    this.chunks.delete(key); lamps.drop(key);
+    this.chunks.delete(key); lamps.drop(key); nookMap.drop(key);
     const left = this.queue.filter((q) => q.chunk === c);
     for (const q of left) q.show(); // adds it, so that the loop below can dispose of it
     for (const q of left) this.queue.splice(this.queue.indexOf(q), 1);
@@ -468,6 +507,7 @@ export class World {
  */
 export function gone(o: THREE.Mesh, at: { x: number; z: number }, eye: { x: number; y: number; z: number }, fog: number): boolean {
   const x = eye.x - at.x, z = eye.z - at.z, s = (o instanceof THREE.InstancedMesh && o.boundingSphere) || o.geometry.boundingSphere!;
+  if (o.userData.near) return Math.hypot(s.center.x - x, s.center.y - eye.y, s.center.z - z) - s.radius > Math.min(o.userData.near as number, fog);
   if (Math.hypot(s.center.x - x, s.center.z - z) + s.radius < fog) return false; // none of it is that far off
   if (o instanceof THREE.InstancedMesh) { const away = Math.hypot(s.center.x - x, s.center.z - z) - s.radius; return away > fog && s.center.y + s.radius - eye.y < away * LOW; }
   if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
@@ -495,8 +535,9 @@ function letterS(): THREE.BufferGeometry {
 const UP = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(), back = new THREE.Vector3(), basis = new THREE.Matrix4();
 const BRIGHT: [number, number, number] = [0.88, 0.91, 0.93], DULL: [number, number, number] = [0.2, 0.22, 0.24];
 const sphere = (s: Part['sphere']) => new THREE.Sphere(new THREE.Vector3(s[0], s[1], s[2]), s[3]);
-/** The same trees in one piece. */
-function together(list: Forest[]): Forest {
+/** The same trees in one piece, without the bushes. */
+function together(all: Forest[]): Forest {
+  const list = all.map((f) => (f.tall === undefined ? f : { ...f, matrix: f.matrix.subarray(0, f.tall * 16), color: f.color.subarray(0, f.tall * 3) }));
   const join = (key: 'matrix' | 'color') => { const out = new Float32Array(list.reduce((n, f) => n + f[key].length, 0)); let at = 0; for (const f of list) { out.set(f[key], at); at += f[key].length; } return out; };
   const box = new THREE.Box3(), ball = new THREE.Sphere(); for (const f of list) box.union(sphere(f.sphere).getBoundingBox(new THREE.Box3()));
   box.getBoundingSphere(ball);

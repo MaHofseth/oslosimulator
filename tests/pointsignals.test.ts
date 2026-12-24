@@ -6,11 +6,16 @@ import { placePointSignals } from '../src/world/pointsignals';
 
 const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8'));
 const network = new Network(net), signals = placePointSignals(network);
+/** The points the metro's signals set, where the tracks part or meet: at Bekkestua, Jar and the link from Øraker. */
+const LED = [[-7584, 49], [-7569, 39], [-7534, 21], [-7499, -7], [-6277, -665], [-6274, -662], [-6188, -759], [-6184, -756], [-5729, -901], [-5729, -897]];
 
 describe('signals at points', () => {
   it('stand before every place where a tram can go two ways', () => {
     const choices = net.edges.reduce((n, e) => n + [e.next.a, e.next.b].filter((l) => l.length > 1).length, 0);
-    expect(signals).toHaveLength(choices);
+    // But for those between the metro's track and the trams' own at Jar and Bekkestua, which the metro's signals set by themselves for whatever comes.
+    const led = net.edges.flatMap((_, edge) => ([1, -1] as const).flatMap((dir) => (network.exits({ edge, dir }).length > 1 && network.signalled({ edge, dir }, false) ? [network.exit({ edge, dir })] : [])));
+    expect(led.map((p) => [Math.round(p.x), Math.round(p.z)]).sort((a, b) => a[0] - b[0] || a[1] - b[1])).toEqual(LED);
+    expect(signals).toHaveLength(choices - led.length);
     expect(net.edges.every((e) => e.next.a.length < 3 && e.next.b.length < 3)).toBe(true); // a slant can only say left or right
   });
   it('stand clear of every track, close to the points and to their own rails', () => {

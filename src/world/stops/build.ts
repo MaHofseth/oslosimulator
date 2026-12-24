@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import * as A from './atlas';
 import { hut, shed } from './hut';
 import { EDGE, hash, random, surface, type Frame, type Item, type Platform } from './layout';
+import { ascents, backFence, canopy, nameBoard, roundel } from './stationwork';
 import { floor, railing, SHORT, type Design, type Floor } from './special';
 
 type V = [number, number, number];
@@ -127,7 +128,9 @@ function lights(p: Platform): void {
   }
 }
 
-const place = (p: Frame, r: number, u: number, f: number): V => [p.x + p.nx * r + p.tx * f, p.y + u, p.z + p.nz * r + p.tz * f];
+export const place = (p: Frame, r: number, u: number, f: number): V => [p.x + p.nx * r + p.tx * f, p.y + u, p.z + p.nz * r + p.tz * f];
+/** How far in over the pavement the yellow line reaches at which a tram stops. */
+const STRIPE = 1.4;
 const STEEL = '#4a5156', GREY = '#9aa0a3', WOOD = '#b98c55', GLASS = '#bcd3d8', FROST = '#dfe9e8', GREEN = '#2f4a43';
 
 /** What a shelter or a sign is drawn with: across the platform, along it and to both readers. */
@@ -137,22 +140,34 @@ export interface Site { p: Platform; i: Item; s: Builder; g: Builder; faces: Fac
   /** A sign that faces the track (-1) or away from it (1). */
   side(r: number, u: number, f: number, w: number, h: number, rect: A.Rect, way: 1 | -1): void }
 
+/** The colour of the railing along the back of a platform, if it has one: a tram stop's, along its street, and never the metro's of the same name. */
+export const fenced = (p: Platform): string | undefined => (p.metro ? undefined : railing(p.site.name));
+
 export function buildPlatform(p: Platform, a: Area, atlas: A.Atlas): void {
-  const ground = floor(p.site.name), rail = railing(p.site.name);
-  slab(p, a.solid, ground);
-  if (p.design) climbers(p, p.design, a.solid); else if (rail) fence(p, rail, a.solid);
-  lights(p);
+  const ground = floor(p.site.name), rail = fenced(p);
+  if (!p.twin) {
+    slab(p, a.solid, ground);
+    if (p.ways) { ascents(p, a.solid); backFence(p, a.solid); } else if (p.design) climbers(p, p.design, a.solid); else if (rail) fence(p, rail, a.solid);
+    lights(p);
+  }
   for (const i of p.items) {
     const s = a.solid, r = i.r, at: Site = { p, i, s, g: a.glass, faces: a.faces, atlas,
       front: (r, u, f, w, h, rect, way, plain) => a.faces.face(place(i, r, u, f), [i.tx * way, i.tz * way], w, h, rect, plain ? PLAIN : undefined),
       side: (r, u, f, w, h, rect, way) => a.faces.face(place(i, r, u, f), [i.nx * way, i.nz * way], w, h, rect) };
     switch (i.kind) {
-      case 'shelter': if (p.design) glassShelter(p, p.design, i, a, atlas); else BUILD[p.look](at); break;
+      case 'shelter': if (i.style) canopy(at); else if (p.design) glassShelter(p, p.design, i, a, atlas); else BUILD[p.look](at); break;
       case 'house': hut(at); break;
       case 'portal':
         if (p.design) for (const [x, u, dx, du] of [[r + i.across / 2 - 0.1, 1.6, 0.18, 3.2], [r, 3.28, i.across, 0.18]]) s.box(i, x, u, 0, dx, du, 0.16, p.design.steel, 1);
         break;
+      case 'name': nameBoard(at); break;
+      case 'roundel': roundel(at); break;
       case 'column': {
+        if (p.ways) { // the station's own board
+          s.box(i, r, 1.25, 0, i.across, 2.3, 0.12, '#1d3f86', 1); s.box(i, r, 0.06, 0, i.across - 0.1, 0.12, 0.09, STEEL);
+          for (const way of [-1, 1] as const) at.front(r, 1.27, 0.07 * way, i.across - 0.02, 1.9, A.station(atlas, p.site.name, p.calls), way, true);
+          break;
+        }
         const black = p.look === 'modern', h = black ? 2.9 : 2.65;
         s.box(i, r, h / 2 + 0.04, 0, 0.56, h, 0.18, black ? '#15171a' : '#8d979e', 1); s.box(i, r, 0.05, 0, 0.7, 0.1, 0.36, '#9d9a93', 0.6);
         for (const way of [-1, 1] as const) {
@@ -167,13 +182,16 @@ export function buildPlatform(p: Platform, a: Area, atlas: A.Atlas): void {
         roadSign(at, r, 2.2, 0);
         break;
       case 'marker': {
-        // The rulebook asks for one yellow stripe across the kerb, or a white sign with a red frame. The stripe is out of sight from the cab at the end, so here are both.
-        const { e } = surface(p, i.q), w = ground.kerbWidth;
-        s.flat(i, [e - 0.004, 0.006, -0.1], [e - 0.004, 0.006, 0.1], [e + w, 0.006, 0.1], [e + w, 0.006, -0.1], [0, 1, 0], '#f2c21a', { top: 0.3 });
-        s.flat(i, [e - 0.006, 0.006, -0.1], [e - 0.006, 0.006, 0.1], [e - 0.006, -0.16, 0.1], [e - 0.006, -0.16, -0.1], [-1, 0, 0], '#f2c21a');
+        // The front of the train stops at a yellow line on the pavement, in from the kerb. The other mark, a white sign with a red frame, is rare
+        // at the trams' stops: only where it also says that the last door stays shut. The metro has it at all its platforms.
+        const { e, w } = surface(p, i.q), shut = SHORT.some(([stop, to]) => stop === p.site.name && (!to || p.calls.some((c) => c.to === to))), sign = p.metro || shut;
+        const to = Math.max(e + ground.kerbWidth, sign ? 0 : Math.min(e + STRIPE, w - 0.1));
+        s.flat(i, [e - 0.004, 0.008, -0.1], [e - 0.004, 0.008, 0.1], [to, 0.008, 0.1], [to, 0.008, -0.1], [0, 1, 0], '#f2c21a', { top: 0.3 });
+        s.flat(i, [e - 0.006, 0.008, -0.1], [e - 0.006, 0.008, 0.1], [e - 0.006, -0.16, 0.1], [e - 0.006, -0.16, -0.1], [-1, 0, 0], '#f2c21a');
+        if (!sign) break;
         s.post(i, r, 0.02, 2.0, 0.025, GREY);
         s.box(i, r, 1.78, 0, 0.35, 0.5, 0.02, GREY); at.front(r, 1.78, -0.03, 0.34, 0.49, A.marker(atlas), -1, true);
-        if (SHORT.some(([stop, to]) => stop === p.site.name && (!to || p.calls.some((c) => c.to === to)))) { s.box(i, r, 1.42, 0, 0.36, 0.16, 0.02, GREY); at.front(r, 1.42, -0.03, 0.35, 0.147, A.shut(atlas), -1, true); }
+        if (shut) { s.box(i, r, 1.42, 0, 0.36, 0.16, 0.02, GREY); at.front(r, 1.42, -0.03, 0.35, 0.147, A.shut(atlas), -1, true); }
         break;
       }
       case 'display': {
@@ -230,6 +248,11 @@ function slab(p: Platform, b: Builder, g: Floor): void {
   for (const run of p.runs) for (let i = 1; i < run.length; i++) {
     const a = run[i - 1], c = run[i];
     const P = (s: typeof a, r: number, u: number): V => place(s, r, u, 0);
+    if (a.bare) {
+      b.quad(P(a, a.e, a.h), P(c, c.e, c.h), P(c, c.w, c.h), P(a, a.w, a.h), [0, 1, 0], g.paving, { kind: paved, top: 0.75 }, [[a.q, a.e], [c.q, c.e], [c.q, c.w], [a.q, a.w]]);
+      for (const [r, d] of [['e', -1], ['w', 1]] as const) b.quad(P(a, a[r], -0.4), P(c, c[r], -0.4), P(c, c[r], c.h), P(a, a[r], a.h), [a.nx * d, 0, a.nz * d], '#a09c94');
+      continue;
+    }
     const strip = (from: (s: typeof a) => number, to: (s: typeof a) => number, color: string, kind: Finish, top: number) => b.quad(
       P(a, from(a), a.h), P(c, from(c), c.h), P(c, to(c), c.h), P(a, to(a), a.h), [0, 1, 0], color, { kind, top },
       [[a.q, from(a) - a.e], [c.q, from(c) - c.e], [c.q, to(c) - c.e], [a.q, to(a) - a.e]]);
@@ -243,10 +266,17 @@ function slab(p: Platform, b: Builder, g: Floor): void {
     strip((s) => s.e + t1, back, g.paving, paved, 0.75);
     strip(back, (s) => s.w, '#b7b3aa', Finish.kerb, 0.8);
     b.quad(P(a, a.e, -0.3), P(c, c.e, -0.3), P(c, c.e, c.h), P(a, a.e, a.h), [-a.nx, 0, -a.nz], '#aaa69d', { kind: Finish.kerb }, [[a.q, 0], [c.q, 0], [c.q, 0.5], [a.q, 0.5]]);
-    b.quad(P(a, a.w, -0.5), P(c, c.w, -0.5), P(c, c.w, c.h), P(a, a.w, a.h), [a.nx, 0, a.nz], '#a09c94');
+    b.quad(P(a, a.w, -(a.d ?? 0.5)), P(c, c.w, -(c.d ?? 0.5)), P(c, c.w, c.h), P(a, a.w, a.h), [a.nx, 0, a.nz], '#a09c94');
+    // The wall that holds up a road above its back, with its coping (station.ts).
+    if (a.up && c.up) {
+      const f = 0.12, t = 0.34, ya = a.h + a.up, yc = c.h + c.up;
+      b.quad(P(a, a.w + f, 0), P(c, c.w + f, 0), P(c, c.w + f, yc), P(a, a.w + f, ya), [-a.nx, 0, -a.nz], '#9b978f', { kind: Finish.cast });
+      b.quad(P(a, a.w + f, ya), P(c, c.w + f, yc), P(c, c.w + f + t, yc), P(a, a.w + f + t, ya), [0, 1, 0], '#b6b3ab');
+      b.quad(P(a, a.w + f + t, 0), P(c, c.w + f + t, 0), P(c, c.w + f + t, yc), P(a, a.w + f + t, ya), [a.nx, 0, a.nz], '#9b978f');
+    }
   }
   for (const run of p.runs) for (const [s, d] of [[run[0], -1], [run[run.length - 1], 1]] as const)
-    b.quad(place(s, s.e, -0.5, 0), place(s, s.w, -0.5, 0), place(s, s.w, s.h, 0), place(s, s.e, s.h, 0), [s.tx * d, 0, s.tz * d], '#a09c94');
+    b.quad(place(s, s.e, -(s.d ?? 0.5), 0), place(s, s.w, -(s.d ?? 0.5), 0), place(s, s.w, s.h, 0), place(s, s.e, s.h, 0), [s.tx * d, 0, s.tz * d], '#a09c94');
   // A guiding strip leads from the back of the platform to the first door, with a patch of studs where it meets the edge.
   const m = p.items.find((i) => i.kind === 'marker'), q = p.marker - 3.1, e = surface(p, q), x = (g.warn === 'line' ? g.kerbWidth : g.kerbWidth + g.gap + g.width);
   if (!m || e.w - e.e < 1.9) return;
@@ -277,7 +307,7 @@ function fence(p: Platform, color: string, s: Builder): void {
   }
 }
 /** The frame and length of a straight piece along the back edge, `inset` metres in from it. */
-function along(a: Platform['runs'][0][0], b: Platform['runs'][0][0], inset: number): { f: Frame; l: number } {
+export function along(a: Platform['runs'][0][0], b: Platform['runs'][0][0], inset: number): { f: Frame; l: number } {
   const ra = a.w - inset, rb = b.w - inset, ax = a.x + a.nx * ra, az = a.z + a.nz * ra, bx = b.x + b.nx * rb, bz = b.z + b.nz * rb, l = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / l, tz = (bz - az) / l;
   const side = Math.sign(a.nx * -tz + a.nz * tx);
   return { l, f: { x: (ax + bx) / 2, y: (a.y + a.h + b.y + b.h) / 2, z: (az + bz) / 2, tx, tz, nx: -tz * side, nz: tx * side } };

@@ -6,11 +6,10 @@ import type { ChunkData, NetworkData } from '../src/map';
 import { fengsel, footing, kirke, politihuset } from '../src/world/areas/gronland/buildings';
 import { block, prism, spots, type Set } from '../src/world/areas/gronland/kit';
 import { BOX, CHURCH, ENTRANCE, FENGSEL, KIRKE, OWN, POLITIHUSET } from '../src/world/areas/gronland/plan';
-import { entrance, near, railing, rounds, shopfronts, stalls } from '../src/world/areas/gronland/street';
+import { near, railing, rounds, shopfronts, stalls } from '../src/world/areas/gronland/street';
 import { owned } from '../src/world/areas/own';
 import { inside } from '../src/world/index2d';
 import { Mesher } from '../src/world/mesh';
-import { Boards } from '../src/world/metro/furniture';
 import { bilinear } from '../src/world/terrain';
 
 const read = <T>(f: string): T => JSON.parse(readFileSync(`public/map/${f}`, 'utf8')) as T, net = read<NetworkData>('network.json'), SIZE = net.chunkSize, chunks = new Map<string, ChunkData>();
@@ -67,8 +66,8 @@ describe('the houses of Grønland', () => {
 });
 
 describe('the street at Grønland', () => {
-  const here = chunk('3_1')!, square = here.areas.find((a) => a.t === 'p' && inside(1900, 655, a.p))!.p, things = new Mesher(0, 0), boards = new Boards(['Grønland', 'T'], 0, 0);
-  const fronts = shopfronts(here.buildings, square), many = stalls(things, fronts, g), shops = things.count; entrance(things, boards, g); const lengths = railing(things, here.areas.find((a) => a.t === 'w')?.p, here.roads, g);
+  const here = chunk('3_1')!, square = here.areas.find((a) => a.t === 'p' && inside(1900, 655, a.p))!.p, things = new Mesher(0, 0);
+  const fronts = shopfronts(here.buildings, square), many = stalls(things, fronts, g), shops = things.count; const lengths = railing(things, here.areas.find((a) => a.t === 'w')?.p, here.roads, g);
   it('has greengrocers along Grønland and round the square, the way down to the T-bane, and a railing by the river', () => {
     expect(fronts.length).toBeGreaterThan(8); expect(many).toBeGreaterThan(20); expect(lengths).toBeGreaterThan(20);
     expect(square.length).toBeGreaterThan(20);

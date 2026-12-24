@@ -124,10 +124,12 @@ describe('the MX3000', () => {
     for (const k of ['knobs', 'faces'] as const) { expect(desk.materials[k]).toBeInstanceOf(THREE.MeshStandardMaterial); expect(desk.materials[k].customProgramCacheKey()).toMatch(/indoors/); }
   });
 
-  it('has a horn on the button of the bell, and whines as an IGBT inverter does', () => {
+  it('has a horn on the button of the bell, and sings as its inverters do', () => {
     const v = voiceOf(mx.drive);
     expect(v.horn).toHaveLength(2); expect(v.horn![0]).toBeGreaterThan(v.horn![1]);
-    const [slow] = v.whine!(0.5, 1), [mid] = v.whine!(8, 1), [top] = v.whine!(19, 1); expect(mid).toBeGreaterThan(slow * 0.6); expect(top).toBeGreaterThan(mid);
-    expect(v.growl!(0, 0)[1]).toBeGreaterThan(0); // the fans run also when it stands
+    // The strongest tone: steady while it pulls away, then lower, and climbing with the speed.
+    const best = (at: number) => [...v.tones(at, 1)].sort((a, b) => b[1] - a[1])[0][0], [slow, mid, top] = [0.5, 8, 19].map(best);
+    expect(slow).toBeCloseTo(1100, 0); expect(best(4)).toBe(slow); expect(mid).toBeLessThan(slow); expect(top).toBeGreaterThan(mid * 2);
+    expect(v.rest.level).toBeGreaterThan(0); // the fans run also when it stands
   });
 });

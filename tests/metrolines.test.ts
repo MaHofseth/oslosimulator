@@ -23,7 +23,7 @@ describe.skipIf(!hasMap)('the metro\'s lines', () => {
 
   it('are laid both ways through their stations in order, on the metro\'s own track, and kept out of network.json', () => {
     expect(metroNotes).toEqual([]);
-    expect(metroLines(net).map((l) => l.id)).toEqual(['2', '5']);
+    expect(metroLines(net).map((l) => l.id)).toEqual(METRO_PLAN.map((l) => l.id)); // 1 to 5 in turn
     for (const plan of METRO_PLAN) {
       const { dirs } = line(plan.id);
       expect(names(dirs[0].stops), plan.id).toEqual(plan.stations);
@@ -34,12 +34,13 @@ describe.skipIf(!hasMap)('the metro\'s lines', () => {
         for (const i of d.stops) expect(net.edges[net.stops[i].edge].third).toBe(true);
       }
     }
-    expect([...new Set(line('2').dirs.map((d) => Math.round(d.length / 1000)))]).toEqual([10]);
+    // Line 2 Østerås – Ellingsrudåsen, both ways the same length to the kilometre.
+    expect([...new Set(line('2').dirs.map((d) => Math.round(d.length / 1000)))]).toEqual([23]);
     // 37.4 km of track: the 38 it once was counted the price of two pieces of track mapped the wrong way, since turned round (tools/metro.mjs, metroDirections).
     expect(Math.round(line('5').dirs[0].length / 1000)).toBe(37);
     // Once only, and the trams' lines as they were.
     withMetro(net);
-    expect(net.lines.filter((l) => metroIds.has(l.id)).length).toBe(2);
+    expect(net.lines.filter((l) => metroIds.has(l.id)).length).toBe(METRO_PLAN.length);
     expect(tramLines(net).map((l) => l.id)).toEqual(raw().lines.map((l) => l.id));
   });
 
@@ -97,8 +98,10 @@ describe.skipIf(!hasMap)('the metro\'s lines', () => {
       const leaves = fleet.begin({ day: 0, seconds: hour * 3600 }, { line: '5', dir: 1, from: 11 }, me.timetable)!;
       expect(Math.abs(leaves - hour * 3600)).toBeLessThan(8 * 60);
       const moved = new Map<string, number>(), red = new Map<string, number>();
-      let held = 0, longest = 0;
-      for (let t = 0; t < 900; t += 0.1) {
+      let held = 0, longest = 0, wentOn = 0;
+      // A quarter of an hour at least, and up to half an hour until somebody has been held and gone on again: on the 68-minute
+      // timetable for line 5 nobody need wait in the first quarter.
+      for (let t = 0; t < 900 || (t < 1800 && !wentOn); t += 0.1) {
         blocks.occupy([me, ...fleet.runners.map((r) => r.service)].flatMap(places));
         fleet.step(0.1, me, me.path.pose(me.tram.s));
         if (fleet.clock >= leaves - 2 || !me.tram.doorsOpen) { autopilot(me, fleet.ahead(me)); me.step(0.1); }
@@ -108,6 +111,7 @@ describe.skipIf(!hasMap)('the metro\'s lines', () => {
           const from = moved.get(`${r.trip.key}<`) ?? r.service.tram.s;
           moved.set(`${r.trip.key}<`, from); moved.set(r.trip.key, r.service.tram.s - from);
           const g = r.service.nextSignal, stands = !!g && g.aspect === 'stop' && g.s - r.service.tram.s < 6 && r.service.tram.v === 0;
+          if (!stands && (red.get(r.trip.key) ?? 0) > 0) wentOn++;
           red.set(r.trip.key, stands ? (red.get(r.trip.key) ?? 0) + 0.1 : 0);
           if (stands && red.get(r.trip.key)! < 0.15) held++;
           longest = Math.max(longest, red.get(r.trip.key)!);
@@ -117,6 +121,7 @@ describe.skipIf(!hasMap)('the metro\'s lines', () => {
       const far = [...moved].filter(([k, d]) => !k.endsWith('<') && d > 500);
       expect(far.length, `${hour}`).toBeGreaterThan(1);
       expect(held, `${hour}`).toBeGreaterThan(0); // somebody had to wait at a signal
+      expect(wentOn, `${hour}`).toBeGreaterThan(0); // and went on again
       expect(longest, `${hour}`).toBeLessThan(240); // and nobody for ever: no two blocks that hold each other
       expect(me.redsPassed).toBe(0);
     }
@@ -125,8 +130,8 @@ describe.skipIf(!hasMap)('the metro\'s lines', () => {
 
   it('are chosen in the start menu like the trams\' lines, from any station they call at, either way', () => {
     const fresh = restore(net, [], {}), c: Start = { ...fresh, metro: true };
-    expect(c.tbane).toBe('2');
-    expect(modeOf(net, [], c)).toEqual({ kind: 'line', line: '2', dir: 0 });
+    expect(c.tbane).toBe('1'); // the first in turn, from Frognerseteren towards the city
+    expect(modeOf(net, [], c)).toEqual({ kind: 'line', line: '1', dir: 0 });
     // From a station on the way, and the other way from there.
     const at = pickStop(net, { ...c, tbane: '5' }, 'Stortinget');
     expect(metroLineOf(net, at)?.id).toBe('5');
@@ -135,7 +140,7 @@ describe.skipIf(!hasMap)('the metro\'s lines', () => {
     const back = turn(net, at, (1 - at.tdir) as 0 | 1), other = modeOf(net, [], back);
     expect(other.kind === 'line' && other.dir !== (mode.kind === 'line' && mode.dir) && net.stops[line('5').dirs[other.dir].stops[other.from ?? 0]].name).toBe('Stortinget');
     expect(startsOf(net, at)).toContain('Hasle');
-    // A station only line 5 calls at, picked on line 2, takes line 5; and roaming stays roaming.
+    // A station only line 5 calls at, picked on line 1, takes line 5; and roaming stays roaming.
     expect(metroLineOf(net, pickStop(net, c, 'Sognsvann'))?.id).toBe('5');
     const roam = ride(net, at, 'free');
     expect(metroOf(net, roam) && !metroLineOf(net, roam)).toBe(true);
@@ -150,8 +155,8 @@ describe.skipIf(!hasMap)('the metro\'s lines', () => {
   });
 
   it('have their ends announced', () => {
-    expect(metroEnds().sort()).toEqual(['Ekraveien', 'Sognsvann', 'Tøyen', 'Vestli']);
-    for (const l of metroLines(net)) for (const d of l.dirs) expect(existsSync(`public/voice/${voiceFile(d.to, true)}`), d.to).toBe(true);
+    expect(metroEnds().sort()).toEqual(['Bergkrystallen', 'Ellingsrudåsen', 'Frognerseteren', 'Kolsås', 'Mortensrud', 'Sognsvann', 'Vestli', 'Østerås']);
+    for (const l of metroLines(net)) for (const d of l.dirs) expect(existsSync(`public/voice/${voiceFile(d.to)}`), d.to).toBe(true);
   });
 
 });

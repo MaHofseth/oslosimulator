@@ -1,6 +1,7 @@
 import type { ChunkData, NetworkData } from '../map';
 import { inside as fortress } from './areas/akershus/ground';
 import { built } from './land';
+import { canopyOf } from './greenery';
 import { inside, type Index2d } from './index2d';
 import { bilinear, type Cell, type Terrain } from './terrain';
 
@@ -140,12 +141,13 @@ export class Scenery {
       buildings.push({ p: [[-w, -d], [w, -d], [w, d], [-w, d]].flatMap(([a, b]) => [px + a * cos - b * sin, pz + a * sin + b * cos]), o: [], h: block ? 12 + Math.floor(q * 4) * 3.3 : 5.5 + q * 2, k: 0 });
       taken.push([px, pz, w + 3]);
     }
+    const { known } = canopyOf(c.data, x0, z0, size); // beside the metro the real trees are known
     const blocked = (x: number, z: number) => height(x, z) < 0.8 || index.road(x, z, 2.5) || index.building(x, z) || within(water, x, z) || within(open, x, z);
 
     const T = 15;
     for (let x = x0 + T / 2; x < x0 + size; x += T) for (let z = z0 + T / 2; z < z0 + size; z += T) {
       const px = x + (hash(z, x + 5) - 0.5) * 12, pz = z + (hash(x, z + 9) - 0.5) * 12, m = at(x, z), far = this.toTrack(px, pz);
-      if (c.data?.garden && far < 75) continue; // there the real trees are known
+      if ((c.data?.garden && far < 75) || known(px, pz)) continue; // there the real trees are known
       if (hash(x + 3, z) > (m < 0.5 ? 0.6 : m < 2.6 ? 0.3 : far > REACH + 25 ? 0.12 : 0) || far < 20) continue;
       if (Math.hypot(px + 1142, pz + 700) < 45 || fortress(px, pz) || built(px, pz)) continue; // the open square before the gate of Vigelandsparken, and Akershus
       if (blocked(px, pz) || within(woods, px, pz) || (far < REACH && within(parks, px, pz)) || taken.some(([a, b, d]) => Math.hypot(a - px, b - pz) < d)) continue;
@@ -159,7 +161,7 @@ export class Scenery {
       for (let i = 0; i < a.p.length; i += 2) { ax = Math.min(ax, a.p[i]); bx = Math.max(bx, a.p[i]); az = Math.min(az, a.p[i + 1]); bz = Math.max(bz, a.p[i + 1]); }
       for (let x = Math.ceil(Math.max(ax, x0) / W) * W; x < Math.min(bx, x0 + size); x += W) for (let z = Math.ceil(Math.max(az, z0) / W) * W; z < Math.min(bz, z0 + size); z += W) {
         const px = x + (hash(x, z) - 0.5) * 7, pz = z + (hash(z, x) - 0.5) * 7;
-        const far = this.toTrack(px, pz); if (c.data?.groves && far < 60) continue;
+        const far = this.toTrack(px, pz); if ((c.data?.groves && far < 60) || known(px, pz)) continue;
         if (within([a], px, pz) && !blocked(px, pz)) wood.push([px, pz, far]);
       }
     }

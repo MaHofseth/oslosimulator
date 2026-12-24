@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CAST, onDuty } from '../src/vehicle/driver/cast';
 import { Driver } from '../src/vehicle/driver';
-import { BONE, HAND, POINT2, bones, making } from '../src/vehicle/driver/figure';
+import { FACES } from '../src/vehicle/cab/layout';
+import { BONE, HAND, PLACE, POINT2, bones, making } from '../src/vehicle/driver/figure';
 import { Greeter, type Act, type Seen, type Who } from '../src/vehicle/driver/greet';
 
 const dice = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -109,14 +110,17 @@ describe('drivers of other trams', () => {
     expect(out.size).toBe(14);
   });
   it('are whole: every corner follows bones that exist, and fits in the cab', () => {
-    const { all } = bones(), p = new THREE.Vector3();
+    const { all } = bones(), p = new THREE.Vector3(), frame = new THREE.Matrix4().makeRotationY(Math.PI).setPosition(PLACE).invert();
+    // The radio by the side window stands further out than the driver ever reaches; that it is inside the cab's wall is in sl18desk.test.ts.
+    const { m, w, h } = FACES.radio, face = frame.clone().multiply(m).invert(), q = new THREE.Vector3();
+    const radio = (p: THREE.Vector3): boolean => { q.copy(p).applyMatrix4(face); return Math.abs(q.x) < w / 2 && Math.abs(q.y) < h / 2 && Math.abs(q.z) < 0.01; };
     for (const who of CAST) {
       const steps = making(who); let s = steps.next(); while (!s.done) s = steps.next();
       const g = s.value, { position, skinIndex, skinWeight } = g.attributes;
       expect(g.index!.count / 3).toBeLessThan(12000);
       for (let i = 0; i < position.count; i++) {
         p.fromBufferAttribute(position, i);
-        if (!(Number.isFinite(p.x + p.y + p.z) && Math.abs(p.x) < 0.95 && p.y > 0.9 && p.y < 2.56 && skinIndex.getX(i) < all.length && skinIndex.getY(i) < all.length && Math.abs(skinWeight.getX(i) + skinWeight.getY(i) - 1) < 1e-5)) throw new Error(`${who.hair} ${i} ${p.toArray()}`);
+        if (!(Number.isFinite(p.x + p.y + p.z) && (Math.abs(p.x) < 0.95 || radio(p)) && p.y > 0.9 && p.y < 2.56 && skinIndex.getX(i) < all.length && skinIndex.getY(i) < all.length && Math.abs(skinWeight.getX(i) + skinWeight.getY(i) - 1) < 1e-5)) throw new Error(`${who.hair} ${i} ${p.toArray()}`);
       }
       g.dispose();
     }

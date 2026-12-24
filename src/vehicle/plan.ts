@@ -38,7 +38,7 @@ export const DOORS = [
 ];
 
 /** The middle of a seat. `facing` is -1 for looking towards the front of the tram, 1 towards the rear. */
-export interface Seat { section: number; x: number; z: number; facing: -1 | 1 }
+export interface Seat { section: number; x: number; z: number; facing: -1 | 1; /** One that tips up against the side of the car. Whoever sits there looks across it, whatever `facing` says. */ tip?: true }
 /** The cushion's top above the floor, and half its width. */
 export const CUSHION = 0.485, SEAT_HALF = 0.225;
 const seat = (section: number, x: number, z: number, facing: number): Seat => ({ section, x, z, facing: facing as -1 | 1 });
@@ -98,11 +98,19 @@ export interface Plan {
   readonly oneWay: boolean;
   /** Where one stands at the small desk at the other end of such a tram, to shunt it back from there: as `eye`, seen from the front. */
   readonly shunt?: readonly [x: number, d: number];
+  /** Where units are coupled, cab to cab, with no way through: metres back from the nose. */
+  readonly couplings?: readonly number[];
+  /** Where the middle of the aisle is, if not always in the middle of the car: beside rows with more seats on one side. */
+  aisle?(back: number): number;
   /** Height of the floor over the rails. */
   floor(x: number, back: number): number;
 }
 /** Can one get in and out there on this side? */
 export const opens = (d: DoorPlan, side: number): boolean => !d.side || d.side * side > 0;
+/** Which of its coupled units a place `back` from the nose is in: 0 but on a train of more than one. */
+export const unitOf = (plan: Plan, back: number): number => plan.couplings?.filter((c) => c < back).length ?? 0;
+/** Whether section i ends at a coupling, cab to cab with the next. */
+export const coupledAfter = (plan: Plan, i: number): boolean => i < plan.sections.length - 1 && !!plan.couplings?.some((c) => c > plan.sections[i].to && c < plan.sections[i + 1].from);
 
 const BULKHEAD = 0.38; // from the back of the cab to the nearest place to stand: on a hill the wall leans over
 /** Standing: by the rails between the doors, at the ends of those sections, against the cab wall, and round the poles in the doorways. */

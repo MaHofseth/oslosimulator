@@ -49,7 +49,20 @@ export const BOARDWALK: DeckPlan = (() => {
   let s = 0; const along = line.map((p, i) => (s += i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : 0));
   return { name: 'Boardwalk by Akerselva at Bjørvika', foot: true, walk: true, line, half: half.map(([, l, r], i): [number, number, number] => [along[i], l, r]), thick: 0.3, beam: 0.08, rails: ['none', 'none'] };
 })();
-export const MOUTH: readonly DeckPlan[] = [BOARDWALK];
+/**
+ * Operagata over the channel near its mouth (OpenStreetMap: the street, 11.8 m wide with its cycle lanes, and a pavement on each side): a
+ * deck at the height of the street on both banks (Kartverket's ground), with railings of bars as on Dronning Eufemias gate. Its middle
+ * crosses the course at OPERA_AT; it runs along the street, east-northeast, from 14 m west of there to 13 m east.
+ */
+export const OPERA_AT = [1541.3, 1210.9] as const, OPERA_HALF = [9.3, 9.75] as const;
+const ALONG_OPERA = [0.901, 0.436] as const, opera = (a: number, y: number): Spot3 => [OPERA_AT[0] + ALONG_OPERA[0] * a, OPERA_AT[1] + ALONG_OPERA[1] * a, y];
+export const OPERAGATA: DeckPlan = {
+  name: 'Operagata over Akerselva', line: [opera(-14, 2.74), opera(0, 2.6), opera(13, 2.46)], half: OPERA_HALF, thick: 0.9, beam: 0.3, walk: true,
+  rails: ['bars', 'bars'], abut: [true, true], // walls under its ends close what lies between it and the land, which falls towards the fjord on the south
+  // A dashed line down the middle, and the edges of the cycle lanes 1.6 m in from the kerbs.
+  marks: [{ at: 0, dash: [3, 3] }, { at: -4.3 }, { at: 4.3 }],
+};
+export const MOUTH: readonly DeckPlan[] = [BOARDWALK, OPERAGATA];
 
 /** The outline of the bridge (OpenStreetMap), x, z pairs round it. */
 export const BRIDGE: readonly number[] = [1549.8, 1151, 1568.9, 1111.7, 1587.5, 1120.9, 1570.1, 1160.8];

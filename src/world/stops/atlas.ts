@@ -77,6 +77,17 @@ function stopSign(c: CanvasRenderingContext2D, x: number, y: number, s: number):
   for (let i = 0; i < 5; i++) fit(c, BLUE, x + s * (0.225 + i * 0.114), y + s * 0.435, s * 0.094, s * 0.07);
 }
 export const sign = (a: Atlas): Rect => a.want('512', 128, 128, (c, w) => stopSign(c, 0, 0, w));
+/** The round T of the metro, white in a black ring. */
+export const roundel = (a: Atlas): Rect => a.want('T', 128, 128, (c, w, h) => { fill(c, '#e9ebea', w, h); c.fillStyle = '#15181c'; c.beginPath(); c.arc(w / 2, h / 2, w * 0.47, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(w / 2, h / 2, w * 0.39, 0, 7); c.fill(); c.fillStyle = '#15181c'; c.fillRect(w * 0.25, h * 0.28, w * 0.5, h * 0.13); c.fillRect(w * 0.43, h * 0.28, w * 0.14, h * 0.5); });
+/** The blue board at a station: its name and lines, the times and a map of the lines. */
+export function station(a: Atlas, name: string, calls: Calls): Rect {
+  return a.want(`station|${name}|${unique(calls)}`, 180, 380, (c, w, h) => {
+    fill(c, BLUE, w, h); c.fillStyle = '#fff'; text(c, name, 10, 34, 25, w - 20, 600);
+    unique(calls).slice(0, 5).forEach((l, i) => badge(c, l, 10 + i * 26, 46, 22, 18));
+    fit(c, '#f6f6f2', 10, 76, w - 20, 130); map(c, 12, 78, w - 24, 126);
+    fit(c, '#f4f5f2', 10, 216, w - 20, 110); c.fillStyle = '#8b959c'; for (let k = 0; k < 11; k++) for (let m = 0; m < 8; m++) c.fillRect(16 + m * 19, 224 + k * 9, 14, 3);
+  }, 1.1);
+}
 /** Letter of the platform, beside the road sign on a shelter's roof. */
 export const letter = (a: Atlas, l: string): Rect => a.want(`letter|${l}`, 128, 128, (c, w, h) => { fill(c, '#eceeec', w, h); disc(c, l, w / 2, h / 2, 48, YELLOW); });
 /** White name on blue, as it hangs under the roof of a shelter. */

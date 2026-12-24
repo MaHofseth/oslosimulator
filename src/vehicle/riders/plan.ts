@@ -4,7 +4,7 @@
  * Places are on a straight tram: x to the right, z metres back from the nose. Whoever draws them bends that to the
  * sections. A yaw of 0 looks to the front of the tram.
  */
-import { opens, SL18, type Plan } from '../plan';
+import { opens, SL18, unitOf, type Plan } from '../plan';
 
 /** A seat, or a spot to stand on. */
 export interface Place {
@@ -17,15 +17,18 @@ export interface Place {
   mate: number;
   /** A pole stands right in front of the seat: fine for legs, not for luggage. */
   tight: boolean;
+  /** A tip-up seat along the side: how far to the side one stands before sitting down. */
+  across?: number;
 }
 /** Hips rest this far behind the middle of the cushion, with the back against the rest; thighs are so long. */
 const HIP = 0.05, THIGH = 0.42;
 
-function placesIn({ seats, poles, stands, sections }: Plan): Place[] {
+function placesIn({ seats, poles, stands, sections, cab, aisle }: Plan): Place[] {
   const out: Place[] = seats.map((s) => {
-    const z = sections[s.section].centre + s.z, window = Math.abs(s.x) > 0.8, f = s.facing, pole = poles.find((p) => Math.abs(p.x - s.x) < 0.15 && (p.d - z) * f > 0 && (p.d - z) * f < 0.5);
+    if (s.tip) { const z = sections[s.section].centre + s.z, side = Math.sign(s.x); return { seat: true, x: s.x + side * HIP, z, yaw: (side * Math.PI) / 2, hold: 0, front: z, row: z, mate: -1, tight: false, across: s.x - side * (THIGH - HIP) }; }
+    const z = sections[s.section].centre + s.z, window = Math.abs(s.x) > 0.8 || (!!aisle && seats.some((o) => o.section === s.section && o.z === s.z && o.x * s.x > 0 && Math.abs(o.x) < Math.abs(s.x))), /* past others on the way in */ f = s.facing, pole = poles.find((p) => Math.abs(p.x - s.x) < 0.15 && (p.d - z) * f > 0 && (p.d - z) * f < 0.5);
     const front = z + f * (THIGH - HIP);
-    return { seat: true, x: pole ? pole.x : s.x, z: z - f * HIP, yaw: f < 0 ? 0 : Math.PI, hold: 0, front, row: window ? z + f * 0.6 : front, mate: seats.findIndex((o) => o !== s && o.section === s.section && o.z === s.z && o.x * s.x > 0), tight: !!pole };
+    return { seat: true, x: pole ? pole.x : s.x, z: z - f * HIP, yaw: f < 0 ? 0 : Math.PI, hold: 0, front, row: window ? Math.max(z + f * 0.6, cab + 0.25) : front, /* not into the wall behind the driver */ mate: seats.findIndex((o) => o !== s && o.section === s.section && o.z === s.z && o.x * s.x > 0), tight: !!pole };
   });
   for (const { x, d, yaw, hold } of stands) out.push({ seat: false, x, z: d, yaw, hold, front: 0, row: 0, mate: -1, tight: false });
   return out;
@@ -65,7 +68,7 @@ export class Ways {
     this.other = PLACES.map((p) => PLACES.findIndex((o) => o.seat === p.seat && Math.abs(o.x + p.x) < 0.01 && Math.abs(o.z + p.z - length) < 0.01));
     const node = (x: number, z: number, face = NaN, by = 0): number => nodes.push({ x, z, face, to: [], by }) - 1;
     const link = (a: number, b: number): void => { nodes[a].to.push(b); nodes[b].to.push(a); };
-    const aisle: number[] = [], on = (z: number): number => { const n = node(0, z); aisle.push(n); return n; };
+    const aisle: number[] = [], on = (z: number): number => { const n = node(plan.aisle?.(z) ?? 0, z); aisle.push(n); return n; };
     const round = D.map((d, i) => {
       const sides = [-1, 1], { via } = plan.doors[i];
       IN[i] = sides.map((s) => sides.map((w) => node(s * inside, d.z + w * this.lane(i), NaN, s)));
@@ -90,7 +93,7 @@ export class Ways {
     PLACES.forEach((p, i) => {
       if (p.seat) {
         let last = on(p.row);
-        for (const z of p.row === p.front ? [p.front] : [p.row, p.front]) { const n = node(p.x, z, p.yaw); link(last, n); last = n; }
+        for (const z of p.row === p.front ? [p.front] : [p.row, p.front]) { const n = node(p.across ?? p.x, z, p.yaw); link(last, n); last = n; }
         ENDS[i] = last;
         return;
       }
@@ -98,7 +101,8 @@ export class Ways {
       link(end, p.hold && p.hold < 1 ? round[door][Number(p.x > 0)] : door >= 0 && !D[door].pole ? round[door][0] : on(p.z));
     });
     aisle.sort((a, b) => nodes[a].z - nodes[b].z);
-    for (let i = 1; i < aisle.length; i++) { const a = nodes[aisle[i - 1]], b = nodes[aisle[i]]; if (!D.some((d) => d.pole && a.z < d.z && b.z > d.z)) link(aisle[i - 1], aisle[i]); }
+    // Along the aisle, but not round a pole in a doorway, nor from one coupled unit into the other.
+    for (let i = 1; i < aisle.length; i++) { const a = nodes[aisle[i - 1]], b = nodes[aisle[i]]; if (!D.some((d) => d.pole && a.z < d.z && b.z > d.z) && unitOf(plan, a.z) === unitOf(plan, b.z)) link(aisle[i - 1], aisle[i]); }
     this.cost = new Float64Array(nodes.length); this.from = new Int32Array(nodes.length); this.done = new Uint8Array(nodes.length);
   }
   private lane(door: number): number { return this.doors[door].leaf > 0.7 ? 0.3 : 0.2; }
@@ -170,6 +174,8 @@ export class Cabin {
   /** Somebody new is on board without having been seen to get on. */
   onNew: (r: Rider) => void = () => {};
   private gap = 0;
+  /** How far open each door is, where they open one by one (a door switch). */
+  private gaps?: readonly number[];
   private closing = false;
   private readonly taken: Int8Array;
   private readonly free: number[];
@@ -222,13 +228,13 @@ export class Cabin {
 
   /** The best free place for somebody coming in at z: a seat if there is one, close by, at a window, with nobody beside. */
   private choose(z: number, ok: (p: Place) => boolean = () => true): number {
-    const { places } = this.ways;
+    const { places, plan } = this.ways, unit = unitOf(plan, z);
     let best = -1, least = Infinity;
     for (let i = 0; i < places.length; i++) {
       const p = places[i];
-      if (this.taken[i] || !ok(p)) continue;
+      if (this.taken[i] || !ok(p) || unitOf(plan, p.z) !== unit) continue; // in the same unit: there is no way through to the other
       const company = p.mate >= 0 && this.taken[p.mate] ? 4 : 0, window = p.mate >= 0 && Math.abs(p.x) > 0.8;
-      const c = Math.abs(p.z - z) * (p.seat ? 0.6 : 1) + this.random() * 2 + (p.seat ? (window ? company : p.mate < 0 && Math.abs(p.x) > 0.8 ? 0 : 2 + company) + (p.tight ? 9 : 0) : 1000 + (p.hold === 1 ? 0 : p.hold ? 8 : 4));
+      const c = Math.abs(p.z - z) * (p.seat ? 0.6 : 1) + this.random() * 2 + (p.seat ? (window ? company : p.mate < 0 && Math.abs(p.x) > 0.8 ? 0 : 2 + company) + (p.tight ? 9 : 0) + (p.across === undefined ? 0 : 6) : 1000 + (p.hold === 1 ? 0 : p.hold ? 8 : 4));
       if (c < least) { least = c; best = i; }
     }
     return best;
@@ -259,9 +265,10 @@ export class Cabin {
     for (const r of this.riders) if (r.state !== 'out') { const k = this.random() + (r.stops ? 1 : 0) + (r.state === 'there' ? 1 : 0); if (k > best) { best = k; who = r; } }
     if (!who) return false;
     const { plan, doors: D, out: OUT } = this.ways, crowd = D.map((_, i) => this.riders.reduce((n, r) => n + Number(r.state === 'out' && r.door === i), 0));
-    let door = plan.doors.findIndex((d) => opens(d, this.side));
+    const unit = unitOf(plan, who.z), here = (i: number) => opens(plan.doors[i], this.side) && unitOf(plan, D[i].z) === unit; // out of the unit one is in
+    let door = plan.doors.findIndex((_, i) => here(i));
     if (door < 0) return false;
-    for (let i = door + 1; i < D.length; i++) if (opens(plan.doors[i], this.side) && Math.abs(D[i].z - who.z) + crowd[i] * 1.2 < Math.abs(D[door].z - who.z) + crowd[door] * 1.2) door = i;
+    for (let i = door + 1; i < D.length; i++) if (here(i) && Math.abs(D[i].z - who.z) + crowd[i] * 1.2 < Math.abs(D[door].z - who.z) + crowd[door] * 1.2) door = i;
     const lanes = [0, 0];
     for (const r of this.riders) if (r.state === 'out' && r.door === door) lanes[Number(r.way > 0)]++;
     const near = Math.sign(who.z - D[door].z) || 1, full = lanes[Number(near > 0)] > lanes[Number(near < 0)] + 1;
@@ -288,7 +295,9 @@ export class Cabin {
   }
 
   /** May somebody go through a door now? */
-  passable(): boolean { return this.gap >= PASS; }
+  passable(door?: number): boolean { return (door === undefined ? this.gap : this.gaps?.[door] ?? this.gap) >= PASS; }
+  /** Somebody getting off is on the way out through this door. */
+  using(door: number): boolean { return this.riders.some((r) => r.state === 'out' && r.off && r.door === door); }
   /** Somebody is getting off there. */
   busy(door: number): boolean { return this.riders.some((r) => r.state === 'out' && r.door === door && r.off && r.leg >= r.path.length - 3); }
   /** Somebody from the platform stands outside a door, at (x, z), and comes in. */
@@ -340,8 +349,9 @@ export class Cabin {
   // --- walking ---
 
   /** `gap` is how far open the doors are. `me` is the player on foot in the car, whom nobody walks into. */
-  step(dt: number, gap: number, me?: { x: number; z: number }): void {
+  step(dt: number, gap: number, me?: { x: number; z: number }, gaps?: readonly number[]): void {
     if (!dt) return;
+    this.gaps = gaps;
     this.closing = gap < this.gap || (this.closing && gap === this.gap && gap < 1);
     this.gap = gap;
     const shut = gap === 0 || (this.closing && gap < PASS);
@@ -356,7 +366,9 @@ export class Cabin {
   }
   /** The seat somebody is getting up from: the one where their way begins. */
   private seatOf(r: Rider): Place { const { places, ends } = this.ways; return places[ends.indexOf(r.path[0])] ?? places[0]; }
-  private perch(r: Rider, p: Place): void { r.x = p.x; r.z = p.front + (p.z - p.front) * Math.sin((r.sit * Math.PI) / 2); }
+  private perch(r: Rider, p: Place): void { const t = Math.sin((r.sit * Math.PI) / 2), x = p.across ?? p.x; r.x = x + (p.x - x) * t; r.z = p.front + (p.z - p.front) * t; }
+  /** Whether somebody sits there: a tip-up seat is down only then. */
+  readonly sits = (place: number): boolean => this.riders.some((r) => r.place === place && r.sit > 0.3);
 
   /** Settling in: sitting down, putting the bag away and taking hold. */
   private rest(r: Rider, dt: number): void {
@@ -379,7 +391,7 @@ export class Cabin {
       if (out) { this.onOff(r); this.remove(r); } else r.state = 'there';
       return;
     }
-    const wait = out && r.leg === last && Math.abs(r.x) <= this.ways.plan.inside + 0.02 && !(this.gap >= PASS && r.off);
+    const wait = out && r.leg === last && Math.abs(r.x) <= this.ways.plan.inside + 0.02 && !(this.passable(r.door) && r.off);
     const ahead = wait || (this.closing && Math.abs(r.x) > this.ways.plan.inside) ? undefined : this.inTheWay(r, dx / (left || 1), dz / (left || 1), me);
     r.held = ahead === 'wait' ? r.held + dt : Math.max(0, r.held - dt * 0.5);
     r.dodge += Math.max(-dt * 3, Math.min(dt * 3, Number(ahead === 'pass') - r.dodge));

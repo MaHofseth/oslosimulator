@@ -67,6 +67,7 @@ export function placePointSignals(network: Network): PointSignal[] {
     for (const dir of [1, -1] as const) {
       const approach = { edge, dir };
       if (network.exits(approach).length < 2) continue;
+      if (network.led(approach, false) !== undefined || network.berths(approach)) continue; // the metro's signals set those, and no driver
       // Try a little further back when there is no room between the tracks beside the points.
       const spots = [BEFORE, 12, 14, 17, 20, 8, 6].filter((d) => d < e.length - 0.5);
       if (!spots.length) spots.push(e.length / 2);

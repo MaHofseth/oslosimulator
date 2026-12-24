@@ -14,7 +14,7 @@ const ARROW = { left: '↰', straight: '↑', right: '↱' } as const;
 export class Hud {
   private el = {
     root: $('#hud'), line: $('#line'), next: $('#next'), name: $('#next-name'), info: $('#next-info'), speed: $('#speed'), kmh: $('#speed b'), limit: $('#limit'), ahead: $('#ahead'),
-    notches: $('#notches'), clock: $('#clock'), delay: $('#delay'), score: $('#score'), pax: $('#pax'), notices: $('#notices'),
+    notches: $('#notches'), notices: $('#notices'),
   };
   private points = document.createElement('section');
   private pointsShown = '';
@@ -164,12 +164,6 @@ export class Hud {
     text(e.info, [info, service.stopRequested && 'Stop requested', autopilot && 'Autopilot'].filter(Boolean).join(' · '));
     e.next.classList.toggle('here', here || (tram.doorsOpen && service.boarding === 0));
 
-    text(e.clock, mmss(service.time));
-    const late = Math.round(service.delay);
-    text(e.delay, free ? 'free roam' : late > 20 ? `${mmss(late)} late` : late < -60 ? `${mmss(-late)} early` : 'on time');
-    e.delay.className = late > 20 ? 'late' : 'ontime';
-    text(e.score, String(service.score));
-    text(e.pax, String(tram.passengers));
     e.line.hidden = free;
     if (!free) {
       const { first, length } = span(service);
@@ -211,11 +205,10 @@ export class Hud {
   }
 
   report(service: Service, usedAutopilot: boolean): void {
-    const best = service.route.slice(1).filter((_, i) => !service.results[i + 1]?.skipped).length * 100;
-    $('#summary').textContent = `${service.score} of ${best} points in ${mmss(service.time)}. ${Math.round(service.speeding)} s over the limit, ${service.redsPassed} signals passed at stop, ${service.rough} rough moments.${usedAutopilot ? ' The autopilot drove some of this.' : ''}${service.travelled ? ' Fast travel was used.' : ''}`;
+    $('#summary').textContent = `Driven in ${mmss(service.time)}. ${Math.round(service.speeding)} s over the limit, ${service.redsPassed} signals passed at stop, ${service.rough} rough moments.${usedAutopilot ? ' The autopilot drove some of this.' : ''}${service.travelled ? ' Fast travel was used.' : ''}`;
     $('#report tbody').replaceChildren(...service.results.slice(1).map((r) => {
       const tr = document.createElement('tr'), late = Math.round(r.late);
-      const cells = [r.name, r.skipped ? 'skipped' : r.error === null ? 'missed' : `${Math.abs(r.error).toFixed(1)} m`, r.error === null ? '' : late > 0 ? `${late} s late` : `${-late} s early`, r.skipped ? '' : String(r.points)];
+      const cells = [r.name, r.skipped ? 'skipped' : r.error === null ? 'missed' : `${Math.abs(r.error).toFixed(1)} m`, r.error === null ? '' : late > 0 ? `${late} s late` : `${-late} s early`];
       tr.append(...cells.map((c) => { const td = document.createElement('td'); td.textContent = c; return td; }));
       return tr;
     }));

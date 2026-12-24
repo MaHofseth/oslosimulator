@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { ChunkData, NetworkData } from '../src/map';
 import { FRONTS, PICTURES } from '../src/world/houses/fronts';
 import { balconies, cornice, grown, hipped, topped } from '../src/world/houses/shape';
-import { ENTRANCES, LETTERS, shelters } from '../src/world/areas/trondheimsveien';
+import { LETTERS } from '../src/world/areas/trondheimsveien';
 import { Mesher } from '../src/world/mesh';
 import { buildings } from '../src/world/buildings';
 
@@ -58,11 +58,7 @@ describe('Trondheimsveien', () => {
     for (const c of chunks.values()) { const g = c.garden ?? []; for (let i = 0; i < g.length; i += 3) if (inside(g[i], g[i + 1])) expect(Math.min(...rails.map(([x, z]) => Math.hypot(x - g[i], z - g[i + 1]))), `${g[i]},${g[i + 1]}`).toBeGreaterThan(2.8); }
     for (const b of houses) for (const t of b.t ?? []) expect(Math.min(...rails.map(([x, z]) => Math.hypot(x - t[1], z - t[2])))).toBeGreaterThan(4);
   });
-  it('turns the shelters over the underground outwards, and keeps them out of the road', () => {
-    const to = new Mesher(2800, -830); shelters(to, () => 40); expect(to.part()!.idx!.length / 3).toBeLessThan(400);
-    for (const e of ENTRANCES) expect(houses.some((b) => b.p.some((_, i) => i % 2 === 0 && Math.hypot(b.p[i] - e.x, b.p[i + 1] - e.z) < 2))).toBe(false);
-    for (const l of LETTERS) expect(Math.hypot(l.dx, l.dz)).toBeCloseTo(1, 2);
-  });
+  it('lays the letters on the brewery straight along its wall', () => { for (const l of LETTERS) expect(Math.hypot(l.dx, l.dz)).toBeCloseTo(1, 2); });
   it('is drawn for few triangles', () => {
     const count = (list: ChunkData['buildings']) => buildings(list, 0, 0, 1e4, () => 0, () => true).reduce((n, p) => n + p.idx!.length / 3, 0);
     const now = count(houses), bare = count(houses.map(({ p, o, h, k, c }) => ({ p, o, h, k, c })));

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { Terrain } from '../../terrain';
+import { PITS } from '../undergrounds/plans';
 import { CLEAR, CROSS, LENGTH, LINE, TRAMS, along } from './line';
 
 type Spot = [x: number, z: number];
 /** A patch of paving: corners in order, and the directions its courses follow. `css` tints it. */
-export interface Patch { p: Spot[]; s0: number; dx: number; dz: number; css: string }
+export interface Patch { p: Spot[]; s0: number; dx: number; dz: number; css: string; /** Where its courses are counted from, if not its first corner. */ o?: Spot }
 
 const PALE = '#ffffff', KERB = '#d9d6cf', ROAD = 3.9;
 /** Pedestrian from here on; before it cars drive in the middle. */
@@ -27,8 +28,8 @@ function cut(p: Spot[], a: number, b: number, c: number): Spot[] {
 /** Lies exactly on the ground: every patch is cut along the same triangles as the terrain (see ground.ts). `tile` is the size of the texture in metres. */
 export function drape(terrain: Terrain, patches: Patch[], tile: number): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [], css = new THREE.Color(), G = 10, h = (x: number, z: number): number => terrain.height(x, z) ?? 0;
-  for (const { p, s0, dx, dz, css: tint } of patches) {
-    const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), [ox, oz] = p[0];
+  for (const { p, s0, dx, dz, css: tint, o } of patches) {
+    const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), [ox, oz] = o ?? p[0];
     css.set(tint);
     for (let i = Math.floor(Math.min(...xs) / G); i * G < Math.max(...xs); i++) for (let j = Math.floor(Math.min(...zs) / G); j * G < Math.max(...zs); j++) {
       const x = i * G, z = j * G, a = h(x, z), b = h(x + G, z), c = h(x, z + G), d = h(x + G, z + G);
@@ -50,6 +51,16 @@ export function drape(terrain: Terrain, patches: Patch[], tile: number): THREE.B
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx); g.computeVertexNormals();
   return g;
+}
+
+/** Patches with the ways down to the metro left out of them (undergrounds/plans.ts). */
+function spare(patches: Patch[]): Patch[] {
+  for (const pit of PITS) patches = patches.flatMap((a) => {
+    const turn = pit.reduce((n, [x, z], i) => { const [u, v] = pit[(i + 1) % pit.length]; return n + x * v - u * z; }, 0) < 0 ? -1 : 1, out: Patch[] = []; let rest = a.p;
+    pit.forEach(([x, z], i) => { const [u, v] = pit[(i + 1) % pit.length], nx = (v - z) * turn, nz = (x - u) * turn, c = nx * x + nz * z, beyond = cut(rest, -nx, -nz, -c); if (beyond.length > 2) out.push({ ...a, p: beyond, o: a.o ?? a.p[0] }); rest = cut(rest, nx, nz, c); });
+    return rest.length > 2 ? out : [a];
+  });
+  return patches;
 }
 
 /** A strip along the street, from s0 to s1 and between two distances from its middle. It bends with the street. */
@@ -85,5 +96,5 @@ export function paving(terrain: Terrain): Record<'street' | 'park' | 'road', THR
   // Round the basins of Spikersuppa, and the walk from there to Stortinget.
   park.push(patch('#dedad2', [484.5, 490.5], [557, 532], [547, 549.5], [474.5, 508]), patch('#d8d3ca', [558.5, 535], [604, 561], [600, 568], [554.5, 542]));
   for (const [x, z, r] of [[313.7, 402.6, 9], [426, 454.4, 7.5], [614.2, 575.8, 8.5]]) park.push(patch('#cfc8bb', ...Array.from({ length: 10 }, (_, i): Spot => [x + Math.cos(i * 0.6283) * r, z + Math.sin(i * 0.6283) * r])));
-  return { street: drape(terrain, street, 6), park: drape(terrain, park, 6), road: drape(terrain, road, 4) };
+  return { street: drape(terrain, spare(street), 6), park: drape(terrain, park, 6), road: drape(terrain, road, 4) };
 }

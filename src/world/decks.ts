@@ -16,6 +16,7 @@ import { STORO } from './areas/storo/plan';
 import { MOUTH } from './structures/mouth/plan';
 import { STRUCTURES as WEST } from './structures/west/plan';
 import { ROAD_DECKS as METRO } from './metro/bridges/roads';
+import { STAIRS } from './metro/bridges/stairs';
 
 export type Spot3 = readonly [x: number, z: number, y: number];
 /** `guard` crash barrier of steel, `bars` a railing for people, `wall` a parapet of concrete, `screen` a noise wall on a low parapet. */
@@ -52,6 +53,12 @@ export interface DeckPlan {
   lamps?: readonly (readonly [s: number, side: number])[];
   /** For people, not for cars. */
   foot?: boolean;
+  /** Stairs: steps wherever it is steep. */
+  stepped?: boolean;
+  /** Stretches without a railing where another deck comes in at the side: 0 left or 1 right, metres along from and to. */
+  openings?: readonly (readonly [side: 0 | 1, from: number, to: number])[];
+  /** A railing across its start and its end. */
+  shut?: readonly [boolean, boolean];
   /** A road with paths of the map on it as well: these are not painted on the ground below either. */
   walk?: boolean;
   /** One of a knot of roads that run into each other, as at a roundabout: its railings stop where another of them carries on beside it. */
@@ -84,6 +91,7 @@ export class Deck {
   readonly isle?: { rim: Spot3[]; middle: Spot3 };
 
   constructor(readonly plan: DeckPlan) {
+    for (const [side, a, b] of plan.openings ?? []) this.gaps[side].push([a, b]);
     this.thick = plan.thick ?? 1.2; this.beam = plan.beam ?? 0.45;
     const p = plan.line, n = p.length, along = [0], between = (a: Spot3, b: Spot3): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
     const closed = this.closed = n > 3 && p[0][0] === p[n - 1][0] && p[0][1] === p[n - 1][1] && p[0][2] === p[n - 1][2];
@@ -217,6 +225,7 @@ export class Deck {
       const [ax, , az] = out(run[i - 1], side ? run[i - 1].r : -run[i - 1].l), [bx, , bz] = out(run[i], side ? run[i].r : -run[i].l);
       to.add(owner, ax, az, bx, bz, Math.min(run[i - 1].y, run[i].y) - 0.6, Math.max(run[i - 1].y, run[i].y) + 1.1);
     }
+    for (const k of [0, 1] as const) if (this.plan.shut?.[k]) { const q = l[k ? l.length - 1 : 0], [ax, , az] = out(q, -q.l), [bx, , bz] = out(q, q.r); to.add(owner, ax, az, bx, bz, q.y - 0.6, q.y + 1.1); }
     for (const p of this.plan.piers ?? []) {
       const q = this.at(p.s), [w, d] = typeof p.size === 'number' ? [p.size * 2, p.size * 2] : p.size;
       for (const o of p.at) {
@@ -231,7 +240,7 @@ export const out = (q: Station, side: number, up = 0): readonly [number, number,
 
 // ---------- where they are ----------
 /** Every deck in town. Each part of town writes its own in a plan.ts without graphics, and adds it here. */
-const PLANS: readonly (readonly DeckPlan[])[] = [SINSEN, GAUSTAD, OSLOS, STORO, MAJORSTUEN, FORSKNINGSPARKEN, SAETER, SKOYEN, AKERSELVA, MOUTH, WEST, METRO];
+const PLANS: readonly (readonly DeckPlan[])[] = [SINSEN, GAUSTAD, OSLOS, STORO, MAJORSTUEN, FORSKNINGSPARKEN, SAETER, SKOYEN, AKERSELVA, MOUTH, WEST, METRO, STAIRS];
 const CELL = 20, grid = new Map<string, Deck[]>(), cell = (x: number, z: number): string => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
 export const DECKS: readonly Deck[] = PLANS.flat().map((p) => {
   const d = new Deck(p), seen = new Set<string>();
@@ -240,6 +249,13 @@ export const DECKS: readonly Deck[] = PLANS.flat().map((p) => {
   for (const k of seen) { const l = grid.get(k); if (l) l.push(d); else grid.set(k, [d]); }
   return d;
 });
+/** Those of the stairs at Bekkestua (metro/bridges/stairs.ts), and their floor for whoever walks onto them from a platform: a floor in the sense of car/walker.ts. */
+export const STAIR_DECKS: readonly Deck[] = DECKS.filter((d) => STAIRS.includes(d.plan));
+export function stairFloor(x: number, z: number): number | undefined {
+  let y: number | undefined;
+  for (const d of STAIR_DECKS) { const f = d.find(x, z); if (f && (y === undefined || f.y > y)) y = f.y; }
+  return y;
+}
 const NONE: readonly Deck[] = [], here = (x: number, z: number): readonly Deck[] => grid.get(cell(x, z)) ?? NONE;
 for (const d of DECKS) d.meet(here);
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
 import { rooms } from '../../shade/rooms';
@@ -112,8 +113,8 @@ export class North implements Area {
   update(camera: THREE.Vector3): void {
     for (const p of this.parts) {
       const [x, z, reach] = p.place.at, away = Math.max(0, Math.hypot(camera.x - x, camera.z - z) - reach);
-      p.group.visible = away < SIGHT[this.weather];
-      if (away > SIGHT[this.weather] + 120) continue;
+      p.group.visible = away < afar(SIGHT[this.weather]);
+      if (away > afar(SIGHT[this.weather]) + 120) continue;
       if (!p.started) void this.start(p);
       if (p.work) this.toil(p, away < NEAR ? NEAR_WORK : FAR_WORK);
     }

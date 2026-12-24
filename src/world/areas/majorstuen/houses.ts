@@ -1,4 +1,5 @@
 import { face, grow, walls as sides } from '../../jernbanetorget/kit';
+import type { Face } from '../../landmarks/builder';
 import { PLAIN, type Plan, type Works } from '../karljohan/kit';
 import { corners } from '../karljohansgate/houses';
 import { nearest } from '../karljohansgate/line';
@@ -7,6 +8,7 @@ import type { Town } from '../lokka/houses';
 import { TOWN, type Home } from '../sentrum/fronts';
 import { SIGN } from '../sentrum/textures';
 import { CLOCK, type OWN } from './textures';
+import { TUNNEL, floor, toStation, track } from './plan';
 
 type Line = readonly (readonly [x: number, z: number])[];
 /** Middles of the streets round the square, from the map. Those with trams come first. */
@@ -96,14 +98,28 @@ export function vinkel(b: Works, glow: Glow, outline: Plan, ground: (x: number, 
   return top;
 }
 
+/**
+ * How low a wall along `f` may reach: over the metro's tunnels under Majorstuhuset, no lower than their roof, the station's low one by the
+ * portals (station.ts) and the map's further in; elsewhere as low as it likes.
+ */
+export function over(f: Face): number {
+  let low = -Infinity;
+  for (let t = 0; t <= f.len; t += 0.5) {
+    const [s, d] = toStation(f.u + f.du * t, -(f.v + f.dv * t));
+    if (s < 0.5 && s > -90 && d > track(0, s) - 3 && d < track(1, s) + 3) low = Math.max(low, s > TUNNEL.s ? floor(0) - 0.08 : TUNNEL.roof);
+  }
+  return low;
+}
+
 /** The back of Majorstuhuset: vestbanen/majorstuen.ts has its fronts, and this what one sees from the platforms. */
 export function rear(b: Works, plan: Plan, ground: (x: number, z: number) => number): void {
   const top = 48.4 + 21;
   for (const f of sides(plan)) {
-    if (f.len > 45) { b.panel('yellow', f, 0, f.len, 46, top, 0, '#d9b866'); continue; } // behind the fronts
+    const low = over(f); // a wall that crosses the tunnels under the house stands on their roof
+    if (f.len > 45) { b.panel('yellow', f, 0, f.len, Math.max(46, low), top, 0, '#d9b866'); continue; } // behind the fronts
     const y = ground(f.u + (f.du * f.len) / 2 + f.dv, -(f.v + (f.dv * f.len) / 2 - f.du)), n = Math.max(0, Math.round((f.len - 1) / 3.1)), step = f.len / Math.max(1, n);
-    b.wall('yellow', f, 0, f.len, Math.min(y, 47.6) - 1.5, top, '#e3c478', Array.from({ length: n * 6 }, (_, i) => { const k = Math.floor(i / n), g = 48.4 + (k ? 4.9 + (k - 1) * 3.1 : 0.9); return { x: ((i % n) + 0.5) * step, w: k ? 1.4 : 1.7, y0: g, y1: g + (k ? 1.75 : 2.2), depth: 0.16, fill: GLASS[k ? (i % 7 === 3 ? 'blind' : 'cross') : 'stairs'] }; }));
-    b.slab('stone', f, -0.15, f.len + 0.15, top - 0.3, top + 0.2, -0.2, 0.3, '#5a554f'); b.slab('stone', f, 0, f.len, y - 1, y + 0.6, 0, 0.06, '#77726a', 1, false);
+    b.wall('yellow', f, 0, f.len, Math.max(Math.min(y, 47.6) - 1.5, low), top, '#e3c478', Array.from({ length: n * 6 }, (_, i) => { const k = Math.floor(i / n), g = 48.4 + (k ? 4.9 + (k - 1) * 3.1 : 0.9); return { x: ((i % n) + 0.5) * step, w: k ? 1.4 : 1.7, y0: g, y1: g + (k ? 1.75 : 2.2), depth: 0.16, fill: GLASS[k ? (i % 7 === 3 ? 'blind' : 'cross') : 'stairs'] }; }));
+    b.slab('stone', f, -0.15, f.len + 0.15, top - 0.3, top + 0.2, -0.2, 0.3, '#5a554f'); b.slab('stone', f, 0, f.len, Math.max(y - 1, low), y + 0.6, 0, 0.06, '#77726a', 1, false);
   }
   b.cap(plan, top, '#4a4b4c'); b.prism(plan, 45, top);
 }

@@ -1,6 +1,7 @@
 import type { Works } from '../../decks/model';
 import { Mesher, rgb, type RGB, type Vec } from '../../mesh';
 import { fan } from './model';
+import { DOWN, RAILS } from './rails';
 
 /**
  * The houses that frame the junction: Storogården, the shopping centre, the office block at the bend of Vitaminveien, and the petrol station.
@@ -37,6 +38,13 @@ const ribbons = (to: Set, s: Side, y0: number, floors: number, high: number, wal
   for (let f = 0; f < floors; f++) { const y = y0 + f * high; flat(to.wall, s, edge, s.long - edge, y, y + sill, wall); flat(to.wall, s, edge, s.long - edge, y + high - head, y + high, wall); panes(to, s, edge, s.long - edge, y + sill, y + high - head, wide); }
 };
 
+/** A plinth from `foot` up to `base`. Over the tubes of the Ring it stops above their lids, as the land there lies higher still. */
+const LID = 116.7, over = (x: number, z: number): boolean => (z < -3045 && x > 2778) || Object.values({ ...RAILS, ...DOWN }).some((l) => l.some((b, i) => { if (!i) return false; const a = l[i - 1], ux = b[0] - a[0], uz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[1]) * uz) / (ux * ux + uz * uz || 1))); return Math.max(a[2], b[2]) < 113 && a[1] < -3003 && Math.hypot(a[0] + ux * t - x, a[1] + uz * t - z) < 6; }));
+const plinth = (to: Mesher, s: Side, foot: number, base: number, c: RGB): void => {
+  const n = Math.max(1, Math.ceil(s.long)), low = Array.from({ length: n }, (_, k) => { const [x0, , z0] = on(s, (s.long * k) / n, 0), [x1, , z1] = on(s, (s.long * (k + 1)) / n, 0); return over(x0, z0) || over(x1, z1) ? Math.max(foot, Math.min(LID, base)) : foot; });
+  for (let k = 0, from = 0; k < n; k++) if (k === n - 1 || low[k + 1] !== low[k]) { if (low[k] < base) flat(to, s, (s.long * from) / n, (s.long * (k + 1)) / n, low[k], base, c); from = k + 1; }
+};
+
 const PLUM = rgb('#4d4146'), COAL = rgb('#3b393d'), LIME = ['#9fb04a', '#b3c25a', '#8fa244'].map((c) => rgb(c)), ROOF = rgb('#55565a'), PALE = rgb('#c9ccce');
 /** Storogården (2006), of dark slabs with long windows. Its wing towards the junction gets lower to the east and stands over the railway. */
 export function* storogarden(to: Set): Generator<void> {
@@ -46,7 +54,7 @@ export function* storogarden(to: Set): Generator<void> {
     for (const s of sides(p)) {
       if (hidden(s)) continue;
       const h = (x: Spot): number => (typeof top === 'number' ? top : top(x[0], x[1])), A = h(s.a), B = h(s.b), t = Math.min(A, B), n = Math.max(1, Math.min(floors, Math.floor((t - base - 0.4) / 3.4)));
-      if (foot < base) flat(to.wall, s, 0, s.long, foot, base, COAL);
+      if (foot < base) plinth(to.wall, s, foot, base, COAL);
       if (s.long < 2) flat(to.wall, s, 0, s.long, base, base + n * 3.4, PLUM); else ribbons(to, s, base, n, 3.4, s.i % 3 ? PLUM : COAL);
       to.wall.quad(on(s, 0, base + n * 3.4), on(s, s.long, base + n * 3.4), on(s, s.long, B), on(s, 0, A), PLUM);
       to.wall.quad(on(s, 0, A, 0.12), on(s, s.long, B, 0.12), on(s, s.long, B + 0.25, 0.12), on(s, 0, A + 0.25, 0.12), COAL);
@@ -67,7 +75,7 @@ export function* storogarden(to: Set): Generator<void> {
   block(north, 112, 119.6, 8, 147.2, (s) => s.a[1] > -3035 && s.b[1] > -3035); block(attic, 147.2, 147.3, 1, 150, () => false); yield;
   // A stair of glass where the wings meet.
   const tower: Spot[] = [[2792.2, -3024], [2797.6, -3025], [2796.2, -3031], [2791, -3030]];
-  for (const s of sides(tower)) { for (let y = G; y < 151; y += 3.4) { panes(to, s, 0.1, s.long - 0.1, y + 0.15, Math.min(152, y + 3.4), 1.5); bar(to.wall, s, 0, s.long, y, y + 0.15, 0.06, PALE); } flat(to.wall, s, 0, s.long, 113, G, COAL); }
+  for (const s of sides(tower)) { for (let y = G; y < 151; y += 3.4) { panes(to, s, 0.1, s.long - 0.1, y + 0.15, Math.min(152, y + 3.4), 1.5); bar(to.wall, s, 0, s.long, y, y + 0.15, 0.06, PALE); } plinth(to.wall, s, 113, G, COAL); }
   lid(to.wall, tower, 152.2, ROOF);
   const s = sides(west).find(front)!; to.signs.along('storogarden', [on(s, s.long - 13, 0, 0.2), on(s, s.long - 1.2, 0, 0.2)].map(([x, , z]): Spot => [x, z]), 148.1, 1.25);
 }

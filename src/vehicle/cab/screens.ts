@@ -1,14 +1,21 @@
 /** What the cab's screens show. Laid out like the real ones, drawn for the game. */
+import type { Ahead } from '../../sim/ahead';
 import type { Tram } from '../../sim/tram';
 import { FONT } from '../signs';
 import { DIAL, HMI, HUD, KEYS, KEY_ROW, LIVE, SLOW, TETRA, TIMES, type Rect } from './layout';
 
 type C = CanvasRenderingContext2D;
+/** The text of a screen on the next stop, on amber when it is time to do as it says. */
+export function next(c: C, a: Ahead, x: number, y: number, size: number, w: number, ink: string, dim: string): void {
+  word(c, a.name, x, y, size, ink, 'left', 700, w);
+  if (a.here) box(c, x - 6, y + size * 0.66, w + 12, size * 0.98, 5, '#f2b21a');
+  word(c, a.info, x, y + size * 1.17, size * 0.74, a.here ? '#141414' : dim, 'left', a.here ? 700 : 600, w);
+}
 /** The next stops, with `at` and `time` in seconds from the start of the shift, and how many seconds late the tram is. */
 export interface Trip { time: number; late: number; stops: { name: string; at: number }[] }
 export interface Shown {
   limit: number; /** Street tramway: the limit is shown as a road sign. */ road: boolean; doorSide: number; line: string; text: string; fleet: string;
-  points?: { right: boolean; locked: boolean }; trip?: Trip;
+  points?: { right: boolean; locked: boolean }; trip?: Trip; /** The next stop, on a line or not. */ ahead?: Ahead;
 }
 /** Set with the switches in the cab. */
 export interface Extras { stopView: boolean; high: boolean; indicator: number; blink: boolean; pantograph: boolean; talking: boolean }
@@ -203,9 +210,15 @@ export function paintSlow(c: C, tram: Tram, s: Shown, e: Extras): void {
     c.strokeStyle = '#aab4ba'; c.lineWidth = 3; c.beginPath(); c.moveTo(14, 286); c.quadraticCurveTo(22, 246, 52, 244); c.lineTo(176, 244); c.lineTo(176, 286); c.closePath(); c.stroke();
     c.fillStyle = '#aab4ba'; for (let i = 0; i < 4; i++) c.fillRect(82 + i * 16, 252, 11, 12);
     for (const x of [54, 152]) { c.strokeStyle = shut(tram) ? '#6fe08c' : '#ff4a35'; c.strokeRect(x, 251, 18, 32); line(c, x + 9, 251, x + 9, 283); }
-    const row = 49;
-    t?.stops.slice(0, 6).forEach((stop, i) => {
-      const y = 54 + i * row; c.strokeStyle = '#3f7f9c'; c.lineWidth = 3; line(c, 210, y, 210, y + row); c.fillStyle = '#4fb0dc'; c.beginPath(); c.arc(210, y + row / 2, i ? 6 : 9, 0, 7); c.fill();
+    // The next stop has room for how far it is as well.
+    const a = s.ahead, row = 49, tall = a ? 88 : row;
+    if (a && !t?.stops.length) { word(c, 'Neste stopp', 226, 96, 24, '#8fa3ae', 'left'); next(c, a, 226, 146, 40, w - 246, '#fff', '#cfe0ea'); return; }
+    t?.stops.slice(0, a ? 5 : 6).forEach((stop, i) => {
+      if (a && !i) {
+        c.strokeStyle = '#3f7f9c'; c.lineWidth = 3; line(c, 210, 54, 210, 54 + tall); c.fillStyle = '#4fb0dc'; c.beginPath(); c.arc(210, 54 + tall / 2, 9, 0, 7); c.fill(); c.fillStyle = '#c3d3db'; c.fillRect(230, 57, w - 242, tall - 7);
+        word(c, clock(began + stop.at), 240, 79, 25, '#111', 'left', 700); next(c, a, 320, 79, 31, w - 344, '#111', '#22323c'); return;
+      }
+      const y = 54 + (i ? tall - row : 0) + i * row; c.strokeStyle = '#3f7f9c'; c.lineWidth = 3; line(c, 210, y, 210, y + row); c.fillStyle = '#4fb0dc'; c.beginPath(); c.arc(210, y + row / 2, i ? 6 : 9, 0, 7); c.fill();
       c.fillStyle = i ? '#26323a' : '#c3d3db'; c.fillRect(230, y + 3, w - 242, row - 7);
       word(c, clock(began + stop.at), 240, y + row / 2, 25, i ? '#dfe6ea' : '#111', 'left', i ? 500 : 700); word(c, stop.name, 320, y + row / 2, 25, i ? '#dfe6ea' : '#111', 'left', i ? 500 : 700, w - 340);
     });
@@ -213,4 +226,4 @@ export function paintSlow(c: C, tram: Tram, s: Shown, e: Extras): void {
   });
 }
 /** A short text that changes when the slow screens need painting again. */
-export const slowKey = (tram: Tram, s: Shown, e: Extras): string => [s.line, s.text, e.talking, shut(tram), s.points?.right, s.points?.locked, s.trip && [Math.round(s.trip.late / 10), Math.floor((began + s.trip.time) / 60), ...s.trip.stops.slice(0, 6).map((q) => q.name)]].join('|');
+export const slowKey = (tram: Tram, s: Shown, e: Extras): string => [s.line, s.text, e.talking, shut(tram), s.ahead && [s.ahead.name, s.ahead.info, s.ahead.here], s.points?.right, s.points?.locked, s.trip && [Math.round(s.trip.late / 10), Math.floor((began + s.trip.time) / 60), ...s.trip.stops.slice(0, 6).map((q) => q.name)]].join('|');

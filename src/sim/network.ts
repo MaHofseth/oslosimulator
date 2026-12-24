@@ -25,6 +25,7 @@ export class Network {
   /** Longest run possible from each link, capped at DEAD_END. */
   private readonly run: Float64Array;
   private readonly preferred: (number | undefined)[] = [];
+  private called?: Set<StopSite>;
 
   constructor(readonly data: NetworkData) {
     const links = data.edges.length * 2;
@@ -61,6 +62,38 @@ export class Network {
   signalsOn(l: Link): { index: number; s: number }[] { return this.signalsBy[key(l)]; }
   /** Lines that run over this link in this direction. */
   linesOn(l: Link): string[] { return this.linesBy[key(l)]; }
+
+  /** Whether any of the trams' lines calls at a platform. */
+  tramsCall(site: StopSite): boolean {
+    this.called ??= new Set(this.data.lines.filter((l) => !this.data.edges[l.dirs[0]?.path[0]?.edge]?.third).flatMap((l) => l.dirs.flatMap((d) => d.stops.map((i) => this.data.stops[i]))));
+    return this.called.has(site);
+  }
+  /** The trams' own track under the metro's signals (JAR in tools/railway.mjs). */
+  tramsOwn(l: { edge: number }): boolean { const e = this.edge(l); return !!e.metro && !e.third; }
+  /**
+   * Under the metro's signals the points between its track and the trams' own lie by themselves for whatever comes: a tram is led onto the trams'
+   * track (at Jar into its stop, at Bekkestua to the buffers, east of Jar towards Øraker), and a metro train straight on along the metro's.
+   * Out of the trams' tracks at Bekkestua both take the way out. The exit, or undefined where the points are the driver's.
+   */
+  led(from: Link, metro: boolean): number | undefined {
+    const exits = this.exits(from);
+    if (exits.length < 2 || !this.edge(from).metro) return undefined;
+    const own = exits.map((l) => this.tramsOwn(l)), mine = own.flatMap((is, i) => (is === !metro ? [i] : []));
+    if (!own.includes(true)) return undefined;
+    if (own.includes(false)) return mine.length === 1 ? mine[0] : mine.reduce((a, b) => (Math.abs(this.veer(from, exits[b])) < Math.abs(this.veer(from, exits[a])) ? b : a));
+    const right = exits.flatMap((l, i) => (this.edge(l).way !== -l.dir ? [i] : []));
+    return right.length === 1 ? right[0] : undefined;
+  }
+  /** Tracks side by side that end at buffers, where the signals lead a tram into a free one (3 and 4 at Bekkestua): the one its line uses first. */
+  berths(from: Link): Link[] | undefined {
+    const exits = this.exits(from);
+    if (exits.length < 2 || !exits.every((l) => this.tramsOwn(l) && !this.exits(l).length)) return undefined;
+    return [...exits].sort((a, b) => this.linesOn(b).length - this.linesOn(a).length);
+  }
+  /** Every track that leads into points where one can go two ways. */
+  splits(): Link[] { return this.data.edges.flatMap((_, edge) => ([1, -1] as const).flatMap((dir) => (this.exits({ edge, dir }).length > 1 ? [{ edge, dir }] : []))); }
+  /** Whether the signals set the points after this link, and not the driver. */
+  signalled(from: Link, metro: boolean): boolean { return this.led(from, metro) !== undefined || !!this.berths(from); }
 
   height(edge: number, s: number): number {
     const { y, length } = this.data.edges[edge];
@@ -117,11 +150,14 @@ export class Network {
   private findPreferred(from: Link): number {
     const exits = this.exits(from);
     if (exits.length < 2) return 0;
-    const wrong = (l: Link) => this.edge(l).way === -l.dir;
+    const wrong = (l: Link) => this.edge(l).way === -l.dir, berth = this.berths(from)?.[0];
+    if (berth) return exits.findIndex((l) => same(l, berth));
+    // At Øraker one way goes out onto the metro's: the points lie for it if a line of trams goes on there, as 13 does to Bekkestua, else against it.
+    const onto = this.edge(from).metro ? undefined : exits.find((l) => this.edge(l).metro), goesOn = !!onto && this.linesOn(onto).some((id) => this.linesOn(from).includes(id));
     const cost = exits.map((l) => Math.abs(this.veer(from, l))
       + (this.run[key(l)] < DEAD_END ? 100 : 0)
       + (this.edge(l).depot && !this.edge(from).depot ? 10 : 0) // never wander into a depot
-      + (this.edge(l).metro && !this.edge(from).metro ? 20 : 0) // nor out onto the metro: at Øraker the points lie for the end of line 13
+      + (onto && same(l, onto) !== goesOn ? 20 : 0)
       + (wrong(l) && !wrong(from) ? 10 : 0)); // nor onto the oncoming track
     return cost.indexOf(Math.min(...cost));
   }
@@ -140,6 +176,9 @@ export class Network {
   /** The next stop met that way if no later points are moved, else the depot or terminus it leads to. */
   private towards(from: Link, to: Link, lie: (at: Link) => number): string {
     const depot = (l: Link) => this.data.depots.find((d) => d.id === this.edge(l).depot)?.name;
+    // The track to turn on at Øraker, where line 13 once ended and a tram can still turn back, goes by that stop.
+    const turns = !this.edge(from).metro && !this.edge(to).metro && this.exits(from).some((l) => this.edge(l).metro) && this.stopsOn(from).at(-1);
+    if (turns) return turns.name;
     let before = from, at = to;
     for (let d = 0; d < 5000;) {
       if (depot(at) && !depot(before)) return depot(at)!;

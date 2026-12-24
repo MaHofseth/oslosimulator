@@ -7,6 +7,7 @@ import type { NetworkData } from '../src/map';
 import { Rails } from '../src/ride/physics';
 import { Network } from '../src/sim/network';
 import { closed, crossed, Crossings, CROSSINGS, gates, shut } from '../src/world/crossings';
+import { METRO_CROSSINGS } from '../src/world/metro/levelcrossings';
 import { LineSignals, placeLineSignals } from '../src/world/linesignals';
 import { Drivers } from '../src/world/traffic/drivers';
 
@@ -77,7 +78,8 @@ describe('level crossings', () => {
   });
   it('has a signal for each way that closes it, for the player\'s tram and for all others', () => {
     const network = new Network(net), signals = new Map(placeLineSignals(network).filter((s) => s.letter === 'P').map((s) => [s.name, s]));
-    for (const c of CROSSINGS) for (const n of c.of) { expect(signals.has(n), n).toBe(true); expect(crossed(signals.get(n)!.x, signals.get(n)!.z), `${n} stands in the street`).toBe(false); }
+    // The metro's have no line signals: they close as a train comes (tests/lines14.test.ts).
+    for (const c of CROSSINGS.filter((q) => !METRO_CROSSINGS.includes(q))) for (const n of c.of) { expect(signals.has(n), n).toBe(true); expect(crossed(signals.get(n)!.x, signals.get(n)!.z), `${n} stands in the street`).toBe(false); }
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => ({}), set: () => true }) }) });
     const lights = new LineSignals(network), s = signals.get('439')!, span = s.when[0].spans[0], tram = [{ link: span.link, s: (span.from + span.to) / 2 }], eye = new THREE.Vector3(s.x, 5, s.z);
     closed.clear(); for (let i = 0; i < 30; i++) lights.update(eye, [], () => []); expect(closed.get('439')).toBe(false);

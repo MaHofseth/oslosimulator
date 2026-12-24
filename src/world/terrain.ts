@@ -16,7 +16,8 @@ export class Terrain {
   private readonly files = new Map<string, Promise<Cell>>();
   readonly cells = new Map<string, Cell>();
 
-  constructor(net: NetworkData, private readonly base: string) {
+  /** `dress` may add to what the map says of a chunk as it is loaded. */
+  constructor(net: NetworkData, private readonly base: string, private readonly dress?: (key: string, data: ChunkData) => void) {
     this.size = net.chunkSize;
     this.known = new Set(net.chunks);
   }
@@ -65,6 +66,7 @@ export class Terrain {
     const res = await fetch(`${this.base}map/chunks/${key}.json`);
     if (!res.ok) throw new Error(`chunk ${key}: HTTP ${res.status}`);
     const data: ChunkData = await res.json(), [i, j] = key.split('_').map(Number);
+    this.dress?.(key, data);
     const h = Float32Array.from(data.terrain.h, (v) => v / 100);
     settle(h, data.terrain.n, i * this.size, j * this.size, this.size);
     shelve(h, data.terrain.n, i * this.size, j * this.size, this.size); // the underground past Forskningsparken

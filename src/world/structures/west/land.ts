@@ -20,7 +20,8 @@ export const LANE_CUT = new Cut({ name: 'The lane under Lilleakerbanen', kind: '
 export const BRANCH_CUT = new Cut({ name: 'The lane north from under Lilleakerbanen', kind: 'path', line: BRANCH, half: [2.3, 2.3], covered: [], inner: 2, clear: 3.2, none: [[-1, 0, 4.6], [1, 0, 1.5]], rail: 'bars' });
 export const TRACK_CUT = new Cut({ name: 'Lilleakerbanen under Ullernveien', kind: 'tram', line: ULLERN_TRACKS, half: [CUTTING, CUTTING], covered: [], inner: 4, clear: 5.5, meets: true, rail: 'bars' });
 export const PATH_CUT = new Cut({ name: 'Cycle path under Trondheimsveien', kind: 'path', line: SINSEN_PATH, half: [2.2, 2.2], covered: [SINSEN_COVERED], inner: 1.9, clear: 2.5, meets: true });
-export const JAR_CUT = new Cut({ name: 'The track to Jar under the square', kind: 'tram', line: JAR_TRACKS, half: [4.6, 4.6], covered: [JAR_COVERED], inner: 4.3, clear: 5.25, rail: 'bars' });
+/** Its floor lies a little under the rails, or it would hide the sleepers of the metro that shares them (tracks.ts). */
+export const JAR_CUT = new Cut({ name: 'The track to Jar under the square', kind: 'tram', line: JAR_TRACKS.map(([x, z, y]) => [x, z, y - 0.035] as const), half: [4.6, 4.6], covered: [JAR_COVERED], inner: 4.3, clear: 5.25, rail: 'bars' });
 // The lanes are cut as paths: a cutting for a road has two carriageways with a barrier between them (cuts/model.ts); the map's own lane is painted on their floor.
 
 /** The land of a survey: Kartverket's, with the changes `shape` makes to each of its points. */

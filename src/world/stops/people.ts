@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Weather } from '../../sim/tram';
 import { around } from '../../lean';
+import { underAll } from '../../shade/under';
 import { random } from './layout';
 import { crowds, MANNERS, uniforms } from './manners';
 
@@ -258,6 +259,7 @@ export class Crowd {
     this.mesh.onBeforeShadow = () => rough(true);
     this.mesh.onBeforeRender = (renderer) => rough(this.away > (renderer.getRenderTarget() ? 25 : 60));
     this.mesh.count = 0; this.mesh.visible = false;
+    underAll(this.mesh, 0.34, 0.32, 0.42);
     crowds.add(this.mesh);
     if (sphere) this.mesh.boundingSphere = sphere; else this.mesh.frustumCulled = false;
   }

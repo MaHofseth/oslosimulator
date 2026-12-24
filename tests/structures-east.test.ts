@@ -8,9 +8,10 @@ import { Walls } from '../src/car/walls';
 import type { ChunkData, NetworkData } from '../src/map';
 import { DECKS, deckHeight, grounded, out } from '../src/world/decks';
 import { cover, land, roof } from '../src/world/land';
-import { CHANNEL, SITE, UNDER, bank } from '../src/world/structures/mouth/land';
+import { CHANNEL, OPERA, SITE, UNDER, bank, flights } from '../src/world/structures/mouth/land';
 import { build } from '../src/world/structures/mouth/model';
-import { BED, BOARDS, BOARDWALK, SOFFIT, WATER, onBridge } from '../src/world/structures/mouth/plan';
+import { BED, BOARDS, BOARDWALK, OPERAGATA, SOFFIT, WATER, onBridge } from '../src/world/structures/mouth/plan';
+import { lay, stepped } from '../src/world/steps';
 import { bilinear } from '../src/world/terrain';
 import { wireOver, WIRE } from '../src/world/tracks';
 
@@ -120,10 +121,54 @@ describe('Akerselva at Bjørvika', () => {
     // The map's land is left alone away from it.
     for (const [x, z] of [[1600, 1150], [1540, 1100], [1620, 1200]]) expect(bank(x, z, 4)).toBe(4);
   });
+  it('has flights of steps up the bank from the boardwalk to the street, over the land under them (CLEAN2)', () => {
+    const list = flights(height); lay(list);
+    expect(list.length).toBe(2);
+    for (const f of list) {
+      const at = (t: number, k: number): [number, number] => [f.foot[0][0] + (f.foot[1][0] - f.foot[0][0]) * k + (f.head[0][0] - f.foot[0][0]) * t, f.foot[0][1] + (f.foot[1][1] - f.foot[0][1]) * k + (f.head[0][1] - f.foot[0][1]) * t];
+      const [hx, hz] = at(1.03, 0.5), rise = (f.y1 - f.y0) / f.n, where = `steps from ${at(0, 0.5).map((v) => v.toFixed(0))}`;
+      expect(f.y0, where).toBe(BOARDS); expect(Math.abs(f.y1 - height(hx, hz)), where).toBeLessThan(0.1);
+      expect(rise, where).toBeGreaterThan(0.12); expect(rise, where).toBeLessThan(0.2);
+      for (let t = 0.01; t < 1; t += 0.05) for (const k of [0.05, 0.5, 0.95]) {
+        const [x, z] = at(t, k), y = stepped(x, z);
+        expect(y, `${where}, at ${t.toFixed(2)}`).toBeCloseTo(f.y0 + rise * (Math.floor(t * f.n) + 1), 3);
+        expect(height(x, z), `land through the ${where}, at ${t.toFixed(2)}`).toBeLessThan(y! - 0.02);
+      }
+    }
+  });
   it('has walls for the van and the walker along the quay, but none across the street', () => {
     const walls = new Walls(); CHANNEL.walls(walls, 'mouth', (x, z, y) => SITE.surface(x, z, map(x, z) ?? y));
     for (const p of over) expect(walls.touch(p.x, p.z, 1.6, p.y + 0.2, p.y + 3.5), `wall at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBeUndefined();
     const q = d.at(20), [x, , z] = out(q, q.r); expect(walls.touch(x, z, 0.5, height(x, z) + 0.2, height(x, z) + 1)).toBeDefined();
+  });
+  it('carries Operagata over it on a deck with railings, level with the street on both banks, with nothing across it for the van', () => {
+    const deck = DECKS.find((k) => k.plan === OPERAGATA)!, walls = new Walls(); CHANNEL.walls(walls, 'mouth', (x, z, y) => SITE.surface(x, z, map(x, z) ?? y));
+    expect(OPERA[1] - OPERA[0]).toBeGreaterThan(15); expect(OPERA[0]).toBeGreaterThan(UNDER[1] + 30);
+    for (let s = 0; s <= deck.length; s += 1) for (const o of [-8.5, -4, 0, 4, 9]) { const q = deck.at(s), [x, , z] = out(q, o); expect(deckHeight(x, z, q.y), `deck at ${s}, ${o}`).toBeCloseTo(q.y, 1); }
+    for (const s of [0, deck.length]) { const q = deck.at(s); expect(Math.abs(height(q.x, q.z) - q.y), `step where it lands, at ${s}`).toBeLessThan(0.15); }
+    for (let s = 1; s < deck.length; s += 1) for (const o of [-6, 0, 6]) { const q = deck.at(s), [x, , z] = out(q, o); expect(walls.touch(x, z, 1, q.y + 0.2, q.y + 3), `wall across Operagata at ${s}, ${o}`).toBeUndefined(); }
+    expect(OPERAGATA.rails).toEqual(['bars', 'bars']);
+  });
+  it('has a deck or a bridge wherever a street or a path of the map crosses its water', () => {
+    const roads = ['3_2', '3_1'].flatMap((k) => (read(`chunks/${k}`) as ChunkData).roads), wet: string[] = [], over: string[] = [];
+    // Which bank a place is beyond, 1 west and -1 east, or 0 if it is over the channel or past its ends.
+    const bankOf = (x: number, z: number): number => { const f = CHANNEL.deck.find(x, z, 40); if (!f || f.s < 0.5 || f.s > CHANNEL.deck.length - 0.5) return 0; const q = CHANNEL.deck.at(f.s); return f.side > q.r + 0.5 ? 1 : f.side < -q.l - 0.5 ? -1 : 0; };
+    for (const r of roads) {
+      const sides = new Set(Array.from({ length: r.p.length / 2 }, (_, i) => bankOf(r.p[2 * i], r.p[2 * i + 1])));
+      if (!sides.has(1) || !sides.has(-1)) continue; // it does not go from one bank to the other
+      over.push(`${r.t} from ${r.p[0].toFixed(0)},${r.p[1].toFixed(0)}`);
+      for (let i = 2; i < r.p.length; i += 2) {
+        const [ax, az, bx, bz] = [r.p[i - 2], r.p[i - 1], r.p[i], r.p[i + 1]], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5);
+        for (let k = 0; k <= n; k++) {
+          const x = ax + ((bx - ax) * k) / n, z = az + ((bz - az) * k) / n;
+          if (SITE.floor(x, z)?.y !== BED) continue; // not over its open water
+          if (deckHeight(x, z, 3) === undefined && deckHeight(x, z, BOARDS) === undefined && !onBridge(x, z, 0)) wet.push(`${r.t} ${r.w} m wide from ${ax.toFixed(0)},${az.toFixed(0)} to ${bx.toFixed(0)},${bz.toFixed(0)}`);
+        }
+      }
+    }
+    // Operagata, its two pavements, and the streets and paths of Dronning Eufemias gate.
+    expect(over.length, over.join('; ')).toBeGreaterThanOrEqual(3);
+    expect([...new Set(wet)]).toEqual([]);
   });
   it('is light, and whole', () => {
     const { works, water, wood } = build(height); let n = 0;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
@@ -80,7 +81,7 @@ export class Gaustad implements Area {
 
   update(camera: THREE.Vector3): void {
     const away = Math.hypot(camera.x - PLACE[0], camera.z - PLACE[1]) - PLACE[2];
-    if (away < SIGHT.clear + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
-    this.group.visible = away < SIGHT[this.weather];
+    if (away < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    this.group.visible = away < afar(SIGHT[this.weather]);
   }
 }

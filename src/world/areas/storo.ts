@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { insides } from '../../shade/dark';
+import { foliage } from '../materials';
+import { afar } from '../../reach';
 import type { NetworkData } from '../../map';
 import { rooms } from '../../shade/rooms';
 import type { Weather } from '../../sim/tram';
@@ -32,7 +35,7 @@ export class Storo implements Area {
   private readonly near = new THREE.Group();
   private readonly ballast = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
   /** The bushes over the mouths, white in snow as all other leaves are. */
-  private readonly leaves = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+  private readonly leaves = foliage(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
   private wall?: THREE.MeshStandardMaterial;
   private work?: Generator<void>;
   private started = false;
@@ -67,7 +70,7 @@ export class Storo implements Area {
     let to = new Works(...MIDDLE); const show = (g: THREE.Object3D): void => { const l = this.look.meshes(to); if (l.length) g.add(...l); };
     for (const cut of CUTS) { drawCut(to, inner, cut); lampsIn(to, cut); yield; }
     show(this.group); yield;
-    { const part = inner.part(); if (part) { const m = new THREE.Mesh(geometry(part), new THREE.MeshBasicMaterial({ vertexColors: true })); m.position.set(MIDDLE[0], 0, MIDDLE[1]); this.group.add(m); } } yield;
+    { const part = inner.part(); if (part) { const m = new THREE.Mesh(geometry(part), insides()); m.position.set(MIDDLE[0], 0, MIDDLE[1]); this.group.add(m); } } yield;
 
     // The street level.
     to = new Works(...MIDDLE);
@@ -95,7 +98,7 @@ export class Storo implements Area {
 
     // The railway and the station, seen only from close by.
     to = new Works(...MIDDLE); const stones = new Mesher(...MIDDLE);
-    yield* tracks({ stone: stones, steel: to.steel, paint: to.paint });
+    yield* tracks({ stone: stones, steel: to.steel, paint: to.paint }, this.net);
     { const part = stones.part(); if (part) { const m = new THREE.Mesh(geometry(part), this.ballast); m.position.set(MIDDLE[0], 0, MIDDLE[1]); m.receiveShadow = true; this.near.add(m); } }
     show(this.near); for (const m of this.near.children) m.castShadow = false; yield; // rails and sleepers lie too low for shadows
     to = new Works(...MIDDLE); const boards = new Boards(['Storo', 'T'], ...MIDDLE);
@@ -106,9 +109,9 @@ export class Storo implements Area {
   }
 
   update(camera: THREE.Vector3): void {
-    const far = Math.hypot(camera.x - MIDDLE[0], camera.z - MIDDLE[1]) - SIZE, sight = SIGHT[this.weather];
+    const far = Math.hypot(camera.x - MIDDLE[0], camera.z - MIDDLE[1]) - SIZE, sight = afar(SIGHT[this.weather]);
     this.group.visible = far < sight; this.near.visible = far < CLOSE;
-    if (far < SIGHT.clear + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
   }
   private toil(budget: number): void {
     const t0 = performance.now(); let t = t0;

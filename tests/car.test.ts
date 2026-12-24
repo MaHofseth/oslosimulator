@@ -69,6 +69,26 @@ describe('van', () => {
     expect(car.speed).toBeLessThan(CAR.boostTop + 1);
   });
 
+  it('drives past 200 km/h by itself, and well past it on boost', () => {
+    expect(run(fresh(), GAS, 60).kmh).toBeGreaterThan(210);
+    expect(run(fresh(), { ...GAS, boost: true }, 20).kmh).toBeGreaterThan(330);
+  });
+
+  it('stops on the handbrake alone from high speed, and the harder the faster it goes', () => {
+    const slowing = (v: number, weather: 'clear' | 'snow' = 'clear') => { const car = fresh(undefined, weather); car.vz = -v; run(car, { ...IDLE, handbrake: true }, 0.25); return (v - car.speed) / 0.25; };
+    expect(slowing(60)).toBeGreaterThan(slowing(10) * 1.8);
+    expect(slowing(60)).toBeGreaterThan(15);
+    expect(slowing(60, 'snow')).toBeGreaterThan(6);
+  });
+
+  it('holds the road at any speed on the steering alone, and throws its tail out on the handbrake', () => {
+    for (const v of [20, 40, 60, 90]) {
+      const car = fresh(); car.vz = -v; run(car, { ...GAS, turn: 1 }, 1); expect(car.slide, `${v} m/s`).toBeLessThan(0.35);
+      const thrown = fresh(); thrown.vz = -v; run(thrown, { ...IDLE, handbrake: true, turn: 1 }, 0.8); expect(thrown.slide, `${v} m/s on the handbrake`).toBeGreaterThan(0.6);
+      run(thrown, GAS, 1.5); expect(thrown.slide, 'caught again').toBeLessThan(0.1);
+    }
+  });
+
   it('lies on the slope it drives on', () => {
     const hill: Ground = { height: (_, z) => -z * 0.1, touch: () => undefined }, car = run(fresh(hill), GAS, 3);
     expect(car.pitch).toBeCloseTo(Math.atan(0.1), 1);

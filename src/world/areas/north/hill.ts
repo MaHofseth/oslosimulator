@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Weather } from '../../../sim/tram';
 import { noise } from '../../landmarks/builder';
+import { REACH_UNIFORM } from '../../../reach';
 
 /** Metres above the sea every 125 m, two signs each in base 36, from Kartverket's model of the ground: rows from north to south. */
 const STEP = 125, WEST = 2500, NORTH = -8500, WIDE = 30;
@@ -53,15 +54,17 @@ export function ridge(): { mesh: THREE.Mesh; update(camera: THREE.Vector3, w: We
   const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('color', new THREE.Float32BufferAttribute(col, 3)).setIndex(idx); g.computeVertexNormals();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   mat.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vFar; varying float vHigh;')
+    s.uniforms.drawReach = REACH_UNIFORM; // all of it lies as much further off as the world is drawn
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vFar; varying float vHigh; uniform float drawReach;')
       .replace('#include <project_vertex>', `#include <project_vertex>
         vFar = length(mvPosition.xyz); vHigh = position.y;
-        if (vFar > 560.) { mvPosition.xyz *= (560. + 60. * (1. - exp((560. - vFar) / 1400.))) / vFar; gl_Position = projectionMatrix * mvPosition; }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFar; varying float vHigh;')
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nif (vHigh < ${WOOD.toFixed(1)} || vFar < 540.) discard;`)
+        float near = 560. * drawReach;
+        if (vFar > near) { mvPosition.xyz *= (near + 60. * drawReach * (1. - exp((near - vFar) / 1400.))) / vFar; gl_Position = projectionMatrix * mvPosition; }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFar; varying float vHigh; uniform float drawReach;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nif (vHigh < ${WOOD.toFixed(1)} || vFar < 540. * drawReach) discard;`)
       .replace('#include <fog_fragment>', `#ifdef USE_FOG
         vec3 airColor = airSky(normalize(vAir));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(airColor, airColor * airColor, airLinear), mix(.2, 1., smoothstep(400., ${REACH.toFixed(1)}, vFar)));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(airColor, airColor * airColor, airLinear), mix(.2, 1., smoothstep(400. * drawReach, ${REACH.toFixed(1)}, vFar)));
       #endif`);
   };
   mat.customProgramCacheKey = () => 'grefsenkollen';

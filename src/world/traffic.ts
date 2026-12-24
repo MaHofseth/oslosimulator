@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { around } from '../lean';
 import { moving } from '../shade/lamps';
+import { underAll } from '../shade/under';
 import { streetHeight } from './decks';
 import { bottom, support } from './land';
 import { walks } from './sidewalks/walks';
@@ -68,6 +69,7 @@ export class Traffic {
     };
     const a = car(), b = van(), most = CARS + 20;
     this.meshes = { car: [make(a.paint, paint, most), make(a.trim, trim, most)], van: [make(b.paint, paint, most), make(b.trim, trim, most)] };
+    underAll(this.meshes.car[0], 1.7, 4.1, 0.5); underAll(this.meshes.van[0], 1.9, 5, 0.5);
     for (const h of Object.values(this.herds)) this.group.add(h.mesh);
     this.chutes = make(parachute(), paint, 20);
     this.fx = make(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), MOST, false);

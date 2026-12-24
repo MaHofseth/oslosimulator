@@ -13,7 +13,13 @@ const chunks = new Map(readdirSync('public/map/chunks').map((f) => [f.slice(0, -
 /** Every metre of a track. */
 const metres = (e: NetworkData['edges'][number]): [number, number][] => { const r: [number, number][] = []; for (let i = 2; i < e.p.length; i += 2) { const n = Math.max(1, Math.ceil(Math.hypot(e.p[i] - e.p[i - 2], e.p[i + 1] - e.p[i - 1]))); for (let k = 0; k < n; k++) r.push([e.p[i - 2] + ((e.p[i] - e.p[i - 2]) * k) / n, e.p[i - 1] + ((e.p[i + 1] - e.p[i - 1]) * k) / n]); } return r; };
 const rails = net.edges.flatMap(metres).filter(([x]) => x < -900);
-const gap = (x: number, z: number): number => { let m = 1e9; for (const [a, b] of rails) m = Math.min(m, (a - x) ** 2 + (b - z) ** 2); return Math.sqrt(m); };
+/** By squares of 20 m, looked through in rings outwards until nothing nearer can come. */
+const squares = new Map<string, [number, number][]>(); for (const p of rails) { const k = `${Math.floor(p[0] / 20)}_${Math.floor(p[1] / 20)}`, l = squares.get(k); if (l) l.push(p); else squares.set(k, [p]); }
+const gap = (x: number, z: number): number => {
+  const i = Math.floor(x / 20), j = Math.floor(z / 20); let m = 1e9;
+  for (let r = 0; r < 1500 && (r - 1) * 20 < Math.sqrt(m); r++) for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b += Math.abs(a) === r ? 1 : 2 * r || 1) for (const [u, v] of squares.get(`${i + a}_${j + b}`) ?? []) m = Math.min(m, (u - x) ** 2 + (v - z) ** 2);
+  return Math.sqrt(m);
+};
 /** The same, to the trams' track only: the metro's (third rail) runs past houses that are not line 13's, along Røabanen. */
 const trams = net.edges.filter((e) => !e.third).flatMap(metres).filter(([x]) => x < -900);
 const tramGap = (x: number, z: number): number => { let m = 1e9; for (const [a, b] of trams) m = Math.min(m, (a - x) ** 2 + (b - z) ** 2); return Math.sqrt(m); };

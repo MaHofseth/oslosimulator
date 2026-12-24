@@ -1,11 +1,13 @@
 import { flood } from '../shade/flood';
+import { afar } from '../reach';
 import { rooms } from '../shade/rooms';
 import * as THREE from 'three';
 import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
 import { frame, type Builder, type Layer } from './landmarks/builder';
 import { nationaltheatret } from './landmarks/nationaltheatret';
-import { locate, radhuset } from './landmarks/radhuset';
+import { locate, radhuset, standing } from './landmarks/radhuset';
+import { lay, placed } from './steps';
 import { stortinget } from './landmarks/stortinget';
 import { brick, decals, glass, stone, yellowBrick } from './landmarks/textures';
 
@@ -14,7 +16,7 @@ const LAYERS = ['brick', 'yellow', 'stone', 'glass', 'decal', 'top'] as const;
 
 /** Where a building stands and what it is built by. The bearings are those of the main fronts, in degrees. */
 const MODELS: Record<string, (p: number[]) => { x: number; z: number; turn: number; model: Builder }> = {
-  radhuset: (p) => { const at = locate(p); return { ...at, model: radhuset(at.plan) }; },
+  radhuset: (p) => { const at = locate(p), s = standing(at.plan), on = placed(at, s.flights, s.landings); lay(on.flights, on.landings); return { ...at, model: radhuset(at.plan) }; }, // CLEAN2: steps to stand on
   stortinget: (p) => ({ ...frame(p, 300), model: stortinget() }),
   nationaltheatret: (p) => ({ ...frame(p, 120), model: nationaltheatret() }),
 };
@@ -75,6 +77,6 @@ export class Landmarks {
   }
 
   update(camera: THREE.Vector3): void {
-    for (const m of this.models) m.group.visible = camera.distanceTo(m.at) < SIGHT + m.radius;
+    for (const m of this.models) m.group.visible = camera.distanceTo(m.at) < afar(SIGHT) + m.radius;
   }
 }

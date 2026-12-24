@@ -10,7 +10,7 @@ import { DECAL, GLASS } from './textures';
 export interface Sets { always: Works; warm: Works; summer: Works; winter: Works }
 export const sets = (): Sets => ({ always: new Works('plaster', true), warm: new Works('plaster', true), summer: new Works('plaster', true), winter: new Works('plaster', true) });
 
-const IRON = '#262a2b', GRANITE = '#a9a59d', WOOD = '#7a5a3c', BLOOM = ['#c8343c', '#e0a83a', '#d9578c', '#f0ead8', '#8d4fa6'], HEATHER = ['#8d5a72', '#6f7a4a', '#b9a79a', '#7a4560'];
+const IRON = '#262a2b', WOOD = '#7a5a3c', BLOOM = ['#c8343c', '#e0a83a', '#d9578c', '#f0ead8', '#8d4fa6'], HEATHER = ['#8d5a72', '#6f7a4a', '#b9a79a', '#7a4560'];
 
 /** Rows of lamps and planters along the street: metres along it and to the side. Shared with the test. */
 export interface Thing { kind: 'lamp' | 'planter' | 'bench' | 'bin' | 'sign'; s: number; d: number }
@@ -75,16 +75,6 @@ function cafe(o: Sets, [x0, z0, n, css]: (typeof CAFES)[number], y: Height): voi
 /** Direction of the street at a place on the map. */
 const alongAt = (x: number, z: number): { dx: number; dz: number } => { let best = along(0), d = Infinity; for (let s = 0; s < 1038; s += 20) { const q = along(s), e = Math.hypot(q.x - x, q.z - z); if (e < d) { d = e; best = q; } } return best; };
 
-/** Stairs to Stortinget station on Egertorget: a low wall with a railing on three sides, the steps between, and the blue T on a pole. */
-function station(b: Works, y: Height): void {
-  const [x0, z0, x1, z1] = [771.6, 633.6, 779.4, 637.5], l = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / l, dz = (z1 - z0) / l, w = 1.7, at = (a: number, d: number): [number, number] => [x0 + dx * a - dz * d, -(z0 + dz * a + dx * d)];
-  const g = y(x0, z0) + 0.05, p = [at(0, w), at(l, w), at(l, -w), at(0, -w)];
-  const [s0, t0, s1, t1] = GLASS.stairs; b.quad('glass', [p[3][0], g + 0.01, p[3][1]], [p[0][0], g + 0.01, p[0][1]], [p[1][0], g + 0.01, p[1][1]], [p[2][0], g + 0.01, p[2][1]], '#ffffff', [s0, t0, s1, t1]);
-  for (const [i, j] of [[0, 1], [1, 2], [2, 3]]) { const f = face(p[i], p[j]); b.bar(f, -0.15, f.len + 0.15, g - 0.6, g + 0.55, -0.15, 0.15, GRANITE); b.strip(f, 0, f.len, g + 0.55, g + 1.25, 0, DECAL.rail, 2.8); b.block([Math.min(p[i][0], p[j][0]), Math.min(p[i][1], p[j][1]), Math.max(p[i][0], p[j][0]) + 0.1, Math.max(p[i][1], p[j][1]) + 0.1], g - 0.5, g + 1.3); }
-  const [u, v] = at(-0.4, -w - 0.6); b.post(u, v, g - 0.2, g + 3.6, 0.06, '#c9ccce', 6);
-  for (const s of [0, 1]) { const f: Face = s ? { u: u + 0.45 * dx, v: v - 0.45 * dz, du: -dx, dv: dz, len: 0.9 } : { u: u - 0.45 * dx, v: v + 0.45 * dz, du: dx, dv: -dz, len: 0.9 }; b.panel('decal', f, 0, 0.9, g + 3.1, g + 4, 0.07, '#ffffff', 1.2, DECAL.tee); }
-}
-
 /** Strings of lights across the pedestrian street in the cold months. */
 function strings(b: Works, y: Height): void {
   const across: number[] = []; for (const [a, c] of STRETCHES) if (a >= WALK) for (let s = a + 8; s < c - 4; s += 17) across.push(s);
@@ -119,7 +109,6 @@ export function dressStreet(o: Sets, y: Height, from: number, to: number): void 
   }
   for (const c of CAFES) if (here(c[0], c[1])) cafe(o, c, y);
   if (here(775, 635)) {
-    station(b, y);
     // Iron bollards where the cars must turn off.
     for (const [x, z] of [[731.1, 612.9], [736.2, 615.6], [738, 616.5], [741.9, 618.6]]) b.lathe('stone', [x, -z], [[0.1, y(x, z) - 0.2], [0.09, y(x, z) + 0.8], [0.12, y(x, z) + 0.95], [0.01, y(x, z) + 1]], IRON, 6);
   }

@@ -66,9 +66,15 @@ export const at = (s: number, d: number): Spot => [STATION.x + STATION.ux * s + 
 export const toStation = (x: number, z: number): [s: number, d: number] => { const a = x - STATION.x, b = z - STATION.z; return [a * STATION.ux + b * STATION.uz, a * STATION.nx + b * STATION.nz]; };
 /** The middle of a track, as [s, d]: the one into town, and the one out of it. */
 export const TRACKS: readonly (readonly Spot[])[] = [
-  line('-40,-3.6 163.4,-3.6 183,-3.1 201.1,-1 220,1.3 237.3,3.1 253.8,4.1 269.4,4.6 289.4,4.4 344.7,4 361.8,3.4 380.3,1.1 406.7,-1.5 429.6,-4.4'),
-  line('-40,3.8 40.7,4.2 163.6,4.1 183,4.8 200.5,5.6 224.8,8.5 237,9.6 257.1,11 270,11.2 309.9,11.7 348.6,12 372,11 400,9 430,6.2'),
+  line('-40,-1.78 -20,-2.72 -6,-3.39 0,-3.57 163.4,-3.6 183,-3.1 201.1,-1 220,1.3 237.3,3.1 253.8,4.1 269.4,4.6 289.4,4.4 344.7,4 361.8,3.4 380.3,1.1 406.7,-1.5 429.6,-4.4'),
+  line('-40,4.56 -20,4.18 -6,3.78 0,3.68 40.7,4.2 163.6,4.1 183,4.8 200.5,5.6 224.8,8.5 237,9.6 257.1,11 270,11.2 309.9,11.7 348.6,12 372,11 400,9 430,6.2'),
 ];
+/**
+ * The tunnels behind the portals are drawn here as far as `s` (40 m in, where `own` ends on their edges in network.json); from there on
+ * tracks.ts draws them, a little higher and with its walls at `walls` across, the tracks having come together a little. `roof` is just
+ * over the top of its roof there, which it keeps under the square (shallow() in tracks.ts).
+ */
+export const TUNNEL = { s: -39.6, walls: [-4.38, 7.17] as const, roof: 48.5 };
 /** The platforms begin and end here, the open cutting behind them, and the rails at the edge of what is drawn. */
 export const FROM = 41, TO = 161.5, CUT = 262, END = 429;
 export const EDGE = { west: -5.1, east: 6 }, BACK = { west: -13.4, east: 14.75 };
@@ -76,7 +82,10 @@ const along = (p: readonly Spot[], s: number): number => { for (let i = 1; i < p
 /** How far to the right of the middle each track is, s metres along. */
 export const track = (n: 0 | 1, s: number): number => along(TRACKS[n], s);
 /** Height of the platforms, and of the ground before them down from the square; then of the paths beside the tracks. The heights are estimated from photographs and the steps on the map. */
-const FLOOR = line('-60,47.55 12,47.55 41,47 162,48.5 228,50 262,49.75'), RAILS = line('-60,43.2 4,43.3 41,45.9 162,47.4 262,49.75');
+// The square lies a little higher over the portals, so that their roof under it leaves a train of 3.72 m its room.
+// CLEAN2: the rails as the network has them (tools/metro.mjs), rounded where they climb out of the tunnel, and the platforms 1.1 m over them.
+const FLOOR = line('-60,47.85 0,47.85 12,47.55 41,46.55 50,46.89 60,47.18 70,47.37 162,48.5 228,50 262,49.75');
+const RAILS = line('-60,42.3 -50,42.73 -40,43.03 -30,43.24 -20,43.41 -10,43.58 -5,43.68 0,43.8 5,43.94 10,44.1 15,44.29 20,44.49 25,44.69 30,44.92 35,45.13 40,45.34 45,45.53 50,45.72 55,45.88 60,46.02 70,46.25 80,46.42 100,46.67 120,46.89 140,47.12 162,47.46 262,49.75');
 export const floor = (s: number): number => along(FLOOR, s);
 /** Top of the rails. Beyond the cutting they follow the land, see `bed`. */
 export const rails = (s: number): number => along(RAILS, s);

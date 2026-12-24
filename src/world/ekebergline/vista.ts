@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
 import { noise } from '../landmarks/builder';
+import { REACH_UNIFORM } from '../../reach';
 
 /** Metres above the sea, two signs each in base 36, from Kartverket's model of the ground: rows from north to south, the upper part of each square. */
 interface Table { x: number; z: number; step: number; wide: number; h: number[] }
@@ -102,15 +103,17 @@ export class Vista implements Area {
   private make(): THREE.Mesh {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true });
     mat.onBeforeCompile = (s) => {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vFar; varying float vHigh;')
+      s.uniforms.drawReach = REACH_UNIFORM; // as much further off as the world is drawn
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vFar; varying float vHigh; uniform float drawReach;')
         .replace('#include <project_vertex>', `#include <project_vertex>
           vFar = length(mvPosition.xyz); vHigh = position.y;
-          if (vFar > 900.) { mvPosition.xyz *= (900. + 80. * (1. - exp((900. - vFar) / 4000.))) / vFar; gl_Position = projectionMatrix * mvPosition; }`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFar; varying float vHigh;')
-        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vHigh < 1. || vFar < 900.) discard;')
+          float near = 900. * drawReach;
+          if (vFar > near) { mvPosition.xyz *= (near + 80. * drawReach * (1. - exp((near - vFar) / 4000.))) / vFar; gl_Position = projectionMatrix * mvPosition; }`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFar; varying float vHigh; uniform float drawReach;')
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vHigh < 1. || vFar < 900. * drawReach) discard;')
         .replace('#include <fog_fragment>', `#ifdef USE_FOG
           vec3 airColor = airSky(normalize(vAir));
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(airColor, airColor * airColor, airLinear), max(1. - smoothstep(900., 2400., vFar), mix(.5, .86, smoothstep(1000., 12000., vFar))));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(airColor, airColor * airColor, airLinear), max(1. - smoothstep(900. * drawReach, 900. * drawReach + 1500., vFar), mix(.5, .86, smoothstep(1000., 12000., vFar))));
         #endif`);
     };
     mat.customProgramCacheKey = () => 'ekeberg-vista';

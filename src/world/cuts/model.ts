@@ -1,7 +1,7 @@
 /** Draws the cuttings and tunnels of cut.ts: walls, portals, railings, and the insides with their lamps. */
 import { mark, railing, CONCRETE, type Works } from '../decks/model';
 import { Deck, out, type Rail, type Station } from '../decks';
-import { surface } from '../land';
+import { land, surface } from '../land';
 import { Mesher, rgb, type RGB, type Vec } from '../mesh';
 import type { Cut } from './cut';
 
@@ -58,10 +58,27 @@ export function* cutting(to: Works, inner: Mesher, cut: Cut): Generator<void> {
   }
 }
 
-/** Where it comes out of the ground, what is left between floor and land is closed. */
-export function sills(to: Works, { deck }: Cut): void {
+/**
+ * Where it comes out of the ground, what is left between floor and land is closed: the land as it lies just past the end, which is another
+ * cutting's floor where the track goes straight on into that one.
+ */
+export function sills(to: Works, cut: Cut): void {
+  const { deck, plan } = cut;
   for (const [s, way] of [[0, -1], [deck.length, 1]]) {
-    const q = deck.at(s), at = (k: number): readonly [number, number, number] => { const o = -q.l + ((q.l + q.r) * k) / 6, p = out(q, o); return [o, Math.min(0, surface(p[0] + q.dx * way * 0.05, p[2] + q.dz * way * 0.05, q.y) - q.y) - 0.1, Math.max(0, surface(p[0], p[2], q.y) - q.y)]; };
+    const q = deck.at(s), at = (k: number): readonly [number, number, number] => {
+      const o = -q.l + ((q.l + q.r) * k) / 6, p = out(q, o), up = cut.lean(s, o), past = land(p[0] + q.dx * way * 0.05, p[2] + q.dz * way * 0.05, q.y + up) - q.y; const top = Math.min(past, surface(p[0], p[2], q.y + up) - q.y);
+      return [o, Math.min(up, past) - 0.1, Math.min(Math.max(up - (plan.lean ? 0.01 : 0), top), (plan.low?.(p[0], p[2]) ?? Infinity) - q.y)]; // as high as the higher of the two, or one sees the sky through the crack between them
+    };
+    if (way > 0 && plan.on) { // but for the tubes that go on there, which are higher than this one
+      const wall = (a: number, b: number, low: number): void => { for (const [o, p] of [[a, b], [b, a]]) to.stone.quad(out(q, o, low), out(q, p, low), out(q, p, plan.clear + 2.4), out(q, o, plan.clear + 2.4), DARK); };
+      // Between two of them stands a pier, this deep, as they need not begin side by side: the wall of the one that comes further out lies in it.
+      const deep = 2.05, back = (o: number, y: number, by: number): Vec => { const p = out(q, o, y); return [p[0] - q.dx * by, p[1], p[2] - q.dz * by]; }, top = plan.clear + 0.1;
+      const pier = (a: number, b: number): void => {
+        to.stone.quad(back(b, -0.4, deep), back(a, -0.4, deep), back(a, top, deep), back(b, top, deep), DARK); to.stone.quad(back(a, -0.4, deep), back(b, -0.4, deep), back(b, top, deep), back(a, top, deep), DARK);
+        for (const o of [a + 0.03, b - 0.03]) for (const [u, v] of [[0, deep], [deep, 0]]) to.stone.quad(back(o, -0.4, u), back(o, -0.4, v), back(o, top, v), back(o, top, u), DARK);
+      };
+      let o = -q.l; for (const [i, [a, b]] of plan.on.entries()) { wall(o, a, -0.1); if (i) pier(o, a); wall(a, b, plan.clear); o = b; } wall(o, q.r, -0.1); continue;
+    }
     for (let k = 1; k <= 6; k++) for (const [a, b] of [[at(k - 1), at(k)], [at(k), at(k - 1)]]) to.stone.quad(out(q, a[0], a[1]), out(q, b[0], b[1]), out(q, b[0], b[2]), out(q, a[0], a[2]), DARK);
   }
 }
@@ -80,7 +97,8 @@ function tunnel(to: Works, inner: Mesher, { plan }: Cut, from: number, till: num
     return Math.min(1, k + 0.35 * Math.exp(-Math.min(s - from, till - s) / 2.5)); // and near the mouths
   };
   const quad = (a: Vec, b: Vec, c: Vec, d: Vec, css: string, s: number, t: number): void => {
-    const p: RGB = rgb(css, lit(s)), q: RGB = rgb(css, lit(t)), i = inner.vertex(...a, 0, 1, 0, p); inner.vertex(...b, 0, 1, 0, q); inner.vertex(...c, 0, 1, 0, q); inner.vertex(...d, 0, 1, 0, p); inner.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n: Vec = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], long = Math.hypot(...n) || 1, [x, y, z] = [n[0] / long, n[1] / long, n[2] / long]; // which way it faces, for the grain
+    const p: RGB = rgb(css, lit(s)), q: RGB = rgb(css, lit(t)), i = inner.vertex(...a, x, y, z, p); inner.vertex(...b, x, y, z, q); inner.vertex(...c, x, y, z, q); inner.vertex(...d, x, y, z, p); inner.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
   };
   for (let i = 1; i < l.length; i++) {
     const a = l[i - 1], b = l[i], floor = plan.kind === 'tram' || plan.kind === 'rail' ? 0 : 0.01;

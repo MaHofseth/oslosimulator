@@ -1,5 +1,4 @@
 import type { ChunkData } from '../../../map';
-import type { Boards } from '../../metro/furniture';
 import { inside } from '../../index2d';
 import { rgb, type Mesher, type RGB, type Vec } from '../../mesh';
 import { dice, flat, on, sides, spots, type Side, type Spot } from './kit';
@@ -65,20 +64,6 @@ export function stalls(to: Mesher, fronts: readonly { side: Side }[], g: Ground)
     }
   }
   return n;
-}
-
-const STEEL = rgb('#5c6166'), GLASS = rgb('#a9bcc4'), DOOR = rgb('#1d2024');
-/** The way into the T-bane from the square: a dark opening in the front of the station house, a roof of glass over it, its name and the round T above, and a T on a post. */
-export function entrance(to: Mesher, boards: Boards, g: Ground): void {
-  const [ax, az] = ENTRANCE.corner, [bx, bz] = ENTRANCE.along, long = Math.hypot(bx - ax, bz - az), s: Side = { a: [ax, az], b: [bx, bz], long, nx: -(bz - az) / long, nz: (bx - ax) / long, i: 0 };
-  // The front of the house faces the square, to the east: its normal must point there.
-  if (s.nx < 0) Object.assign(s, { nx: -s.nx, nz: -s.nz, a: s.b, b: s.a });
-  const mid = s.a[0] === ax ? ENTRANCE.at : long - ENTRANCE.at, half = ENTRANCE.wide / 2, [x, , z] = on(s, mid, 0, 1), y = g(x, z), dx = (s.b[0] - s.a[0]) / long, dz = (s.b[1] - s.a[1]) / long;
-  flat(to, s, mid - half, mid + half, y - 0.2, y + 3, DOOR, 0.04);
-  for (const t of [mid - half - 0.1, mid + half + 0.1]) { const [px, , pz] = on(s, t, 0, 1.9); to.post(px, y, pz, 0.06, 3.3, STEEL, 6); }
-  to.box(...on(s, mid, y + 3.3, 1), dx, dz, 2.1, 0.12, ENTRANCE.wide + 0.6, GLASS); to.box(...on(s, mid, y + 3.25, 1.9), dx, dz, 0.12, 0.1, ENTRANCE.wide + 0.6, STEEL);
-  boards.add('Grønland', ...on(s, mid, y + 4.1, 0.06), -dx, -dz, 3.6, 0.68); boards.add('T', ...on(s, mid + half + 1.4, y + 4.4, 0.08), -dx, -dz, 1.3, 1.3);
-  const [px, , pz] = on(s, mid - half - 2.2, 0, 3.2), py = g(px, pz); to.post(px, py, pz, 0.05, 3.3, STEEL, 6); boards.add('T', px, py + 3.7, pz, dz, -dx, 0.85, 0.85);
 }
 
 const RAIL = rgb('#2f3a35');

@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Sound } from '../src/audio';
 import { Engine, IDLE_RPM, TOP_RPM } from '../src/car/engine';
 import type { NetworkData } from '../src/map';
+import { METRO_PLAN } from '../src/sim/metroplan';
 import { Tram } from '../src/sim/tram';
 import { KINDS } from '../src/vehicle/kinds';
 import type { RailView } from '../src/sim/types';
-import { UNRECORDED, voiceFile } from '../src/voicefile';
+import { nextStop } from '../src/sim/calls';
+import { lineVoice, PHRASES, UNRECORDED, voiceFile } from '../src/voicefile';
 
 /** Just enough of Web Audio to follow which sources run, and what the gains are told. */
 class Param { value = 0; setValueAtTime() {} linearRampToValueAtTime() {} exponentialRampToValueAtTime() {} cancelScheduledValues() {} setTargetAtTime(v: number) { this.value = v; } }
@@ -25,6 +27,9 @@ class FakeContext {
   createBiquadFilter() { return new FakeNode(); }
   delays: (FakeNode & { delayTime: Param })[] = [];
   createDelay() { const n = Object.assign(new FakeNode(), { delayTime: new Param() }); this.delays.push(n); return n; }
+  createStereoPanner() { return Object.assign(new FakeNode(), { pan: new Param() }); }
+  createConvolver() { return new FakeNode(); }
+  createWaveShaper() { return new FakeNode(); }
   createOscillator() { const n = new FakeNode(); this.sources.push(n); return n; }
   createBufferSource() { return this.createOscillator(); }
   createBuffer(_: number, n: number) { return { getChannelData: () => new Float32Array(n) }; }
@@ -117,7 +122,7 @@ describe('sound', () => {
     expect(part).toBeGreaterThan(0); expect(walls()).toBeGreaterThan(part);
     go(1, true); expect(walls()).toBe(0);
     go(1); sound.walk(50, 'clear', false); expect(walls()).toBe(0);
-    expect(ctx.delays.every((d) => d.delayTime.value > 0.01 && d.delayTime.value < 0.1)).toBe(true);
+    expect(ctx.delays).toHaveLength(2); expect(ctx.delays.every((d) => d.delayTime.value > 0.01 && d.delayTime.value < 0.1)).toBe(true);
   });
   it('starts the engine, changes up through the gears and back down, and never hunts between two', () => {
     const engine = new Engine(), seen: number[] = [];
@@ -153,21 +158,21 @@ describe('sound', () => {
   it('does not carry an announcement over into the next shift', async () => {
     const reply = vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) }));
     vi.stubGlobal('fetch', reply);
-    const before = ctx.sources.length, waiting = sound.announce('Solli', false);
+    const before = ctx.sources.length, waiting = sound.call({ where: 'inside', chime: true, pieces: nextStop('Solli') });
     const chime = ctx.sources.length - before;
     sound.start(); await waiting;
     expect(ctx.sources.length - before).toBe(chime);
-    await sound.announce('Solli', false);
+    await sound.call({ where: 'inside', chime: true, pieces: nextStop('Solli') });
     const said = ctx.sources.at(-1)!;
     sound.start();
     expect(said.to).toBe(0);
   });
 });
 
-it.skipIf(!existsSync('public/map/network.json'))('has a recording for every stop, and for every end of a line', () => {
+it.skipIf(!existsSync('public/map/network.json'))('has a recording for every stop, every line and every other word of the loudspeakers', () => {
   const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8'));
-  const files = [...net.stops.map((s) => voiceFile(s.name, false)), ...net.lines.flatMap((l) => l.dirs.map((d) => voiceFile(net.stops[d.stops.at(-1)!].name, true)))];
+  const files = [...net.stops.map((s) => voiceFile(s.name)), ...net.lines.flatMap((l) => l.dirs.map((d) => voiceFile(d.to))), ...[...net.lines, ...METRO_PLAN].map((l) => lineVoice(l.id)), ...Object.keys(PHRASES)];
   expect([...new Set(files)].filter((f) => !existsSync(`public/voice/${f}`) && !UNRECORDED.includes(f))).toEqual([]);
-  // The list of stops still waiting for a recording holds only stops, none of them the end of a line, and none recorded since.
-  for (const f of UNRECORDED) { expect(files, f).toContain(f); expect(f.endsWith('-end.m4a'), f).toBe(false); expect(existsSync(`public/voice/${f}`), f).toBe(false); }
+  // The list of stops still waiting for a recording holds only stops, and none recorded since.
+  for (const f of UNRECORDED) { expect(files, f).toContain(f); expect(existsSync(`public/voice/${f}`), f).toBe(false); }
 });

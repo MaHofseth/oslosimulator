@@ -3,7 +3,7 @@ import type { Aboard } from './aboard';
 import type { Platform } from '../world/stops/layout';
 import { KERBS, type CityGround } from './ground';
 import type { Contact, Ground } from './physics';
-import { deep } from '../world/areas/undergrounds/plan';
+import { deep } from '../world/areas/undergrounds/plans';
 
 export const WALK = { speed: 2, run: 5.4, r: 0.28, eye: 1.65 };
 const KNEE = 0.4, STEP = 0.6, CELL = 10, SHORE = 0.25; // metres: lower things are stepped over, kerbs are climbed, and the fjord begins, but for the stations underground

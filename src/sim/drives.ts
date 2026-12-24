@@ -23,3 +23,14 @@ export const MX3000: Drive = {
   ...TRAM, length: 54.34, emptyMass: 98_000, capacity: 493,
   maxPower: 2_000_000, maxAccel: 1.25, maxBrake: 1.25, emergencyWheel: 1.5, farebremsWheel: 1.6, magneticBrake: 0.4, jerk: 1.4, topSpeed: 70 / 3.6, drivenShare: 1,
 };
+/** Between the noses of two MX3000 units coupled together: their couplers' heads, which meet. */
+export const COUPLING = 0.3;
+/**
+ * Two MX3000 units coupled, six cars, as most of the metro's lines run them: twice the length (and the coupling), the mass, the
+ * room and the power, so that it pulls and brakes just as one unit does. With twice the doors a stop takes half as long a person.
+ */
+export const MX6: Drive = { ...MX3000, length: 2 * MX3000.length + COUPLING, emptyMass: 2 * MX3000.emptyMass, capacity: 2 * MX3000.capacity, maxPower: 2 * MX3000.maxPower, boardTime: MX3000.boardTime / 2 };
+/** An MX3000, of one unit or of two. */
+export const isMX = (d: Drive): boolean => d === MX3000 || d === MX6;
+/** Its cars: 3 a unit. */
+export const carsOf = (d: Drive): 3 | 6 => (d === MX6 ? 6 : 3);

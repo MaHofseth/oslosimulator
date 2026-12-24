@@ -43,7 +43,7 @@ function plinth(to: Mesher, x: number, z: number, g: Ground, w: number, h: numbe
   to.box(x, y - h - 0.4, z, dx, dz, w, h + 0.4, w, c); return y;
 }
 /** A person in bronze or stone, `h` tall, standing on y and looking along (dx, dz). */
-function person(to: Mesher, x: number, y: number, z: number, dx: number, dz: number, h: number, c: RGB, coat = false): void {
+export function person(to: Mesher, x: number, y: number, z: number, dx: number, dz: number, h: number, c: RGB, coat = false): void {
   const k = h / 1.8, rx = -dz, rz = dx;
   for (const s of [-1, 1]) to.box(x + rx * 0.11 * k * s, y, z + rz * 0.11 * k * s, dx, dz, 0.15 * k, 0.85 * k, 0.18 * k, c); // the legs
   to.box(x, y + (coat ? 0.45 : 0.8) * k, z, dx, dz, 0.46 * k, (coat ? 1.05 : 0.68) * k, 0.26 * k, c); // the body, or a long coat

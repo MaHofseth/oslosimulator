@@ -1,6 +1,8 @@
 import { flood } from '../../shade/flood';
+import { afar } from '../../reach';
 import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
+import { foliage } from '../materials';
 import { lay } from '../steps';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
@@ -39,7 +41,7 @@ export class KarlJohan implements Area {
   /** Walls, stone and roofs, which the houses along the street share (see karljohansgate.ts). */
   readonly mat: Record<Material, THREE.MeshStandardMaterial>;
   readonly snow = new THREE.MeshStandardMaterial({ color: '#eef2f6', roughness: 0.95, shadowSide: THREE.DoubleSide });
-  private readonly leaf = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true });
+  private readonly leaf = foliage(new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }));
   private readonly parts: { group: THREE.Group; sphere: THREE.Sphere; sight: number }[] = [];
   private readonly tops: THREE.Mesh[] = [];
   private carpets: THREE.Mesh[] = [];
@@ -119,6 +121,6 @@ export class KarlJohan implements Area {
   }
 
   update(camera: THREE.Vector3): void {
-    for (const p of this.parts) p.group.visible = camera.distanceTo(p.sphere.center) < Math.min(p.sight, SIGHT[this.weather]) + p.sphere.radius;
+    for (const p of this.parts) p.group.visible = camera.distanceTo(p.sphere.center) < Math.min(p.sight, afar(SIGHT[this.weather])) + p.sphere.radius;
   }
 }

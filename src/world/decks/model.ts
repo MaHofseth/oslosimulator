@@ -49,6 +49,13 @@ export function drawDeck(to: Works, d: Deck, ground: (x: number, z: number) => n
     const [a, b] = side > 0 ? [l[i - 1], l[i]] : [l[i], l[i - 1]], foot = (q: Station): Vec => { const p = out(q, (side < 0 ? -q.l - beam : q.r + beam) * 0.995); return [p[0], Math.min(q.y, ground(p[0], p[2])) - 0.6, p[2]]; }, head = (q: Station): Vec => out(q, (side < 0 ? -q.l - beam : q.r + beam) * 0.995, -0.4);
     to.stone.quad(foot(a), foot(b), head(b), head(a), SHADE);
   }
+  if (plan.stepped) steps(to, d);
+  (plan.shut ?? []).forEach((shut, k) => {
+    if (!shut) return;
+    const q = d.at(k ? d.length : 0), at = (side: number, y: number): Vec => out(q, side, y), n = Math.ceil((q.l + q.r) / 0.6);
+    for (const y of [0.26, 1.18]) { const [x, h, z] = at((q.r - q.l) / 2, y); to.steel.box(x, h, z, q.dx, q.dz, q.l + q.r, y > 1 ? 0.07 : 0.05, 0.05, STEEL); }
+    for (let i = 0; i <= n; i++) { const [x, y, z] = at(-q.l + ((q.l + q.r) * i) / n, 0); to.steel.post(x, y, z, 0.018, 1.2, STEEL, 3); }
+  });
   for (const m of plan.marks ?? []) mark(to, d, m);
   for (const p of plan.piers ?? []) {
     const q = d.at(p.s), top = q.y - thick + 0.05, head = p.head ?? 0, [wide, deep] = typeof p.size === 'number' ? [p.size * 2, p.size * 2] : p.size;
@@ -62,6 +69,22 @@ export function drawDeck(to: Works, d: Deck, ground: (x: number, z: number) => n
     to.stone.quad([a[0], low, a[2]], [b[0], low, b[2]], [b[0], q.y - 0.1, b[2]], [a[0], q.y - 0.1, a[2]], SHADE);
   });
   for (const [s, side] of plan.lamps ?? []) lamp(to, d.at(s), side);
+}
+
+/** Steps on a deck as steep as stairs, each a tread level with its upper end and the riser before it, a hand's breadth over the slope at the most. */
+const RISER = 0.165, NOSING = rgb('#d9d6cd');
+function steps(to: Works, d: Deck): void {
+  const steep = (s: number): boolean => Math.abs(d.at(Math.min(d.length, s + 0.15)).y - d.at(Math.max(0, s - 0.15)).y) > 0.075;
+  for (let s = 0; s < d.length - 0.05;) {
+    if (!steep(s + 0.05)) { s += 0.1; continue; }
+    let e = s + 0.12; const y0 = d.at(s).y;
+    while (e < d.length && Math.abs(d.at(e).y - y0) < RISER) e += 0.02;
+    const a = d.at(s), b = d.at(Math.min(e, d.length)), top = Math.max(a.y, b.y), up = b.y > a.y, foot = up ? a : b, l = 0.02, v = (q: Station, side: number, y: number): Vec => { const [x, , z] = out(q, side); return [x, y, z]; };
+    to.stone.quad(v(a, -a.l + l, top), v(a, a.r - l, top), v(b, b.r - l, top), v(b, -b.l + l, top), CONCRETE);
+    const [p, q] = up ? [foot.r - l, -foot.l + l] : [-foot.l + l, foot.r - l];
+    to.stone.quad(v(foot, p, Math.min(a.y, b.y)), v(foot, q, Math.min(a.y, b.y)), v(foot, q, top), v(foot, p, top), NOSING);
+    s = Math.min(e, d.length);
+  }
 }
 
 /** A railing along a deck, `at` so many metres to the right of its line. With a `side`, it stops at the gaps in the railing of that side. */

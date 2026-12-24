@@ -1,6 +1,6 @@
 import type { ChunkData } from '../../../map';
 import { rgb, type Mesher, type RGB } from '../../mesh';
-import { dice, sides, spots, type Spot } from '../gronland/kit';
+import { dice, sides, spots, type Side, type Spot } from '../gronland/kit';
 import { near } from '../gronland/street';
 import { lathe } from '../youngstorget/kit';
 import { Lines, inPoly, out, type Ground } from './kit';
@@ -13,22 +13,23 @@ const box = (l: readonly Spot[], by: number): number[] => [Math.min(...l.map((p)
 /**
  * The fence round Vår Frelsers gravlund: iron bars on a footing of granite, in pieces up to FENCE.panel long, left open where a street or
  * a path goes in, which is where its gates are. The bars are in `bars`, drawn with a picture of them (u runs along the fence); the
- * footing is in `stone`. Tells how many pieces there are.
+ * footing is in `stone`. Tells how many pieces there are. Other places bring their own sides and sizes: Vestre gravlund has one without a footing.
  */
-export function* fence(bars: Mesher, stone: Mesher, roads: Roads, g: Ground): Generator<void, number> {
+export function* fence(bars: Mesher, stone: Mesher, roads: Roads, g: Ground, line: readonly Side[] = sides(CEMETERY), size: { foot: number; high: number; panel: number; /** So near a path that runs along it there is no fence. */ clear?: number } = FENCE): Generator<void, number> {
   const all = roads.map((r) => { const l = spots(r.p); return { l, w: r.w, b: box(l, r.w) }; }); let n = 0, u = 0;
-  for (const s of sides(CEMETERY)) {
-    const [x0, z0, x1, z1] = box([s.a, s.b], 3), cross = all.filter(({ b }) => b[0] < x1 && b[2] > x0 && b[1] < z1 && b[3] > z0), k = Math.ceil(s.long / FENCE.panel), l = s.long / k; yield;
+  for (const s of line) {
+    const [x0, z0, x1, z1] = box([s.a, s.b], 3), cross = all.filter(({ b }) => b[0] < x1 && b[2] > x0 && b[1] < z1 && b[3] > z0), k = Math.ceil(s.long / size.panel), l = s.long / k; yield;
     for (let j = 0; j < k; j++) {
       const A: Spot = [s.a[0] + ((s.b[0] - s.a[0]) * j) / k, s.a[1] + ((s.b[1] - s.a[1]) * j) / k], B: Spot = [s.a[0] + ((s.b[0] - s.a[0]) * (j + 1)) / k, s.a[1] + ((s.b[1] - s.a[1]) * (j + 1)) / k];
-      if (cross.some((r) => through(A, B, r.l, r.w / 2 + 0.4))) { u += l; continue; }
+      if (cross.some((r) => through(A, B, r.l, r.w / 2 + 0.4) || (size.clear && [0, 0.25, 0.5, 0.75, 1].some((t) => near(r.l, A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t).d < size.clear!)))) { u += l; continue; }
       const ya = g(...A), yb = g(...B), w = 0.2, ox = s.nx * w, oz = s.nz * w, inside: [number, number, number] = [(A[0] + B[0]) / 2 - s.nx * 3, ya, (A[1] + B[1]) / 2 - s.nz * 3];
-      // The footing: both faces and its top.
-      out(stone, [A[0] + ox, ya - 0.3, A[1] + oz], [B[0] + ox, yb - 0.3, B[1] + oz], [B[0] + ox, yb + FENCE.foot, B[1] + oz], [A[0] + ox, ya + FENCE.foot, A[1] + oz], inside, FOOT);
-      out(stone, [B[0] - ox, yb - 0.3, B[1] - oz], [A[0] - ox, ya - 0.3, A[1] - oz], [A[0] - ox, ya + FENCE.foot, A[1] - oz], [B[0] - ox, yb + FENCE.foot, B[1] - oz], [A[0] + s.nx * 3, ya, A[1] + s.nz * 3], FOOT);
-      stone.quad([A[0] + ox, ya + FENCE.foot, A[1] + oz], [B[0] + ox, yb + FENCE.foot, B[1] + oz], [B[0] - ox, yb + FENCE.foot, B[1] - oz], [A[0] - ox, ya + FENCE.foot, A[1] - oz], FOOT);
-      const y0 = ya + FENCE.foot, y1 = yb + FENCE.foot;
-      bars.quad([A[0], y0, A[1]], [B[0], y1, B[1]], [B[0], y1 + FENCE.high, B[1]], [A[0], y0 + FENCE.high, A[1]], IRON, 255, [u, 0, u + l, 1]); u += l; n++;
+      if (size.foot) { // both faces of the footing and its top
+        out(stone, [A[0] + ox, ya - 0.3, A[1] + oz], [B[0] + ox, yb - 0.3, B[1] + oz], [B[0] + ox, yb + size.foot, B[1] + oz], [A[0] + ox, ya + size.foot, A[1] + oz], inside, FOOT);
+        out(stone, [B[0] - ox, yb - 0.3, B[1] - oz], [A[0] - ox, ya - 0.3, A[1] - oz], [A[0] - ox, ya + size.foot, A[1] - oz], [B[0] - ox, yb + size.foot, B[1] - oz], [A[0] + s.nx * 3, ya, A[1] + s.nz * 3], FOOT);
+        stone.quad([A[0] + ox, ya + size.foot, A[1] + oz], [B[0] + ox, yb + size.foot, B[1] + oz], [B[0] - ox, yb + size.foot, B[1] - oz], [A[0] - ox, ya + size.foot, A[1] - oz], FOOT);
+      }
+      const y0 = ya + size.foot, y1 = yb + size.foot;
+      bars.quad([A[0], y0, A[1]], [B[0], y1, B[1]], [B[0], y1 + size.high, B[1]], [A[0], y0 + size.high, A[1]], IRON, 255, [u, 0, u + l, 1]); u += l; n++;
       if (n % 25 === 0) yield;
     }
   }

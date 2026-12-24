@@ -4,5 +4,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   base: './',
   // The tests that run trams along the whole network take a second or two here, and several times that on GitHub.
-  test: { testTimeout: 180_000, hookTimeout: 180_000 },
+  // BUILDCACHE: MAP_DIR=<dir> has the tests read a map built there (tests/mapdir.ts).
+  // At most 2 test files at a time (VITEST_MAX_WORKERS=n for more), as other work shares the machine's 10 cores, but all 4 of GitHub's.
+  test: { testTimeout: 600_000, hookTimeout: 600_000, setupFiles: ['tests/mapdir.ts'], maxWorkers: Number(process.env.VITEST_MAX_WORKERS) || (process.env.CI ? 4 : 2) },
 });

@@ -55,6 +55,8 @@ export const AREAS = [
   // Oslo inside Ring 2: Frogner plass, Majorstuen, Ullevål sykehus, Sagene, Torshov, Carl Berners plass, Galgeberg, Gamlebyen and the fjord.
   { name: 'Inside Ring 2', p: [[-1295, -440], [-1130, -670], [-648, -1187], [-261, -1489], [72, -1814], [234, -1933], [721, -1877], [1083, -1828], [1334, -1708], [1769, -1563], [2228, -1270], [2635, -894],
     [2650, -87], [2741, 578], [2640, 1010], [2280, 1450], [2030, 1390], [1500, 1100], [760, 950], [100, 800], [-470, 600], [-925, 636], [-1422, 475]] },
+  // Frognerparken with Frognerbadet and Frogner stadion, and Vestre gravlund up to the metro at Borgen.
+  { name: 'Frognerparken and Vestre gravlund', p: [[-1130, -700], [-1280, -500], [-1440, -530], [-1600, -560], [-1690, -640], [-1690, -960], [-1850, -1020], [-1850, -1180], [-1990, -1500], [-1920, -1740], [-1700, -1740], [-1340, -1550], [-1180, -1290], [-1000, -960]] },
 ];
 const ROWS = 160, WIDE = 150; // metres between the lines an area is covered with, and to each side of each of them
 

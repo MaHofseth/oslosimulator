@@ -1,6 +1,7 @@
 /** The shapes of the cab: a shell that every tram has, and the finer parts only the tram being driven gets. */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { glassOf, type Glass } from '../../shade/cab';
 import { Mesher, at, cell, loft } from '../mesh';
 import { CAB_END, DOME, EYE, K, REACH, ROWS, cabColour, skin } from '../sl18';
 import { BIG, BOARD, CONTROLS, DIAL, FACES, HMI, HUD, KEYS, KEY_ROW, LIVE, MUSHROOM, PAGE, PIVOT, RADIUS, RING, SCREENS, SLOW, TETRA, TIMES, TREAD, seen, spot, uv, type Control, type Face, type Name } from './layout';
@@ -35,17 +36,22 @@ const SOLIDS = [
   { m: at(BOARD.x - 0.01, BOARD.y - 0.37, BOARD.z + 0.18), half: V(0.23, 0.365, 0.5) }, { m: at(0.02, 1.5, 0.22), half: V(0.25, 0.1, 0.25) },
 ].map(({ m, half }) => ({ back: m.clone().invert(), half }));
 const q = new THREE.Vector3(), e = new THREE.Vector3(), m3 = new THREE.Vector3();
-/** Light that gets to a place: less near the floor, and less close to anything big. */
-function light(p: THREE.Vector3, n: THREE.Vector3): number {
-  let k = (0.4 + 0.6 * THREE.MathUtils.smoothstep(p.y, FLOOR - 0.1, 1.5)) * (1 + 1.6 * Math.max(0, -n.y)); // what faces down gets what the sill throws back
-  for (const { back, half } of SOLIDS) {
+export interface Solid { back: THREE.Matrix4; half: THREE.Vector3 }
+/** What close solids keep off a place, `reach` metres round them: 1 in the open. */
+export function near(solids: readonly Solid[], p: THREE.Vector3, n: THREE.Vector3, reach = 0.2, deep = 0.7): number {
+  let k = 1;
+  for (const { back, half } of solids) {
     q.copy(p).applyMatrix4(back);
     e.set(THREE.MathUtils.clamp(q.x, -half.x, half.x), THREE.MathUtils.clamp(q.y, -half.y, half.y), THREE.MathUtils.clamp(q.z, -half.z, half.z)).sub(q);
     const d = e.length();
-    if (d < 0.006 || d > 0.2) continue; // its own surface, or far away
-    k *= 1 - 0.7 * (1 - d / 0.2) ** 2 * Math.max(0, 0.4 + 0.6 * m3.copy(n).transformDirection(back).dot(e.divideScalar(d)));
+    if (d < 0.006 || d > reach) continue; // its own surface, or far away
+    k *= 1 - deep * (1 - d / reach) ** 2 * Math.max(0, 0.4 + 0.6 * m3.copy(n).transformDirection(back).dot(e.divideScalar(d)));
   }
   return k;
+}
+/** Light that gets to a place: less near the floor, and less close to anything big. */
+function light(p: THREE.Vector3, n: THREE.Vector3): number {
+  return (0.4 + 0.6 * THREE.MathUtils.smoothstep(p.y, FLOOR - 0.1, 1.5)) * (1 + 1.6 * Math.max(0, -n.y)) * near(SOLIDS, p, n); // what faces down gets what the sill throws back
 }
 /** Distance along a ray in the cab to the first solid, or Infinity. */
 export function blocked(ray: THREE.Ray): number {
@@ -72,6 +78,10 @@ function module(to: Mesher, f: Face, deep = 0.085, taper = 0.9): void {
 /** A strip between two lines of points, seen from both sides. */
 function strip(to: Mesher, a: THREE.Vector3[], b: THREE.Vector3[], hex: string): void { to.sheet([a, b], hex).sheet([b, a], hex); }
 
+/** Its windows, for the light in here: the windscreen, and two on each side. */
+const GLAZED = [[-1, 1, 2.62], [1.42, 2.05, 2.5], [2.12, 2.42, 2.5], [-2.05, -1.42, 2.5], [-2.42, -2.12, 2.5]] as const;
+export const cabGlass = (): Glass[] => GLAZED.flatMap(([a, b, top]) => glassOf((s, y) => within(s, y), [a, b], [1.25, top]));
+
 /** The shell of the cab with its modules, as also seen through the windscreen. In the cab frame. */
 export function cabShell(): Mesher {
   const trim = new Mesher();
@@ -83,7 +93,7 @@ export function cabShell(): Mesher {
     if (y < 2.97 && cabColour(s, y) !== 'glass') cell(trim, grid, normals, i, j, y < 1.25 ? C.plastic : y > 2.5 && s < 1 ? C.rubber : C.lining, 0.035);
   });
   // Rubber round the windows: across the thickness of the body, then a narrow face on the inside.
-  for (const [a, b, top] of [[-1, 1, 2.62], [1.42, 2.05, 2.5], [2.12, 2.42, 2.5], [-2.05, -1.42, 2.5], [-2.42, -2.12, 2.5]]) {
+  for (const [a, b, top] of GLAZED) {
     const loop = (grow: number, inset: number) => {
       const pts: THREE.Vector3[] = [], n = b - a > 1.5 ? 16 : 6, [l, r, d, u] = [a - grow, b + grow, 1.25 - grow, top + grow];
       for (let i = 0; i < n; i++) pts.push(within(l + ((r - l) * i) / n, d, inset));
@@ -126,7 +136,9 @@ export function cabShell(): Mesher {
     const p = V(0, -face.h * 0.3, -back).applyMatrix4(face.m), yaw = Math.atan2(-p.x, -p.z) + Math.PI;
     trim.add(new RoundedBoxGeometry(w, p.y - down, d, 2, 0.02), hex, at(p.x, (p.y + down) / 2, p.z, 0, yaw));
   };
-  foot(FACES.centre, 0.4, 0.14, 0.1); foot(FACES.left, 0.34, 0.1, 0.08); foot(FACES.radio, 0.2, 0.1, 0.07); foot(FACES.right, 0.5, 0.1, 0.09);
+  foot(FACES.centre, 0.4, 0.14, 0.1); foot(FACES.left, 0.34, 0.1, 0.08); foot(FACES.radio, 0.24, 0.1, 0.07); foot(FACES.right, 0.5, 0.1, 0.09);
+  // A small grey box in a black holder by the window, between the left module and the radio.
+  trim.box(0.1, 0.14, 0.03, C.rubber, -1, 1.84, -0.59, 0, 1.0).box(0.076, 0.1, 0.05, '#9aa1a4', -0.98, 1.84, -0.577, 0, 1.0).box(0.03, 0.46, 0.03, C.rubber, -1.01, 1.55, -0.596);
   { // The box under the flat part of the left module, down to the floor, with the emergency call and the first aid sign on its side.
     const body = plate(FACES.desk, -0.006), f = FACES.desk;
     trim.add(new THREE.ExtrudeGeometry(body, { depth: 0.69, steps: 4, bevelEnabled: false, curveSegments: 3 }).translate(0, 0, -0.72), C.plastic, f.m);
@@ -139,7 +151,7 @@ export function cabShell(): Mesher {
   pad(0.5, 0.12, 0.5, 0.045, 0.02, 1.44, 0.16); pad(0.13, 0.1, 0.46, 0.04, -0.2, 1.48, 0.16); pad(0.13, 0.1, 0.46, 0.04, 0.24, 1.48, 0.16);
   pad(0.48, 0.62, 0.12, 0.05, 0.02, 1.78, 0.47, 0.12); pad(0.27, 0.19, 0.1, 0.04, 0.02, 2.2, 0.54, 0.1); pad(0.07, 0.05, 0.32, 0.02, 0.31, 1.68, 0.22);
   trim.add(new THREE.CylinderGeometry(0.16, 0.2, 0.42, 14), C.rubber, at(0.02, 1.17, 0.2));
-  return trim.shade(light);
+  return trim.fine(0.4, 0.06).shade(light);
 }
 
 /** A part that moves by itself within a bigger mesh: which vertices, and the frame it moves in. */

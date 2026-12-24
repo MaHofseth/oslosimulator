@@ -8,10 +8,10 @@ import { lay } from '../src/world/street/lay';
 import { letters } from '../src/world/street/letters';
 import { BED, Kind, marks, STRIPE, type Mark } from '../src/world/street/marks';
 import { area, facets, part, without, type Ring } from '../src/world/street/shape';
-import { laid, net, terrain, town, tracks } from './sidewalks.town';
+import { drawn, laid, net, terrain, town, tracks } from './sidewalks.town';
 
 const SIZE = net.chunkSize, all = new Map<string, Mark[]>(), PAINT = [Kind.zebra, Kind.white, Kind.yellow];
-const ground = (x: number, z: number): number => terrain.drawn(x, z) ?? 0;
+const ground = drawn;
 const of = (...kinds: Kind[]): Mark[] => [...all.values()].flatMap((l) => l.filter((m) => kinds.includes(m.kind)));
 const at = (m: Mark, x: number, z: number): [number, number] => { const dx = x - m.x, dz = z - m.z; return [dx * m.ux + dz * m.uz, dz * m.ux - dx * m.uz]; };
 const name = (m: Mark): string => `${m.kind} ${m.x.toFixed(1)} ${m.z.toFixed(1)}`;
@@ -122,14 +122,15 @@ describe('marks on the streets', () => {
   });
 
   it('follow the ground as it is drawn, and face up', () => {
-    let wide = 0, turned = 0;
+    // On the map's own squares, whose triangles `lay` follows by itself; on finer land the worker cuts the marks along that land's lines.
+    const coarse = (x: number, z: number): number => terrain.drawn(x, z) ?? 0; let wide = 0, turned = 0;
     for (const [key, list] of all) {
       const [i, j] = key.split('_').map(Number), p = lay(list, i * SIZE, j * SIZE, (x, z) => terrain.drawn(x, z)); if (!p) continue;
       expect(p.pos.length / 3).toBe(p.mark!.length / 4);
       for (let k = 0; k < p.idx!.length; k += 3) {
         const [a, b, c] = [0, 1, 2].map((n) => { const v = p.idx![k + n] * 3; return [p.pos[v], p.pos[v + 1], p.pos[v + 2]]; });
         if ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) < -1e-3) turned++;
-        const x = (a[0] + b[0] + c[0]) / 3, z = (a[2] + b[2] + c[2]) / 3; wide = Math.max(wide, Math.abs((a[1] + b[1] + c[1]) / 3 - ground(x + i * SIZE, z + j * SIZE) - 0.006));
+        const x = (a[0] + b[0] + c[0]) / 3, z = (a[2] + b[2] + c[2]) / 3; wide = Math.max(wide, Math.abs((a[1] + b[1] + c[1]) / 3 - coarse(x + i * SIZE, z + j * SIZE) - 0.006));
       }
     }
     expect(turned).toBe(0); expect(wide).toBeLessThan(0.004);

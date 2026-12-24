@@ -41,8 +41,8 @@ Passengers walk in, take a seat or stand when it is full, get up before their st
 Karl Johans gate is modelled from the university to Jernbanetorget: Grand Hotel, Tostrupgården, the Freia clock at Egertorget, the shops, the statues and Spikersuppa, which becomes a skating rink in snow. These places along the lines are made by hand too:
 
 - Line 11: the streets from Majorstuen along Bogstadveien, Holtegata, Briskeby and Riddervolds plass to Inkognitogata, with Uranienborg church, the wooden houses and the shops.
-- Grünerløkka and Torshov: the houses along Thorvald Meyers gate and Vogts gate, Nybrua, the Schous brewery, the library on Schous plass, Olaf Ryes plass with its fountain, and Birkelunden with its band stand and school.
-- Solli plass with its fountain, the apartment houses along Frognerveien up to Frogner plass, and the bridge in the Vigeland park.
+- Grünerløkka and Torshov: the houses along Thorvald Meyers gate and Vogts gate, Nybrua, the Schous brewery, the library on Schous plass, Olaf Ryes plass with its fountain, and Birkelunden with its band stand and school. The streets round it, from Akerselva to Sofienbergparken, have houses with their measured heights, shops, cafés, gates and green yards; the names over the shops are made up.
+- Solli plass with its fountain, the apartment houses along Frognerveien up to Frogner plass, and the whole of Frognerparken: the bridge, the fountain, the rose garden and the Monolith, the ponds, Frognerbadet and the stadium. Vestre gravlund lies beyond it, up to the metro at Borgen.
 - Lines 17 and 18: Oslo tinghus, Holbergs plass with Hotel Scandinavia, Bislett stadion and Bislet bad, Adamstuen, Ullevål sykehus, John Colletts plass, the university at Blindern and Ole-Johan Dahls hus.
 - Lines 13 and 19: Oslo ladegård and its garden, the old houses on Oslo gate, Oslo Hospital, the rock and walls up the Ekeberg hillside, Sjømannsskolen and Karlsborg, and the hedges and fences of the gardens towards Ljabru.
 - Aker brygge with its harbour: ferries, sailing ships and a marina rocking at the quays, a ferry that comes and goes, and granite paving and boardwalks you can walk on, right out on the jetties.
@@ -55,6 +55,7 @@ Karl Johans gate is modelled from the university to Jernbanetorget: Grand Hotel,
 - Kirkeveien all the way from Majorstuen to Ullevål sykehus, past Marienlyst and Vestre Aker kirke. Other wide streets that cross the tram lines also go on further than the tracks.
 - All of Oslo inside Ring 2, with its real streets, blocks, parks and squares, and E18 along Frognerkilen, under the roundabout at Skøyen and through Framnestunnelen at Filipstad. Parking bays are marked along the tram streets.
 - Line 13 west of Solli: the embassies of Skarpsno, the Thune works, the towers of Skøyen, the old factory at Hoff, gardens and hedges to Øraker, Ullern kirke on its hill and the shopping centre CC Vest.
+- Line 13 on from Øraker to Jar and Bekkestua, as it ran until 2024: on the metro's track under a tram wire, with the trams' own stop beside it at Jar and two tracks that end at buffers at Bekkestua. The signals lead you there, and let metro trains past.
 - All 17 level crossings on the tram lines that have barriers, west of Skøyen and on Ekebergbanen, with arms for the road and the paths beside it. They come down for every tram and ring as they do; cars, bikes, the fagleder's car and you on foot are held back.
 - North of Birkelunden: Marcus Thranes hus, Sandaker senter with the old fire station and the mill, Grefsen stasjon, the villas and gardens of Disen and Grefsen, and Trikkehallen at Kjelsås, with Grefsenkollen behind.
 - Trondheimsveien, along line 17 from Nybrua to Sinsen: Schous bryggeri, Lakkegata skole, the brick blocks of Sofienberg and Sinsen, and Carl Berners plass. Granite walls hold the gardens at Rosenhoff and Sinsen, and Aker sykehus with its chimney stands on the hill beyond Sinsenkrysset.
@@ -97,7 +98,7 @@ npm run build    # static site in dist/
 
 - `tools/` downloads map data (`npm run map:fetch`) and bakes it into `public/map/` (`npm run map:build`). The downloads, in `data/raw/`, are not in the repository; the baked map is. Line 15 is put together from 12 and 13 in `tools/build-map.mjs`, as OSM has no relation for it.
 - `npm run timetable` fetches the trams' timetable from Entur: an ordinary Tuesday, Saturday and Sunday. Give it three other dates when the timetable changes.
-- `PIPER=<folder> npm run voice` records the stop announcements, and what people at Big Dipper say (`src/shop/lines.ts`), into `public/voice/` with three speakers of the [Piper](https://huggingface.co/rhasspy/piper-voices) voice `no_NO-nvcc-medium`. `tools/voice.mjs` says how to set that up (macOS only, for `afconvert`).
+- `PIPER=<folder> npm run voice` records what the loudspeakers say, a piece at a time (the stops' names, "Linje 17" and a few sentences: `src/voicefile.ts`), and what people at Big Dipper say (`src/shop/lines.ts`), into `public/voice/`. Names that espeak would say wrong are spelt out in `tools/pronounce.mjs`; `npm run voice -- Solli` says just that one again. What is said and when is in `src/sim/calls.ts`. It is done with three speakers of the [Piper](https://huggingface.co/rhasspy/piper-voices) voice `no_NO-nvcc-medium`. `tools/voice.mjs` says how to set that up (macOS only, for `afconvert`).
 - Every push to `main` is tested, built and published to GitHub Pages by `.github/workflows/pages.yml`.
 - `src/sim/` is the simulation: track, tram dynamics, stops, signals, scoring and autopilot. It has no graphics code, so tests can drive whole lines.
 - `src/world/`, `src/vehicle.ts`, `src/audio.ts` and `src/hud.ts` draw and voice what the simulation says.
@@ -114,4 +115,4 @@ Estimated: heights and details of the hand-made landmarks, where line signals st
 
 ## Data
 
-Map data © OpenStreetMap contributors, ODbL. Terrain © Kartverket, CC BY 4.0. Timetable from Entur, NLOD. Voices by Piper, `no_NO-nvcc-medium`, trained on data from the National Library of Norway, CC0. Keep the credits visible if you publish this.
+Map data © OpenStreetMap contributors, ODbL. Terrain © Kartverket, CC BY 4.0. Timetable from Entur, NLOD. Voices by Piper, `no_NO-nvcc-medium`, trained on data from the National Library of Norway, CC0. The trams, the metro, the street and the rain are cut from recordings on freesound.org, CC BY and CC0: README.md names them all. Keep the credits visible if you publish this.

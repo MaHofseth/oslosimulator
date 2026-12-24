@@ -1,5 +1,7 @@
 import { rooms } from '../../shade/rooms';
+import { afar } from '../../reach';
 import * as THREE from 'three';
+import { foliage } from '../materials';
 import { lay } from '../steps';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
@@ -47,7 +49,7 @@ export class Briskeby implements Area {
   private readonly things: THREE.Mesh[]; // walls of trees, benches and the like, filled in when they are made
   private readonly homes: { h: Home; l: Place; s: number; outline: Plan }[];
   private readonly church?: { l: Place; s: number };
-  private readonly leaf = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true });
+  private readonly leaf = foliage(new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }));
   private mat?: Record<Skin, THREE.MeshStandardMaterial>;
   private weather: Weather = 'clear';
   private work?: Generator<void>;
@@ -152,7 +154,7 @@ export class Briskeby implements Area {
   async finish(): Promise<void> { if (!this.started) await this.start(); if (this.work) while (this.toil(1e6)); }
 
   update(camera: THREE.Vector3): void {
-    const away = along(camera.x, camera.z).d, sight = SIGHT[this.weather];
+    const away = along(camera.x, camera.z).d, sight = afar(SIGHT[this.weather]);
     if (away > sight + 120) { this.group.visible = false; return; }
     this.group.visible = true;
     if (!this.started) void this.start();

@@ -4,9 +4,12 @@
  * autopilot: it keeps its stops, its signals and its distance, and may run late.
  */
 import { autopilot, type Traffic } from './autopilot';
+import { otherStarts } from './berths';
+import { metroBlocks } from './metroblocks';
 import type { Network } from './network';
 import { Service, type Aspect } from './service';
 import { TRAM, type Drive, type Weather } from './tram';
+import type { StopSite } from '../map';
 
 /** Minutes. A run is a set of running times, starting at stop `from` of the line; a trip is a departure and its run. */
 interface Dir { runs: { from: number; t: number[] }[]; trips: [start: number, run: number][] }
@@ -36,6 +39,7 @@ const EARLY = 75, DWELL = 18, LINGER = 25; // seconds before departure at the fi
 const STEP = 2.5, GAP = 3, TOUCH = 2.1, CROSS = 1.9; // metres: between places looked at, kept to the next tram, and from middle to middle where trams would meet
 const BEHIND = 90; // seconds after another tram has left a stop until the next can be done there
 const CLEAR = 14; // metres before a place where tracks meet that a tram must stop to leave room for another
+const TURN = 1200; // seconds before its next trip back that one may turn into it already
 const THINK = 0.2, REDRAW = 0.1, JAM = 60; // seconds: between looks ahead, between notes of where everybody is, and until a jam is cleared
 
 export class Fleet {
@@ -121,6 +125,7 @@ export class Fleet {
     this.scan -= dt;
     if (jumped || this.scan <= 0) { this.scan = 1; this.muster(me, eye, jumped); }
 
+    metroBlocks(this.network).watch([me, ...this.runners.map((r) => r.service)]);
     for (const r of this.runners) {
       const { service: s, trip } = r, { tram } = s, i = s.next - trip.from;
       if (!r.leaving && (r.over || (tram.doorsOpen && i >= trip.at.length - 1))) { r.over += dt; continue; }
@@ -201,6 +206,8 @@ export class Fleet {
   private muster(me: Service, eye: Eye, jumped: boolean): void {
     const { runners } = this, away = (x: number, z: number) => Math.hypot(x - eye.x, z - eye.z), seen = (x: number, z: number) => !jumped && away(x, z) < 450 && (eye.sees?.(x, z) ?? true);
     for (let i = runners.length - 1; i >= 0; i--) {
+      const next = runners[i].over > LINGER && !runners[i].leaving ? this.back(runners[i]) : undefined;
+      if (next) { this.turn(runners[i], next); continue; }
       const r = runners[i], { tram, path } = r.service, p = path.pose(tram.s - tram.type.length / 2), far = away(p.x, p.z), due = r.over ? undefined : this.due(r.trip);
       const unseen = !seen(p.x, p.z), done = r.over > LINGER && unseen, jam = r.stuck > JAM && (unseen || r.stuck > JAM * 3) && this.behindFleet(r, me);
       // Before the eyes of the player nobody vanishes: one at the end of its trip drives on, and one that stands nose to nose with the player, or with one that has turned round already, goes back.
@@ -218,6 +225,30 @@ export class Fleet {
       if (due && away(due.x, due.z) < this.near) this.send(trip, due);
     }
   }
+  /** The next trip back, for one that has come in on the track it leaves by (Sognsvann): nobody else can leave from there while it stands there. */
+  private back({ trip: { line, dir, from, at }, service }: Runner): Trip | undefined {
+    const { dirs } = this.network.data.lines.find((l) => l.id === line)!;
+    if (!dirs[1 - dir] || from + at.length < dirs[dir].stops.length || !this.leaving(line, 1 - dir, service.route.at(-1)!.site.edge)) return undefined;
+    const open = this.trips.filter((t) => t.line === line && t.dir !== dir && !t.from && t.at[0] > this.clock && t.at[0] < this.clock + TURN && t.key !== this.own && !this.finished.has(t.key) && !this.runners.some((r) => r.trip === t));
+    return open.length ? open.reduce((a, b) => (b.at[0] < a.at[0] ? b : a)) : undefined;
+  }
+  /** The platform a way of a line begins at on a certain track, where trains come in on the track they leave by; at the buffers it may be either of two (berths.ts). */
+  private leaving(line: string, dir: number, edge: number): StopSite | undefined {
+    const { lines, stops } = this.network.data, way = lines.find((l) => l.id === line)!.dirs[dir];
+    return [way, ...otherStarts(this.network, way)].map((w) => stops[w.stops[0]]).find((s) => s.edge === edge);
+  }
+  /** It becomes that trip where it stands, driven from its other end, with the doors open until it leaves. */
+  private turn(r: Runner, next: Trip): void {
+    const { tram, path } = r.service, tail = path.locate(tram.s - tram.type.length), s = this.course(next.line, next.dir).stops[0], stop = this.leaving(next.line, next.dir, r.service.route.at(-1)!.site.edge)!;
+    this.remove(r);
+    // By the buffers at Bekkestua a short tram is some metres short of the marker it leaves from: it stays where it is.
+    const past = tail.edge === stop.edge ? (tail.s - stop.s) * stop.dir : 0, open = tram.doorsOpen, buffers = !this.network.exits({ edge: stop.edge, dir: -stop.dir as 1 | -1 }).length;
+    this.send(next, { s, next: 0 }, stop, Math.max(buffers ? -16 : -2, Math.min(2, past)));
+    const on = this.runners.at(-1);
+    if (on?.trip !== next) return;
+    on.service.tram.passengers = 0;
+    if (open && !on.service.tram.doorsOpen) on.service.toggleDoors();
+  }
   private retire(r: Runner): void {
     const { service: s, trip } = r;
     if (r.leaving) return;
@@ -230,17 +261,21 @@ export class Fleet {
   /** Held up by one of ours, and not by the player, for whom everybody waits. */
   private behindFleet(r: Runner, me: Service): boolean { return this.room(r.service, me) < 3; }
 
-  private send(trip: Trip, { s, next }: { s: number; next: number }): void {
-    const { line, dir } = trip, service = new Service(this.network, { kind: 'line', line, dir }, this.weather, this.random, this.drive(trip)), { route } = service, d = this.network.data.lines.find((l) => l.id === line)!.dirs[dir];
+  /** `at` is the platform it leaves from, if not the line's first, and `past` how far from its marker it stands there. */
+  private send(trip: Trip, { s, next }: { s: number; next: number }, at?: StopSite, past = 0): void {
+    const { line, dir } = trip, { stops } = this.network.data, d = this.network.data.lines.find((l) => l.id === line)!.dirs[dir];
+    const start = at && stops.indexOf(at), service = new Service(this.network, { kind: 'line', line, dir, ...(start !== undefined && start !== d.stops[0] && { berth: start }) }, this.weather, this.random, this.drive(trip)), { route } = service, way = service.path.laidOut;
+    if (at) s = Math.max(service.tram.type.length + 1, route[0].s + past);
     service.timetable = []; // nobody asks whether it is late, and working one out takes a while
     service.time = this.shapes[0].service.time; // signals keep time by it
     const first = next === trip.from;
     for (let back = 0; back <= (first ? 0 : 240); back += 12) {
-      const at = s - back;
-      if (at < route[0].s) return;
-      service.next = Math.max(trip.from, route.findIndex((r) => r.s > at - 2));
-      service.relocate(d.path[0], at, d.path);
+      const front = s - back;
+      if (front < route[0].s && !at) return;
+      service.next = at ? 0 : Math.max(trip.from, route.findIndex((r) => r.s > front - 2));
+      service.relocate(way[0], front, way);
       const mine = shape(service);
+      if (!at && !metroBlocks(this.network).mayAppear(service)) continue; // among the points at Jar or Bekkestua, or in somebody's way there
       if (this.shapes.some((o) => Math.hypot(o.x - mine.x, o.z - mine.z) < 120 && clash(mine, o))) continue; // somebody stands there: wait behind them
       service.tram.passengers = 15 + Math.floor(this.random() * 70);
       const last = this.network.data.stops[d.stops[trip.from + trip.at.length - 1]].name;
@@ -248,6 +283,8 @@ export class Fleet {
       this.shapes.push(mine);
       return;
     }
+    // Somebody stands where it leaves from: it leaves from the other track, if there is one at the buffers there.
+    if (first && !at) for (const w of otherStarts(this.network, d)) { const site = stops[w.stops[0]]; if (!this.shapes.some((o) => o.service.path.locate(o.service.tram.s).edge === site.edge)) return this.send(trip, { s, next }, site); }
   }
   weather: Weather = 'clear';
   /** The type of tram a trip runs with: SL18s, unless somebody chose an older one (vehicle/kinds.ts). */

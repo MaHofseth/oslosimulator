@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
 import { DECKS, out, type Deck } from '../decks';
@@ -64,7 +65,7 @@ export class Saeter implements Area {
   }
   setWeather(w: Weather): void { this.weather = w; this.look?.setWeather(w); this.bed?.color.set(PALETTES[w].ballast); this.wood?.color.set(PALETTES[w].sleeper); }
   update(camera: THREE.Vector3): void {
-    const away = Math.hypot(camera.x - AT[0], camera.z - AT[1]); if (away < NEAR) { this.work ??= this.make(); this.work.next(); }
-    this.group.visible = away < SIGHT[this.weather];
+    const away = Math.hypot(camera.x - AT[0], camera.z - AT[1]); if (away < afar(NEAR)) { this.work ??= this.make(); this.work.next(); }
+    this.group.visible = away < afar(SIGHT[this.weather]);
   }
 }

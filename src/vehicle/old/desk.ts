@@ -22,8 +22,11 @@ export interface Item extends CabControl {
 }
 /** An instrument: a dial in a square frame, a white meter with its needle hinged at the foot, or a lit green display. A `round` dial sits in a ring instead. */
 export interface Gauge { show: 'speed' | 'pull' | 'press' | 'volt'; look: 'dial' | 'meter' | 'display'; face: string; u: number; v: number; w: number; h: number; round?: boolean }
-/** A small stick in a rubber boot, with something to do on either side. It stays over while `keeps` says so. */
-export interface Stick { id: string; face: string; u: number; v: number; tall: number; boot: string; ways: readonly [CabControl, CabControl]; keeps?: 'turn' }
+/**
+ * A small stick in a rubber boot, with something to do on either side. It stays over while `keeps` says so. The door switch
+ * (`keeps: 'doors'`) has three ways instead, up, middle and down, and stands where the tram's door switch is (sim/doors.ts).
+ */
+export interface Stick { id: string; face: string; u: number; v: number; tall: number; boot: string; ways: readonly [CabControl, CabControl] | readonly [CabControl, CabControl, CabControl]; keeps?: 'turn' | 'doors' }
 /** An opening in the body round the cab, as metres round the nose and height. */
 export interface Pane { s: readonly [number, number]; y: readonly [number, number]; /** A door, with no glass of its own. */ open?: boolean }
 /** A wiper hinged at the foot of the windscreen, as seen from the inside: its blade from `near` to `far` along the arm. */
@@ -92,6 +95,8 @@ const DOES: Record<string, [action: string, label: string, more?: Partial<Item>]
   park: ['cab:park', 'Holdebrems: let go of the parking brake', { text: 'P' }], outside: ['cab:outside', 'Høyttaler ute: the speaker outside', { text: 'UTE' }], steps: ['cab:steps', 'Trinnlys: light over the steps and the tray', { text: 'TRINN' }],
   intercom: ['cab:intercom', 'Intercom: talk to the other end', { text: 'INT' }], door1: ['KeyD', 'Dør 1: open or close the doors (D)', { text: '1' }],
   leftKey: ['doors:left', 'Dørhendel venstre: release the left doors'], doorLever: ['doors:right', 'Dørhendel høyre: release the right doors'],
+  // Only on the SL79's, in the box for what the real tram never had: its stick is the door switch.
+  pointsLeft: ['ArrowLeft', 'Vekselstyring: points left (←). Not on the real tram', { text: '◀', name: 'VEKSEL' }], pointsRight: ['ArrowRight', 'Vekselstyring: points right (→). Not on the real tram', { text: '▶', name: 'VEKSEL' }],
 };
 export const put = (face: string, id: string, u: number, v: number, colour: Colour, more: Partial<Item> = {}): Item => { const [action, label, own] = DOES[id]; return { id, face, u, v, kind: 'button', colour, action, label, ...own, ...more }; };
 export const lamp = (face: string, id: string, u: number, v: number, colour: Colour, w: number, h: number): Item => put(face, id, u, v, colour, { kind: 'lamp', w, h });
@@ -101,6 +106,12 @@ export const WAYS = {
   points: [{ action: 'ArrowLeft', label: 'Vekselstyring: points left (←)' }, { action: 'ArrowRight', label: 'Vekselstyring: points right (→)' }],
   turn: [{ action: 'cab:turn:left', label: DOES.turnLeft[1] }, { action: 'cab:turn:right', label: DOES.turnRight[1] }],
   camera: [{ action: 'KeyC', label: 'Speil og kamera: next camera (C)' }, { action: 'KeyC', label: 'Speil og kamera: next camera (C)' }],
+  /** The SL79's door switch: up, middle and down. */
+  doors: [
+    { action: 'doors:mode:off', label: 'Dørvelger opp: doors switched off, none opens (I)' },
+    { action: 'doors:mode:asked', label: 'Dørvelger midt: passengers open the doors they want at the stop (I, K)' },
+    { action: 'doors:mode:all', label: 'Dørvelger ned: all doors open on the platform side (K)' },
+  ],
 } as const satisfies Record<string, Stick['ways']>;
 
 export const spot = (f: Omit<Plate, 'art'>, u: number, v: number, out = 0): THREE.Matrix4 => f.m.clone().multiply(at((u - 0.5) * f.w, (0.5 - v) * f.h, out));

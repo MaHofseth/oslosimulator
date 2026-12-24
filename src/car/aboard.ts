@@ -13,13 +13,13 @@ const WALL = 0.125, GANGWAY = 0.9, NECK = 0.47; // metres: how thick the walls a
 const OUT = 1.66, IN = 1.63, STEP = 0.8;
 /** Doors this far open let people through. They take three seconds for all of it. */
 const AJAR = 0.7, DOOR_TIME = 3, SQUEEZE = 1.6;
-const ASIDE = 0.32; // how far one steps aside by oneself to get round a corner
+const ASIDE = 0.32, WIDER = 0.46; // how far one steps aside by oneself to get round a corner, and where rows of three stand out into the aisle
 
 interface Box { x0: number; x1: number; b0: number; b1: number }
 const box = (x: number, b: number, wide: number, long: number): Box => ({ x0: x - wide / 2 - SLIM, x1: x + wide / 2 + SLIM, b0: b - long / 2 - SLIM, b1: b + long / 2 + SLIM });
 /** Everything to walk round, already as much bigger as a person is wide, so that people are only points. */
 const boxes = ({ seats, sections, blocks, poles }: Plan): Box[] => [
-  ...seats.map(({ section, x, z, facing }) => box(x, sections[section].centre + z + (facing * (SEAT_DEPTH / 2 - SEAT_BACK)) / 2, SEAT_HALF * 2, SEAT_DEPTH / 2 + SEAT_BACK)),
+  ...seats.map(({ section, x, z, facing, tip }) => tip ? box(x, sections[section].centre + z, SEAT_HALF * 2, SEAT_HALF * 2) /* as if it were down: somebody may sit there */ : box(x, sections[section].centre + z + (facing * (SEAT_DEPTH / 2 - SEAT_BACK)) / 2, SEAT_HALF * 2, SEAT_DEPTH / 2 + SEAT_BACK)),
   ...blocks.map(({ x, d, wide, long }) => box(x, d, wide, long)),
   ...poles.map(({ x, d }) => box(x, d, 0.04, 0.04)),
 ];
@@ -121,7 +121,7 @@ export class Aboard {
 
   /** Moves somebody in here by so much in the world. `room` says whether they can stand somewhere outside. Returns how far they got. */
   walk(w: Somebody, mx: number, mz: number, room: (x: number, z: number, y: number) => boolean): number {
-    const { yaw } = this.at(this.x, this.back, this.spot), c = Math.cos(yaw), s = Math.sin(yaw), dx = mx * c - mz * s, db = mx * s + mz * c, { x, back } = this;
+    const { yaw, x: wx, z: wz } = this.at(this.x, this.back, this.spot), c = Math.cos(yaw), s = Math.sin(yaw), dx = mx * c - mz * s, db = mx * s + mz * c, { x, back } = this;
     this.x += this.reach(dx, 0);
     this.back += this.reach(0, db);
     // Against the corner of a seat, a pole or a door, one steps aside.
@@ -129,6 +129,9 @@ export class Aboard {
     if (Math.abs(lostB) > 1e-3 && Math.abs(lostB) > Math.abs(dx) * 0.5) this.x += this.aside(lostB, (by, on) => this.free(this.x + by, this.back + on));
     else if (Math.abs(lostX) > 1e-3 && Math.abs(lostX) > Math.abs(db) * 0.5) this.back += this.aside(lostX, (by, on) => this.free(this.x + on, this.back + by));
     const to = this.at(this.x, this.back, this.spot);
+    // On the outer side of a bend the way through the bellows is longer than it is on straight track: nobody runs there.
+    const far = Math.hypot(to.x - wx, to.z - wz), most = Math.hypot(mx, mz) * 1.2;
+    if (far > most) { const k = most / far, nx = x + (this.x - x) * k, nb = back + (this.back - back) * k; if (this.free(nx, nb)) { this.x = nx; this.back = nb; this.at(nx, nb, to); } }
     if (Math.abs(this.x) >= OUT) {
       if (room(to.x, to.z, to.y)) this.inside = false; else { this.x = Math.sign(this.x) * (OUT - 0.02); this.at(this.x, this.back, to); }
     }
@@ -147,7 +150,7 @@ export class Aboard {
   private aside(lost: number, free: (by: number, on: number) => boolean): number {
     const on = Math.sign(lost) * 0.02;
     let left = true, right = true;
-    for (let by = 0.02; by <= ASIDE; by += 0.02) {
+    for (let by = 0.02, far = this.plan.aisle ? WIDER : ASIDE; by <= far; by += 0.02) {
       if (right &&= free(by, 0)) if (free(by, on)) return Math.min(by, Math.abs(lost));
       if (left &&= free(-by, 0)) if (free(-by, on)) return -Math.min(by, Math.abs(lost));
     }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
@@ -62,8 +63,8 @@ export class Toyen implements Area {
 
   update(camera: THREE.Vector3, dt = 0, passing?: readonly Passing[]): void {
     const far = away(camera.x, camera.z), here = Math.hypot(camera.x - MIDDLE[0], camera.z - MIDDLE[1]);
-    this.group.visible = far < SIGHT[this.weather]; this.near.visible = here < CLOSE;
-    if (far < SIGHT.clear + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    this.group.visible = far < afar(SIGHT[this.weather]); this.near.visible = here < CLOSE;
+    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
     if (!this.strollers) return;
     if (here < CROWD) this.strollers.update(camera, dt, passing); else this.strollers.mesh.visible = false;
   }

@@ -94,19 +94,3 @@ function lodge(b: Model, p: Plan): void {
   b.tube([{ p: [u, top + 2.8, v], r: 0.05 }, { p: [u, top + 4.4, v], r: 0.03 }], IRON, 4); b.sign(between([u, v], [u + 0.6, v]), 0, 0.8, top + 3.7, top + 4.2, DECAL.rail, 0);
   b.prism(wide, DEEP, top + 1);
 }
-
-/** The Monolith 580 m up the axis, with the stairs it stands on and the bowl of the fountain in front. It is outside the map's terrain. */
-export function monolith(): Placed {
-  const b = new Model(), V = 581, G = 41;
-  b.lathe('stone', [0, V], [[60, G - 8], [46, G]], '#8c9468', 24); b.cap(Array.from({ length: 24 }, (_, i): [number, number] => [Math.cos((i * Math.PI) / 12) * 46, V + Math.sin((i * Math.PI) / 12) * 46]), G, '#b9b5aa');
-  const steps: [number, number][] = []; for (let i = 0; i < 8; i++) steps.push([19 - i * 1.5, G + i * 0.5], [19 - i * 1.5, G + (i + 1) * 0.5]);
-  b.lathe('stone', [0, V], [...steps, [2.6, G + 4]], '#b8b4aa', 20);
-  for (let r = 0; r < 3; r++) for (let i = 0; i < 12; i++) { const a = ((i + r * 0.5) / 12) * Math.PI * 2, q = 17 - r * 4.2, y = G + 0.5 + r * 1.4; b.egg([Math.cos(a) * q, y + 1.1, V + Math.sin(a) * q], [0.75, 1.15, 0.75], '#a9a59b', a, 6); }
-  // The column: 14 m of bodies, so never a smooth outline.
-  b.lathe('stone', [0, V], [[2.2, G + 4], [2.2, G + 5.6], [1.6, G + 5.6]], '#aeaaa0', 10);
-  b.tube(Array.from({ length: 22 }, (_, i) => { const t = i / 21, r = (1.48 - t * 0.5) * (i === 21 ? 0.55 : 1); return { p: [Math.sin(i * 2.4) * 0.12, G + 5.6 + t * 14.1, V + Math.cos(i * 2.4) * 0.12] as const, r: r * (i % 2 ? 1.06 : 0.92), r2: r * (i % 2 ? 0.94 : 1.07) }; }), '#b5b1a7', 9, 0.4);
-  // Fountain: six men under a bronze bowl. (A)
-  for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; b.tube([{ p: [Math.cos(a) * 1.6, 31.5, 431 + Math.sin(a) * 1.6], r: 0.45 }, { p: [Math.cos(a) * 2, 35.6, 431 + Math.sin(a) * 2], r: 0.4 }], '#3d4a44', 5); }
-  b.lathe('stone', [0, 431], [[1, 35.4], [4, 36], [4.6, 37], [4.2, 37]], '#3d4a44', 14);
-  return { kit: b, ...AXIS };
-}

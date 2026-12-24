@@ -1,9 +1,10 @@
 /** What the SL95 is like inside, close up. Colours from photographs, places of the small things guessed. */
 import type { Fittings } from '../old/saloon';
+import { ROOM } from './model';
 import { CEILING, HALF, HIGH, LENGTH, SL95 } from './plan';
 
 export const SL95_INSIDE: Fittings = {
-  plan: SL95, ceiling: CEILING, wall: HALF - 0.05, screens: [[0, 8.9, 2.4], [1, 16.56, 2.42], [2, LENGTH - 8.9, 2.4]],
+  plan: SL95, ceiling: CEILING, wall: HALF - 0.05, room: ROOM, screens: [[0, 8.9, 2.4], [1, 16.56, 2.42], [2, LENGTH - 8.9, 2.4]],
   colours: { cloth: '#4a5f88', thread: '#8fa6c8', aisle: '#6f6a64', mat: '#575350', button: '#2d78d6', rail: '#f2c21c', strap: '#24282b', notice: '#2c5fae' },
   extra(m, i, z) {
     const { from, to } = SL95.sections[i];

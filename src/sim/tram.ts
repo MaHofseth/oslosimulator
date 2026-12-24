@@ -1,3 +1,4 @@
+import type { DoorSwitch } from './doors';
 import type { RailView } from './types';
 
 /**
@@ -22,6 +23,7 @@ export const TRAM = {
   superBrake: 20, // m/s2, just as unreal: 2 g
   topSpeed: 70 / 3.6, // traction is cut 1 km/h above this, until the tram is back below
   doorTime: 3, // seconds the doors take to open, and to close
+  boardTime: 0.25, // seconds a stop takes for each who gets on or off, through all its doors
   drivenShare: 2 / 3, // share of weight on powered wheels: 4 of 6 axles
 };
 /** The same numbers for any type of tram. The SL18 above is the one used when nothing else is said; the older ones are in drives.ts. */
@@ -70,6 +72,8 @@ export class Tram {
   doorsOpen = false;
   /** How far open the doors are, 0 to 1. No traction until they are shut. */
   doors = 0;
+  /** The door switch, on a tram that has one (doors.ts). `doorsOpen` is then the doors released, and the switch says which open. */
+  doorSwitch?: DoorSwitch;
   passengers = 0;
   /** Wheels are spinning or sliding. */
   slipping = false;
@@ -111,7 +115,7 @@ export class Tram {
   }
 
   /** The doors take their time. */
-  moveDoors(dt: number): void { this.doors = this.doorsOpen ? Math.min(1, this.doors + dt / this.type.doorTime) : Math.max(0, this.doors - dt / this.type.doorTime); }
+  moveDoors(dt: number): void { this.doors = this.doorsOpen ? Math.min(1, this.doors + dt / this.type.doorTime) : Math.max(0, this.doors - dt / this.type.doorTime); this.doorSwitch?.step(dt, this.doorsOpen); }
 
   step(dt: number): void {
     const { type } = this;

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { insides } from '../../shade/dark';
+import { afar } from '../../reach';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
 import { DECKS } from '../decks';
@@ -29,8 +31,8 @@ export class Sinsen implements Area {
 
   update(camera: THREE.Vector3): void {
     const far = Math.hypot(camera.x - MIDDLE[0], camera.z - MIDDLE[1]) - SIZE;
-    this.group.visible = far < this.sight;
-    if (far > this.sight + MADE) return;
+    this.group.visible = far < afar(this.sight);
+    if (far > afar(this.sight) + MADE) return;
     this.work ??= this.make();
     const t0 = performance.now(); let t = t0;
     while (!this.work.next().done && performance.now() - t0 < 4) { this.took = Math.max(this.took, performance.now() - t); t = performance.now(); }
@@ -47,6 +49,6 @@ export class Sinsen implements Area {
     for (const d of DECKS) if (names.has(d.plan.name)) { drawDeck(to, d, ground); yield; }
     for (const m of this.look.meshes(to)) { this.group.add(m); yield; }
     const part = inner.part();
-    if (part) { const m = new THREE.Mesh(geometry(part), new THREE.MeshBasicMaterial({ vertexColors: true })); m.position.set(centre[0], 0, centre[1]); this.group.add(m); }
+    if (part) { const m = new THREE.Mesh(geometry(part), insides()); m.position.set(centre[0], 0, centre[1]); this.group.add(m); }
   }
 }

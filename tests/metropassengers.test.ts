@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { NetworkData } from '../src/map';
 import { autopilot } from '../src/sim/autopilot';
-import { MX3000 as DRIVE } from '../src/sim/drives';
+import { MX3000 as DRIVE, MX6 } from '../src/sim/drives';
+import { markerShift } from '../src/sim/cars';
 import { withMetro } from '../src/sim/metrolines';
 import { Network } from '../src/sim/network';
 import { Service } from '../src/sim/service';
@@ -30,8 +31,8 @@ function inside(plan: Plan, x: number, z: number): string | undefined {
 
 describe('people on the metro', () => {
 
-  it('have 128 seats and a place to stand by every door in the MX3000, all of them to be reached from every door on either side', () => {
-    expect([ways.seated, MX3000.doors.length, ways.places.length - ways.seated]).toEqual([128, 9, 36]);
+  it('have 124 seats and a place to stand by every door in the MX3000, all of them to be reached from every door on either side', () => {
+    expect([ways.seated, MX3000.doors.length, ways.places.length - ways.seated]).toEqual([124, 9, 36]);
     for (const p of ways.places) if (!p.seat) expect(inside(MX3000, p.x, p.z), `stand at ${p.x}, ${p.z}`).toBeUndefined();
     for (let door = 0; door < 9; door++) for (const side of [0, 1]) for (const way of [0, 1]) ways.ends.forEach((end, i) => {
       const path = ways.way(ways.out[door][side][way], end, 0);
@@ -97,12 +98,13 @@ describe.skipIf(!hasMap)('people on the metro\'s platforms', () => {
   it('wait all along where the train stops, on the platform', () => {
     expect(metro.length).toBeGreaterThan(80);
     for (const p of metro) {
+      if (p.twin) { expect(p.slots, 'people wait on the platform it shares, for the train out').toEqual([]); expect(metro.some((q) => q !== p && !q.twin && q.site.edge === p.site.edge && q.slots.length >= 30)).toBe(true); continue; }
       const label = `${p.site.name} #${p.site.id}`, qs = p.slots.map((s) => s.q);
       expect(p.metro, label).toBe(true);
       expect(p.slots.length, label).toBeGreaterThanOrEqual(30);
-      // From the front of the train to well into its last car: a tram's people only cover 31 m.
-      expect(Math.max(...qs) - Math.min(...qs), label).toBeGreaterThan(35);
-      expect(Math.min(...qs), label).toBeGreaterThan(p.marker - MX3000.length - 1);
+      // From the front of the train to well into its last car: a tram's people only cover 31 m. Where six cars call, along all six.
+      expect(Math.max(...qs) - Math.min(...qs), label).toBeGreaterThan(p.six ? 70 : 35);
+      expect(Math.min(...qs), label).toBeGreaterThan(p.six ? p.marker + markerShift(net, p.site, MX6) - MX6.length - 1 : p.marker - MX3000.length - 1);
       for (const s of p.slots) {
         const all = p.runs.flat(), k = Math.max(1, all.findIndex((a) => a.q >= s.q)), [a, b] = [all[k - 1], all[k] ?? all[k - 1]], f = b.q > a.q ? (s.q - a.q) / (b.q - a.q) : 0;
         expect(s.y - (a.y + (b.y - a.y) * f), label).toBeCloseTo(METRO.rise, 1);

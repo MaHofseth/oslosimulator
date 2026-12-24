@@ -14,8 +14,9 @@ export function seen(px: number, py: number, depth: number): THREE.Vector3 {
   return new THREE.Vector3(a, EYE_AT.y + b * Math.cos(TILT) - depth * Math.sin(TILT), -depth * Math.cos(TILT) - b * Math.sin(TILT));
 }
 /** Frame of a panel there, turned to face the driver. */
-function panel(px: number, py: number, depth: number): THREE.Matrix4 {
-  const p = seen(px, py, depth), n = EYE_AT.clone().sub(p).normalize(), right = new THREE.Vector3(0, 1, 0).cross(n).normalize();
+const panel = (px: number, py: number, depth: number): THREE.Matrix4 => facing(seen(px, py, depth));
+function facing(p: THREE.Vector3): THREE.Matrix4 {
+  const n = EYE_AT.clone().sub(p).normalize(), right = new THREE.Vector3(0, 1, 0).cross(n).normalize();
   return new THREE.Matrix4().makeBasis(right, n.clone().cross(right), n).setPosition(p);
 }
 
@@ -35,7 +36,8 @@ export const FACES = {
   shelf: { m: right.clone().multiply(at(-0.02, -0.146, 0.004, -0.72)).multiply(at(0, -0.078, 0)), w: 0.37, h: 0.15, outline: [[0, 0.06], [0.04, 0], [1, 0], [0.99, 0.62], [0.83, 1], [0.24, 1], [0, 0.22]], round: 0.008, art: [1166, 750, 740, 300] },
   /** The flat part of the left module, beside the driver. Level, with forward towards the top of the page. */
   desk: { m: at(BOARD.x, BOARD.y, BOARD.z, -Math.PI / 2), w: 0.48, h: 0.84, outline: [[0.04, 0.345], [0.77, 0.024], [0.92, 0.05], [0.99, 0.17], [0.99, 0.99], [0.02, 0.99]], round: 0.012, art: [0, 690, 520, 910] },
-  radio: { m: panel(-70, 462, 0.69), w: 0.27, h: 0.2, outline: [[0, 0.06], [0.06, 0], [1, 0], [1, 1], [0, 1]], round: 0.018, art: [530, 690, 540, 400] },
+  /** The radio stands by itself in front of the side window, beside the rest for the arm: turned to the driver, its front edge a hand's breadth behind the left module. */
+  radio: { m: facing(new THREE.Vector3(-0.885, 1.835, -0.29)), w: 0.35, h: 0.26, outline: [[0.015, 0.05], [0.25, 0.012], [0.5, 0], [0.75, 0.012], [0.985, 0.05], [1, 1], [0, 1]], round: 0.028, art: [530, 690, 540, 400] },
 } satisfies Record<string, Face>;
 // The mirror screen stays centred where `right` was first aimed, though the module runs on past it.
 FACES.right.m = right.clone().multiply(at(0.16, 0, 0));
@@ -122,7 +124,7 @@ export const SCREENS = {
   dial: { m: spot(FACES.centre, 0.175, 0.292, 0.0012), w: 0.126, h: 0.126 },
   mirror: { m: right.clone().multiply(at(0.006, 0.004, 0.0012)), w: 0.35, h: 0.2625 },
   times: { m: spot(FACES.right, 0.775, 0.51, 0.0012).multiply(at(0, 0, 0, 0, 0, -0.04)), w: 0.225, h: 0.148 },
-  tetra: { m: spot(FACES.radio, 0.5, 0.5, 0.0012), w: 0.2, h: 0.1333 },
+  tetra: { m: spot(FACES.radio, 0.5, 0.5, 0.0012), w: 0.255, h: 0.17 },
 };
 /** Touch keys along the bottom of the main screen: action, legend, tooltip. */
 export const KEYS: [action: string, legend: string, label: string][] = [

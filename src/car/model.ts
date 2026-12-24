@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { under } from '../shade/under';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Shapes } from '../world/traffic/models';
 import { ARCH, AXLES, BOTTOM, BROW, COWL, end, FRONT, HUB, patch, REAR, shell, side, surround, top, WHEEL, wells } from './body';
@@ -97,7 +98,7 @@ export class CarModel {
     this.map.repeat.y = 0.71; this.map.offset.y = 0.06; // a square picture on a wide screen
     this.cabin(paint, dull);
     this.body.add(this.outside, this.inside);
-    this.group.add(this.body, this.wheels);
+    this.group.add(this.body, this.wheels, under(1.9, 5));
   }
 
   /** What the driver sees: dashboard, wheel, pillars, doors, and the bonnet through the windscreen. */
@@ -207,7 +208,7 @@ export class CarModel {
     const c = this.cluster.getContext('2d')!, font = (w: number, s: number) => { c.font = `${w} ${s}px "Helvetica Neue", Arial, sans-serif`; };
     c.fillStyle = '#07090b'; c.fillRect(0, 0, 384, 160);
     const arc = (to: number, color: string) => { c.strokeStyle = color; c.lineWidth = 9; c.beginPath(); c.arc(82, 88, 62, 2.4, 2.4 + to * 4.62); c.stroke(); };
-    arc(1, '#232b30'); arc(Math.min(1, kmh / 200), '#f0692b');
+    arc(1, '#232b30'); arc(Math.min(1, kmh / 350), '#f0692b');
     c.strokeStyle = '#66737b'; c.lineWidth = 2;
     for (let v = 0; v <= 200; v += 20) { const a = 2.4 + (v / 200) * 4.62; c.beginPath(); c.moveTo(82 + Math.cos(a) * 51, 88 + Math.sin(a) * 51); c.lineTo(82 + Math.cos(a) * 45, 88 + Math.sin(a) * 45); c.stroke(); }
     c.textAlign = 'center'; c.fillStyle = '#f3f6f7'; font(600, 46); c.fillText(String(kmh), 82, 100);

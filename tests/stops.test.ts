@@ -23,8 +23,10 @@ describe('stops', () => {
     // At Disen's turning loop the tracks merge right where the tram stops.
     expect(without((p) => p.items.some((i) => i.kind === 'marker' && Math.abs(i.q - p.marker) < 0.01)).filter((n) => !/^Disen/.test(n)), 'marker not at s').toEqual([]);
     expect(without((p) => p.items.some((i) => i.kind === 'marker' && p.marker - i.q < 6)), 'no marker').toEqual([]);
-    expect(without((p) => p.items.some((i) => i.kind === 'shelter' || i.kind === 'column')), 'no name').toEqual([]);
-    expect(without((p) => p.slots.length >= 6), 'no room for passengers').toEqual([]);
+    // Two ways along one track share a platform (Sognsvann), and what stands on it: the name is on the one that is built.
+    const built = (p: (typeof platforms)[number]) => (p.twin ? platforms.find((q) => q !== p && !q.twin && q.site.edge === p.site.edge && q.site.name === p.site.name)! : p);
+    expect(without((p) => built(p).items.some((i) => i.kind === 'shelter' || i.kind === 'column')), 'no name').toEqual([]);
+    expect(without((p) => built(p).slots.length >= 6), 'no room for passengers').toEqual([]);
   });
 
   it('serves every stop of every line in both directions', () => {
@@ -63,17 +65,23 @@ describe('stops', () => {
     // Places the rigid sections of the SL18 the way src/vehicle.ts does, at many positions along the stop's own edge.
     const sections = [[0, 7.23, 5.27], [15.085, 19.081, 17.083], [26.936, 34.166, 28.896]], pivots = [[7.595, 14.72], [19.446, 26.571]], bad = new Set<string>();
     const nose = [[0, 0.1], [0.1, 0.58], [0.25, 0.8], [0.5, 0.94], [0.75, 1.03], [1, 1.1], [1.33, 1.2], [1.75, 1.25], [2.25, 1.31]];
+    const blunt: string[] = [];
     for (const p of platforms) {
       const e = net.edges[p.site.edge], n = e.y.length, dir = p.site.dir;
       const at = (d: number): [number, number] | undefined => { const k = (d / e.length) * (n - 1), i = Math.min(n - 2, Math.floor(k)), f = k - i; return d < 0 || d > e.length ? undefined : [e.p[i * 2] + (e.p[i * 2 + 2] - e.p[i * 2]) * f, e.p[i * 2 + 1] + (e.p[i * 2 + 3] - e.p[i * 2 + 1]) * f]; };
       const edge = p.runs.map((r) => r.map((s) => [s.x + s.nx * s.e, s.z + s.nz * s.e]));
-      const hit = (x: number, z: number, part: string) => { for (const r of edge) for (let i = 1; i < r.length; i++) {
+      // A place that counts lies within 1 m of a piece of the edge, so pieces whose box is 2 m away from it are passed over.
+      const boxes = edge.map((r) => r.map((q, i) => (i ? [Math.min(q[0], r[i - 1][0]) - 2, Math.max(q[0], r[i - 1][0]) + 2, Math.min(q[1], r[i - 1][1]) - 2, Math.max(q[1], r[i - 1][1]) + 2] : [])));
+      const hit = (x: number, z: number, part: string) => { for (let k = 0; k < edge.length; k++) for (let i = 1, r = edge[k]; i < r.length; i++) {
+        const box = boxes[k][i]; if (x < box[0] || x > box[1] || z < box[2] || z > box[3]) continue;
         // Outside means beyond the edge line, on the platform side.
         const [ax, az] = r[i - 1], bx = r[i][0] - ax, bz = r[i][1] - az, l = Math.hypot(bx, bz), t = ((x - ax) * bx + (z - az) * bz) / l, over = (((z - az) * bx - (x - ax) * bz) / l) * p.site.side;
         if (t >= 0 && t <= l && over > -0.02 && over < 1) bad.add(`${label(p.site.id)}: ${part} ${over.toFixed(2)} m over the edge`);
       } };
       const [a, b] = dir === 1 ? [p.site.from, p.site.to + 35] : [p.site.from - 35, p.site.to];
-      for (let front = Math.max(0, a); front <= Math.min(e.length, b); front += 0.5) {
+      // With buffers behind it the whole tram is in front of them: tracks 3 and 4 at Bekkestua, whose floor goes on behind the buffers.
+      const behind = e.metro && !e.third && net.nodes[dir === 1 ? e.a : e.b].buffers ? 34.166 : 0; if (behind) blunt.push(p.site.name);
+      for (let front = Math.max(dir === 1 ? behind : 0, a); front <= Math.min(e.length - (dir === 1 ? 0 : behind), b); front += 0.5) {
         const bodies = sections.map(([a, b, c]) => {
           const u = at(front - dir * (c - 0.92)), v = at(front - dir * (c + 0.92));
           if (!u || !v) return undefined;
@@ -91,6 +99,7 @@ describe('stops', () => {
         });
       }
     }
+    expect(blunt).toEqual(['Bekkestua', 'Bekkestua']);
     expect([...bad]).toEqual([]);
   });
 

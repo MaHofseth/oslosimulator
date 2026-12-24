@@ -8,12 +8,12 @@ export interface Drive {
 
 export const IDLE_RPM = 820, TOP_RPM = 4200;
 const ROUND = 60 / (2 * Math.PI * 0.335); // turns of a wheel per minute, at 1 m/s
-const GEARS = [15, 9, 6, 4.4, 3.4, 2.7, 2.2], REVERSE = 14;
+const GEARS = [15, 9, 6, 4.4, 3.4, 2.7, 2.2, 1.75, 1.4], REVERSE = 14;
 const CRANK = 0.75, SHIFT = 0.2, REST = 0.45; // seconds: the starter, a change of gear, and the least time between two
 
 export class Engine {
   rpm = 0;
-  /** 1 to 7, or -1 in reverse. */
+  /** 1 to 9, or -1 in reverse. */
   gear = 1;
   /** How hard it pulls, 0 to 1. */
   load = 0;

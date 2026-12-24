@@ -9,7 +9,7 @@ import { Works, type Plan } from '../karljohan/kit';
 import { face, walls as sides } from '../../jernbanetorget/kit';
 import { GLASS as PANE } from '../karljohansgate/textures';
 import { railY, type Height } from './ground';
-import { BACK, EDGE, END, FROM, KERB, STATION, STEPS, STONES, TO, at, floor, rails, track, yard } from './plan';
+import { BACK, EDGE, END, FROM, KERB, STATION, STEPS, STONES, TO, TUNNEL, at, floor, rails, track, yard } from './plan';
 
 /*
  * The underground station behind Majorstuhuset, in its own frame: u is metres along the tracks from the portals, v to the left of the
@@ -60,13 +60,19 @@ const UP = 3.15, THICK = 0.34;
 /** Walls, portals and stairs. */
 export function walls(b: Yard): void {
   const bed = (s: number): number => rails(s) - STONES - 0.1;
-  // The portals under Majorstuhuset, with a dark stretch of tunnel behind.
-  const top = floor(0), west = EDGE.west - 0.35, east = EDGE.east + 0.35, sill = rails(0) - 0.3;
-  b.cube(-0.5, west, 0, -5.1, sill, top + 0.5, CONCRETE); b.cube(-0.5, 6, 0, east, sill, top + 0.5, CONCRETE); b.cube(-0.5, -0.6, 0, 0.9, sill, top - 0.7, CONCRETE); b.cube(-0.5, -5.1, 0, 6, top - 0.75, top + 0.5, CONCRETE); b.cube(-0.6, west, 0.06, east, top + 0.5, top + 0.62, DARK);
-  b.cube(-12, -5.2, -0.5, 6.1, top - 0.45, top - 0.2, '#3a3836', 0.7); for (const d of [-5.2, 5.95]) b.cube(-12, d, -0.5, d + 0.15, sill, top - 0.4, '#4a4744', 0.6);
-  b.cube(-8.1, -5.1, -8, 6, sill, top - 0.4, '#0d0d0e', 0.3); b.stop(-0.3, west, -0.3, east, top - 0.4, top + 1.3); b.fence([[-0.25, west], [-0.25, east]], () => top + 0.6, 0.9, RED);
-  // The open cutting between them and the platforms.
-  for (const [d0, d1] of [[west, EDGE.west], [EDGE.east, east]]) { b.beam(0, FROM, d0, d1, bed, (s) => floor(s) + 0.35, CONCRETE, 4); const d = (d0 + d1) / 2; b.fence([[0, d], [12, d], [24, d], [FROM, d]], (s) => floor(s) + 0.35, 0.95, RED); }
+  // The portals under Majorstuhuset, and the tunnel behind them under the square as far as the map's own begins (TUNNEL): low, its roof
+  // just under the square, but high enough for a train (3.9 m over the rails at the portal), and its walls clear of its sides.
+  const top = floor(0), west = EDGE.west - 0.35, east = EDGE.east + 0.35, sill = rails(0) - 0.3, lid = top - 0.08, jamb = EDGE.west - 0.12;
+  b.cube(-0.5, west, 0, jamb, sill, top + 0.5, CONCRETE); b.cube(-0.5, 6, 0, east, sill, top + 0.5, CONCRETE); b.cube(-0.5, -0.6, 0, 0.9, sill, lid, CONCRETE); b.cube(-0.5, jamb, 0, 6, lid, top + 0.5, CONCRETE); b.cube(-0.6, west, 0.06, east, top + 0.5, top + 0.62, DARK);
+  b.cube(TUNNEL.s, jamb, -0.5, 6.45, lid - 0.04, lid + 0.05, '#3a3836', 0.7); // CLEAN2: no lower than the portal, as the rails rise to it
+  for (const d of [jamb - 0.15, 6.3]) b.beam(TUNNEL.s, -0.5, d, d + 0.15, (s) => rails(s) - 0.6, () => lid, '#4a4744', 8, 'stone', 0.6); // its walls down to its floor; the track out of town bends away from the middle
+  // Where it meets the map's tunnel, higher and with its walls at other places: a frame closes what lies between the two.
+  const [l, r] = TUNNEL.walls, edge = TUNNEL.s;
+  b.cube(edge - 0.3, jamb - 0.15, edge, r + 0.2, lid - 0.1, TUNNEL.roof, '#3a3836', 0.7); b.cube(edge - 0.3, jamb - 0.15, edge, l + 0.1, rails(edge) - 0.6, TUNNEL.roof, '#4a4744', 0.6); b.cube(edge - 0.3, 6.3, edge, r + 0.2, rails(edge) - 0.6, TUNNEL.roof, '#4a4744', 0.6);
+  b.beam(TUNNEL.s - 0.3, 0, jamb - 0.15, 6.45, (s) => rails(s) - 0.6, (s) => rails(s) - 0.21, '#5f5a52', 8); // its floor
+  b.stop(-0.3, west, -0.3, east, lid, top + 1.3); b.fence([[-0.25, west], [-0.25, east]], () => top + 0.6, 0.9, RED);
+  // The open cutting between them and the platforms, its western wall a little back from the edge of the platform, clear of the trains.
+  for (const [d0, d1] of [[west, jamb], [EDGE.east, east]]) { b.beam(0, FROM, d0, d1, bed, (s) => floor(s) + 0.35, CONCRETE, 4); const d = (d0 + d1) / 2; b.fence([[0, d], [12, d], [24, d], [FROM, d]], (s) => floor(s) + 0.35, 0.95, RED); }
   // The sides of the platforms, set back a little under their edges.
   b.beam(FROM, TO, EDGE.west - 0.3, EDGE.west - 0.06, bed, (s) => floor(s) - 0.03, DARK, 24); b.beam(FROM, TO, EDGE.east + 0.06, EDGE.east + 0.3, bed, (s) => floor(s) - 0.03, DARK, 24);
   for (const [d, e] of [[EDGE.west - 0.3, EDGE.west], [EDGE.east, EDGE.east + 0.3]]) b.beam(FROM, TO, d, e, (s) => floor(s) - 0.2, (s) => floor(s) - 0.012, CONCRETE, 24);
@@ -144,7 +150,7 @@ export function houses(b: Yard): void {
 
 /** Tracks and the footbridge, in world coordinates. */
 export function tracks(land: Height): Deck[] { return [0, 1].map((n) => { const s: number[] = []; for (let q = -40; q < END; q += 8) s.push(q); s.push(END); return line(`Majorstuen ${n}`, s.map((q) => [...at(q, track(n as 0 | 1, q)), railY(q, n as 0 | 1, land)])); }); }
-export function lay(to: Steel, decks: readonly Deck[]): void { decks.forEach((d, n) => rail(to, d, { third: (s) => (s - 40 > FROM - 3 && s - 40 < TO + 3 ? (n ? -1 : 1) : n ? 1 : -1), from: 33, bank: 0, half: 0.1 })); }
+export function lay(to: Steel, decks: readonly Deck[]): void { decks.forEach((d, n) => rail(to, d, { third: (s) => (s - 40 > FROM - 3 && s - 40 < TO + 3 ? (n ? -1 : 1) : n ? 1 : -1), bank: 0, half: 0.1 })); }
 
 /** The bridge and its stairs, with treads on the two that are steep. */
 export function bridge(to: Steel, decks: readonly Deck[], ground: Height): void {

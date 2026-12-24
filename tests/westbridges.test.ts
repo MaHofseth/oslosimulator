@@ -74,11 +74,15 @@ describe('under the bridges', () => {
   });
   it('keeps the square at Jar over the roof of the tracks, with room for the wire under it and under Jar bru', () => {
     let inside = 0, under = 0;
-    for (const i of [343, 344, 346, 347]) for (const p of points(net.edges[i])) {
+    // Kolsåsbanen's tracks under it: the metro's since line 3 is laid (tests/metrowest.test.ts), with a third rail, so the wire's room is
+    // asked only of track that has one.
+    const jar = net.edges.flatMap((e, i) => (e.metro && points(e).some((p) => JAR_CUT.deck.find(p.x, p.z)) ? [i] : []));
+    expect(jar.length).toBeGreaterThanOrEqual(2);
+    for (const i of jar) for (const p of points(net.edges[i])) {
       const f = JAR_CUT.deck.find(p.x, p.z); if (!f) continue;
       const r = roof(p.x, p.z, p.y + 1), a = net.edges[i].p, k = Math.min(p.k + 1, net.edges[i].y.length - 1), j = Math.max(0, k - 1), l = Math.hypot(a[2 * k] - a[2 * j], a[2 * k + 1] - a[2 * j + 1]);
       const wire = wireOver({ x: p.x, y: p.y, z: p.z, dx: (a[2 * k] - a[2 * j]) / l, dz: (a[2 * k + 1] - a[2 * j + 1]) / l });
-      if (r !== undefined) { under++; expect(r - p.y, `at ${p.x}, ${p.z}`).toBeGreaterThan(4.9); expect(wire, `at ${p.x}, ${p.z}`).toBeGreaterThan(4.85); expect(wire).toBeLessThan(r - p.y); }
+      if (r !== undefined) { under++; expect(r - p.y, `at ${p.x}, ${p.z}`).toBeGreaterThan(4.9); if (!net.edges[i].third) { expect(wire, `at ${p.x}, ${p.z}`).toBeGreaterThan(4.85); expect(wire).toBeLessThan(r - p.y); } }
       if (JAR_CUT.covers(f.s)) { inside++; expect(r, `roof at ${p.x}, ${p.z}`).toBeDefined(); for (const o of [-4.2, 0, 4.2]) { const q = JAR_CUT.deck.at(f.s), x = q.x - q.dz * o, z = q.z + q.dx * o; expect(height(x, z) - (q.y + JAR_CUT.plan.clear + 0.06), `land at ${x}, ${z}`).toBeGreaterThan(0.05); } }
     }
     expect(inside).toBeGreaterThan(40); expect(under).toBeGreaterThan(inside);

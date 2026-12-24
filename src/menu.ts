@@ -1,13 +1,15 @@
 import { bases, type Base } from './car/bases';
 import type { NetworkData } from './map';
 import { ACCENT, color, esc, METRO, NetworkMap, onColor } from './menumap';
-import { nameOf, VEHICLES, vehicleOf, type Choosable, type Livery } from './livery';
+import { nameOf, typeOf, VEHICLES, vehicleOf, type Choosable, type Livery } from './livery';
 import { GRAPHICS, type Graphics } from './frames';
-import { CLOSED, along, baseAt, board, drive, lineOf, metroLine, metroLineOf, metroOf, modeOf, onMetro, pickStop, railOf, restore, ride, siteOf, startIndex, startsOf, tramLine, tramLines, turn, type CarShift, type Start } from './pick';
+import { CLOSED, along, baseAt, board, boardsFrom, drive, lineOf, metroLine, metroLineOf, metroOf, modeOf, onMetro, pickStop, railOf, restore, ride, siteOf, startIndex, startsOf, tramLine, tramLines, turn, type CarShift, type Start } from './pick';
 import { Network } from './sim/network';
 import { places, type Place, type Platform } from './sim/travel';
 import type { Mode } from './sim/types';
 import type { Weather } from './sim/tram';
+import { carsFor, type Cars } from './sim/cars';
+import { REACHES, reachOf, type Reach } from './reach';
 
 export { color, onColor, pairs } from './menumap';
 export type { CarShift } from './pick';
@@ -29,7 +31,11 @@ const CLOSED_NOTE = 'Closed in real life, open here';
 const STORE = 'oslo-tram-sim.choice';
 
 /** What is picked now. The vehicle is the tram, unless `what` is the car. `last` is what the tram was to do, for coming back to it from the car. */
-interface Choice extends Start { weather: Weather; time: Time; tram: Livery; last: string; graphics: Graphics; fov: number }
+interface Choice extends Start { weather: Weather; time: Time; tram: Livery; last: string; graphics: Graphics; fov: number; reach: Reach; /** The MX3000 as one unit or two: what the player would like, where six fit. */ cars: Cars }
+/** The two lengths of MX3000 to choose from. */
+const CARS: [Cars, string][] = [[3, '3 cars'], [6, '6 cars']];
+/** The cars last chosen, from what was saved with the rest of the choice: six unless it was three, as most of the metro's lines run six. */
+export const savedCars = (saved: { cars?: unknown }): Cars => (saved.cars === 3 ? 3 : 6);
 /** The field of view the player may choose, in degrees from top to bottom of the cab view; the other views widen or narrow with it. */
 export const VIEW = { min: 55, max: 100, normal: 72 } as const;
 /** The two pages: the vehicle, and then where to take it. */
@@ -47,6 +53,7 @@ export class Menu {
     ['X', 'Coast'],
     ['Shift', 'Super boost while held. With the brake: super brake'],
     ['D', 'Open or close the doors'],
+    ['I, K', 'The SL79\'s door switch up or down: up the doors are off, in the middle passengers open the doors they want, down all open'],
     ['Space', 'Emergency brake. Space again pulls the button back up, also while still rolling'],
     ['← / →', 'Set the points'],
     ['R', 'Change ends (free roam)'],
@@ -86,14 +93,16 @@ export class Menu {
     ['Esc', 'Pause, then Esc again for the menu'],
   ];
 
-  onStart: (mode: Mode | CarShift, weather: Weather, tram: Livery) => void = () => {};
+  onStart: (mode: Mode | CarShift, weather: Weather, tram: Livery, cars: Cars) => void = () => {};
   /** These fire on every change and when the menu opens. */
   onWeather: (w: Weather) => void = () => {};
   onTime: (dark: number) => void = () => {};
   onGraphics: (g: Graphics) => void = () => {};
   onView: (fov: number) => void = () => {};
+  /** How far the world is drawn. */
+  onReach: (r: Reach) => void = () => {};
   /** Another vehicle stands in the showroom. */
-  onVehicle: (id: Choosable) => void = () => {};
+  onVehicle: (id: Choosable, cars: Cars) => void = () => {};
   /** Fires when one page gives way to the other. */
   onPage: (page: Page, dark: number) => void = () => {};
   /** Fires when anything about where or what to drive is picked, and when the menu opens. */
@@ -138,7 +147,7 @@ export class Menu {
     this.choices = this.root.querySelector('.choices')!;
     this.map = new NetworkMap(net, this.stops, this.stations, this.bases, this.root.querySelector('.map')!);
 
-    this.garage.addEventListener('change', (e) => { const { name, value } = e.target as HTMLInputElement; this.take(name === 'skin' ? value as Choosable : this.worn.get(value) ?? VEHICLES.find((v) => v.id === value)!.skins[0].id); });
+    this.garage.addEventListener('change', (e) => { const { name, value } = e.target as HTMLInputElement; if (name === 'cars') { this.choice.cars = Number(value) as Cars; this.refresh(false); this.onVehicle(this.vehicle, this.choice.cars); return; } this.take(name === 'skin' ? value as Choosable : this.worn.get(value) ?? VEHICLES.find((v) => v.id === value)!.skins[0].id); });
     this.garage.addEventListener('submit', (e) => { e.preventDefault(); this.turnTo('drive'); });
     this.garage.addEventListener('dblclick', (e) => { if ((e.target as Element).closest('.card')) this.turnTo('drive'); });
     this.form.querySelector('.back')!.addEventListener('click', () => this.turnTo('vehicle'));
@@ -170,6 +179,7 @@ export class Menu {
     this.onWeather(this.choice.weather);
     this.onGraphics(this.choice.graphics);
     this.onView(this.choice.fov);
+    this.onReach(this.choice.reach);
     this.onChoice(this.mode());
   }
 
@@ -179,7 +189,7 @@ export class Menu {
     this.garage.hidden = page !== 'vehicle'; this.form.hidden = page !== 'drive';
     this.root.scrollTop = this.choices.scrollTop = 0;
     this.onPage(page, DARK[this.choice.time]);
-    if (page === 'vehicle') { this.onVehicle(this.vehicle); this.garage.querySelector<HTMLElement>('.cards :checked')?.focus({ preventScroll: true }); return; }
+    if (page === 'vehicle') { this.onVehicle(this.vehicle, this.choice.cars); this.garage.querySelector<HTMLElement>('.cards :checked')?.focus({ preventScroll: true }); return; }
     const thumb = this.form.querySelector<HTMLCanvasElement>('.chosen canvas')!, from = this.garage.querySelector<HTMLCanvasElement>(`.skins canvas[data-of="${this.vehicle}"]`)!;
     thumb.width = 104 * Math.min(2, Math.ceil(devicePixelRatio)); thumb.height = thumb.width / 2;
     const c = thumb.getContext('2d')!;
@@ -195,7 +205,7 @@ export class Menu {
     if (c.what !== 'car') c.last = c.what;
     if (id !== 'car') c.tram = id;
     this.pick({ ...board(this.net, c, id === 'car', c.last), metro: to === was ? c.metro : railOf(to, c.metro) });
-    this.onVehicle(id);
+    this.onVehicle(id, c.cars);
   }
 
   hide(): void { this.root.hidden = true; }
@@ -211,10 +221,12 @@ export class Menu {
   private start(): void {
     if (this.busyText) return;
     try { localStorage.setItem(STORE, JSON.stringify({ ...this.choice, stop: siteOf(this.net, this.choice.site)?.name, hall: siteOf(this.net, this.choice.station)?.name })); } catch { /* private browsing: just not remembered */ }
-    this.onStart(this.mode(), this.choice.weather, this.choice.tram);
+    this.onStart(this.mode(), this.choice.weather, this.choice.tram, this.choice.cars);
   }
 
-  private mode(): Mode | CarShift { return modeOf(this.net, this.bases, this.choice); }
+  private mode(): Mode | CarShift { return modeOf(this.net, this.bases, this.choice, this.right); }
+  /** Whether the tram chosen has doors on its right only. */
+  private get right(): boolean { return typeOf(this.choice.tram) === 'sl79'; }
 
   private pick(to: Start): void { Object.assign(this.choice, to); this.refresh(true); }
 
@@ -235,7 +247,9 @@ export class Menu {
       time: TIMES.find(([t]) => t === saved.time)?.[0] ?? 'day',
       graphics: GRAPHICS.find(([g]) => g === saved.graphics)?.[0] ?? 'balanced',
       fov: typeof saved.fov === 'number' && saved.fov >= VIEW.min && saved.fov <= VIEW.max ? Math.round(saved.fov) : VIEW.normal,
+      reach: reachOf(saved.reach),
       tram: VEHICLES.flatMap((v) => v.skins.map((s) => s.id)).find((id): id is Livery => id !== 'car' && id === saved.tram) ?? 'standard',
+      cars: savedCars(saved),
     };
   }
 
@@ -253,6 +267,7 @@ export class Menu {
     else if (name === 'time') this.onTime(DARK[c.time = value as Time]);
     else if (name === 'graphics') this.onGraphics(c.graphics = value as Graphics);
     else if (name === 'fov') { this.onView(c.fov = Number(value)); this.viewed(); }
+    else if (name === 'reach') this.onReach(c.reach = value as Reach);
     else if (name === 'rail') this.pick({ ...c, metro: value === 'metro' });
     else if (name === 'roam') this.pick(ride(this.net, c, value === 'metro' ? 'free' : value));
     else if (name === 'site') this.pick(metroOf(this.net, c) ? { ...c, station: Number(value) } : { ...c, site: Number(value) });
@@ -285,6 +300,7 @@ export class Menu {
       <div class="about"><h2></h2></div>
       <div class="cards" role="radiogroup" aria-label="Vehicle">${cards.join('')}</div>
       <div class="skins" role="radiogroup" aria-label="Paint">${skins.join('')}</div>
+      <div class="skins cars" role="radiogroup" aria-label="Cars" hidden>${CARS.map(([n, text]) => `<label class="card"><input type="radio" name="cars" value="${n}"><span>${text}</span></label>`).join('')}</div>
       <div class="start"><button class="go">Select</button></div>
     </form>
     <form class="trip" hidden>
@@ -295,7 +311,7 @@ export class Menu {
         ${metro ? `<div class="what metro" role="radiogroup" aria-label="Metro line or free roam">${tbane.join('')}</div>` : ''}
         <div><p class="from"><label for="from-where"></label><select id="from-where"></select></p>
           <div class="seg where" role="radiogroup"></div><p class="tip-map">Or click a stop on the map.</p></div>
-        <div class="settings">${setting('Time', 'time', TIMES)}${setting('Weather', 'weather', WEATHER)}${setting('Graphics', 'graphics', GRAPHICS)}
+        <div class="settings">${setting('Time', 'time', TIMES)}${setting('Weather', 'weather', WEATHER)}${setting('Graphics', 'graphics', GRAPHICS)}${setting('Distance', 'reach', REACHES)}
           <div class="setting view"><span>View</span><div class="slider"><input type="range" name="fov" min="${VIEW.min}" max="${VIEW.max}" step="1" aria-label="Field of view"><output></output></div></div></div>
       </div>
       <div class="map"></div>
@@ -315,7 +331,7 @@ export class Menu {
     const leads = ({ site, towards, lines }: Platform) => (towards.length ? option('site', site.id, 'Towards', listed(towards), '') : option('site', site.id, 'End of line', listed(lines), ''));
     const platforms = !line && !car ? (metro ? this.stations : this.stops).find((p) => p.name === site?.name)?.platforms : undefined, where = this.form.querySelector<HTMLElement>('.where')!;
     const offer = line
-      ? line.dirs.map((d, i) => { const at = along(this.net, d), from = startIndex(this.net, d, metro ? c.station : c.site); return option('dir', i, '', `To ${d.to}`, `${((at.at(-1)! - at[from]) / 1000).toFixed(1)} km, ${at.length - from} stops`); }).join('')
+      ? line.dirs.map((d, i) => { const at = along(this.net, d), from = boardsFrom(this.net, d, startIndex(this.net, d, metro ? c.station : c.site), !metro && this.right); return option('dir', i, '', `To ${d.to}`, `${((at.at(-1)! - at[from]) / 1000).toFixed(1)} km, ${at.length - from} stops`); }).join('')
       : platforms ? platforms.map(leads).join('')
       : car ? this.bases.map((b) => option('base', b.id, '', b.name.replace(/ trikkebase$/, ''), '')).join('')
       : this.net.depots.map((d) => option('depot', d.id, 'From', d.name, '')).join('');
@@ -328,17 +344,22 @@ export class Menu {
     const keys = this.list.querySelector('dl')!, list = car ? Menu.carControls : Menu.controls;
     keys.innerHTML = list.map(([k, d]) => `<dt>${esc(k)}</dt><dd>${esc(d)}</dd>`).join('');
     const base = car ? baseAt(this.net, this.bases, c)?.id ?? '' : c.base;
-    for (const [name, value] of Object.entries({ what: c.what, rail: metro ? 'metro' : 'tram', roam: metro && line ? line.id : 'metro', dir: way, depot: c.depot, base, site: at, weather: c.weather, time: c.time, graphics: c.graphics, vehicle: vehicleOf(this.vehicle).id, skin: this.vehicle })) {
+    for (const [name, value] of Object.entries({ what: c.what, rail: metro ? 'metro' : 'tram', roam: metro && line ? line.id : 'metro', dir: way, depot: c.depot, base, site: at, weather: c.weather, time: c.time, graphics: c.graphics, reach: c.reach, vehicle: vehicleOf(this.vehicle).id, skin: this.vehicle, cars: c.cars })) {
       for (const input of this.root.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)) input.checked = input.value === String(value);
     }
     this.places(base); this.viewed();
     const { id, skins, note } = vehicleOf(this.vehicle), only = skins.length < 2;
     this.worn.set(id, this.vehicle);
     const about = this.garage.querySelector('.about h2')!; // the note only there: the panel beside the map has no room for it
-    about.textContent = this.form.querySelector('.chosen h2')!.textContent = nameOf(this.vehicle);
+    about.textContent = nameOf(this.vehicle);
+    // The MX3000 comes as one unit or two: the choice stands in the place of its one paint. Beside the map, the cars it will have.
+    const mx = id === 'mx3000', mode = this.mode(), cars = mx && mode.kind !== 'car' ? carsFor(this.net, mode, c.cars).cars : 3;
+    this.form.querySelector('.chosen h2')!.textContent = mx ? `${nameOf(this.vehicle)}, ${cars} cars` : nameOf(this.vehicle);
+    this.garage.querySelector<HTMLElement>('.cars')!.hidden = !mx;
     if (note) about.append(Object.assign(document.createElement('small'), { textContent: note }));
     const row = this.garage.querySelector<HTMLElement>('.skins')!;
     row.classList.toggle('only', only); // keeps its place, or the rest would jump
+    row.hidden = mx && only; // or the choice of cars takes it
     for (const el of row.querySelectorAll<HTMLElement>('.card')) el.hidden = el.dataset.for !== id;
     this.form.dataset.for = car ? 'car' : line ? 'line' : 'free';
     this.form.dataset.rail = metro ? 'metro' : 'tram';
@@ -356,7 +377,7 @@ export class Menu {
     const option = ([value, text]: [string, string]) => `<option value="${esc(value)}">${esc(text)}</option>`, named = stops.map((s): [string, string] => [`stop:${s}`, s]);
     const html = homes.length ? `<optgroup label="${car ? 'Bases' : 'Depots'}">${homes.map(option).join('')}</optgroup><optgroup label="Stops">${named.map(option).join('')}</optgroup>` : named.map(option).join('');
     if (html !== this.listed) select.innerHTML = this.listed = html;
-    select.value = line ? `stop:${stops[startIndex(this.net, line.dirs[metro ? c.tdir : c.dir], metro ? c.station : c.site)]}` : car ? (homes.some(([v]) => v === `base:${base}`) ? `base:${base}` : `stop:${name ?? this.place()}`) : name ? `stop:${name}` : `depot:${c.depot}`;
+    select.value = line ? `stop:${this.place()}` : car ? (homes.some(([v]) => v === `base:${base}`) ? `base:${base}` : `stop:${name ?? this.place()}`) : name ? `stop:${name}` : `depot:${c.depot}`;
     this.form.querySelector('.from label')!.textContent = car ? 'Drop in at' : 'Start at';
   }
 

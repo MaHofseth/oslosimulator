@@ -19,6 +19,12 @@ export interface CutPlan {
   flush?: readonly (readonly [side: -1 | 1, from: number, to: number])[];
   /** Stretches where there is no wall on a side, as the land beside it is about as low, or another cutting goes on there. */
   none?: readonly (readonly [side: -1 | 1, from: number, to: number])[];
+  /** Where it goes on past the end of its line as tubes that others draw: from where to where to the side each of them lies. The wall there is open for them. */
+  on?: readonly (readonly [from: number, to: number])[];
+  /** Where the tracks in it lie at different heights: how much higher than the line the floor is in the middle `s` metres along, and how much it climbs a metre to the right. */
+  lean?: (s: number) => readonly [up: number, slope: number];
+  /** How high what closes its ends may stand at a place, where a track runs through: the trains go close over it. */
+  low?: (x: number, z: number) => number;
   /** What stands on top of the walls (bars). */
   rail?: Rail;
   /** For a road: the middle of its carriageways, and half their width between the white lines (5.75 and 3.6 m), and how many lanes each has (2). `wall` is half the thickness of a wall between them in the tunnel. */
@@ -35,12 +41,15 @@ export class Cut {
     for (let i = 1; i < ends.length; i++) if (ends[i] - ends[i - 1] > 0.05) {
       const [from, to] = [ends[i - 1], ends[i]], here = (q: Station): boolean => q.s > from + 0.4 && q.s < to - 0.4;
       // Railings end exactly where a bridge begins, so there is a place at both its sides, and one between them.
-      const marks = (plan.flush ?? []).flatMap(([, a, b]) => [a, (a + b) / 2, b]).filter((s) => s < deck.length && !deck.stations.some((q) => Math.abs(q.s - s) < 0.05)).map((s) => deck.at(s));
+      // CLEAN2: and a wall begins and ends exactly where it should, not at the nearest place, which left gaps beside it.
+      const marks = [...(plan.flush ?? []).flatMap(([, a, b]) => [a, (a + b) / 2, b]), ...(plan.none ?? []).flatMap(([, a, b]) => [a, b])].filter((s, i, all) => s < deck.length && !deck.stations.some((q) => Math.abs(q.s - s) < 0.05) && all.findIndex((t) => Math.abs(t - s) < 0.05) === i).map((s) => deck.at(s));
       const between = [...deck.stations, ...marks].filter(here).sort((a, b) => a.s - b.s);
       parts.push({ from, to, open: i % 2 === 1, stations: [deck.at(from), ...between, deck.at(to)] });
     }
     this.parts = parts;
   }
+  /** How much higher than the middle of the line the floor lies, `side` metres off it. */
+  lean(s: number, side: number): number { const l = this.plan.lean?.(s); return l ? l[0] + l[1] * side : 0; }
   covers(s: number): boolean { return this.plan.covered.some(([a, b]) => s > a && s < b); }
   /** Whether a bridge begins on top of its wall there. */
   flush(side: number, s: number): boolean { return !!this.plan.flush?.some(([o, a, b]) => o === side && s > a && s < b); }

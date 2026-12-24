@@ -3,13 +3,13 @@
  * on the real tram, and the screens. Shapes are in cab/model.ts, places and names in cab/layout.ts.
  */
 import * as THREE from 'three';
-import { dark, duskOn } from '../shade/dark';
+import { dark, duskOn, indoors } from '../shade/dark';
 import type { Tram } from '../sim/tram';
 import { canvasTexture } from './signs';
-import { sl18 } from './sl18';
+import { LET, sl18 } from './sl18';
 import { Glass } from './cab/glass';
 import { CONTROLS, FACES, LIVE, PAGE, SLOW, spot, uv, type CabControl, type Control } from './cab/layout';
-import { LEVER, ZONES, blindGeometry, blocked, cabDetail } from './cab/model';
+import { LEVER, ZONES, blindGeometry, blocked, cabDetail, cabGlass } from './cab/model';
 import { PRINTED, capRect, paintPage } from './cab/print';
 import { danger, paintLive, paintSlow, shut, slowKey, type Extras, type Shown } from './cab/screens';
 
@@ -45,13 +45,14 @@ export class CabControls {
   private raising = 0;
   private liveKey = '';
   private slowKey = '';
+  readonly tells = true;
 
   constructor(mirror: THREE.Material) {
     paintPage(this.page.c);
     const { envMap } = sl18().material.paint, { knobs, caps, faces, live, slow, mirror: pictures, head } = this.parts;
     this.materials = {
-      knobs: duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, envMap, envMapIntensity: 0.35 })),
-      faces: duskOn(new THREE.MeshStandardMaterial({ map: this.page.texture, roughness: 0.6, envMap, envMapIntensity: 0.18 })),
+      knobs: indoors(duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, envMap, envMapIntensity: 0.35 })), ...LET, cabGlass()),
+      faces: indoors(duskOn(new THREE.MeshStandardMaterial({ map: this.page.texture, roughness: 0.6, envMap, envMapIntensity: 0.18 })), ...LET, cabGlass()),
       live: new THREE.MeshBasicMaterial({ map: this.live.texture, toneMapped: false, fog: false }),
       slow: new THREE.MeshBasicMaterial({ map: this.slow.texture, toneMapped: false, fog: false }),
     };

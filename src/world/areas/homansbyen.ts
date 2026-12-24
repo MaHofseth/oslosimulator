@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import { lay } from '../steps';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
@@ -18,7 +19,7 @@ import { Works, type Material, type Plan } from './karljohan/kit';
 import { corners } from './karljohansgate/houses';
 import { nearest } from './karljohansgate/line';
 import { sets } from './karljohansgate/street';
-import { windows } from './karljohansgate/textures';
+import { SHOWN, windows } from './karljohansgate/textures';
 import { eaves, house, outline, plain, survey, type Built } from './lokka/houses';
 import { dressTables, tables } from './lokka/street';
 import { crown, type Home } from './sentrum/fronts';
@@ -34,7 +35,7 @@ const LAYERS: Layer[] = ['brick', 'yellow', 'stone', 'glass', 'decal', 'top'];
 /** Work for one frame in milliseconds: a little while the streets are still far away, more once they are close. */
 const FAR_WORK = 5, NEAR_WORK = 45, NEAR = 420;
 /** How much of a spot is lit in the evening, as in the centre (sentrum.ts): panes, and in the shops the goods themselves. */
-const PANE = `mix(smoothstep(.14, .34, (diffuseColor.b - diffuseColor.r) / (diffuseColor.b + .02)), dot(diffuseColor.rgb, vec3(.5)), step(.21875, 1. - vMapUv.y) * step(1. - vMapUv.y, mix(.46875, .71875, step(vMapUv.x, .5))))`;
+const PANE = `mix(smoothstep(.14, .34, (diffuseColor.b - diffuseColor.r) / (diffuseColor.b + .02)), dot(diffuseColor.rgb, vec3(.5)), ${SHOWN})`;
 const ALWAYS: readonly Weather[] = ['clear', 'rain', 'snow'];
 type Place = NonNullable<NetworkData['landmarks']>[number];
 interface Lot { h: Villa; l: Place; n: number; outline: Plan }
@@ -168,10 +169,10 @@ export class Homansbyen implements Area {
 
   update(camera: THREE.Vector3): void {
     const away = Math.max(0, Math.min(...STREETS.slice(0, MAIN).map((l) => Math.abs(nearest(l, camera.x, camera.z).d))) - 60);
-    if (away > SIGHT[this.weather] + 120) { this.group.visible = false; return; }
+    if (away > afar(SIGHT[this.weather]) + 120) { this.group.visible = false; return; }
     this.group.visible = true;
     if (!this.started) void this.start();
     if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
-    for (const p of this.parts) { const d = Math.max(0, camera.distanceTo(p.sphere.center) - p.sphere.radius); p.group.visible = d >= p.from && d < Math.min(p.to, SIGHT[this.weather]) && p.when.includes(this.weather); }
+    for (const p of this.parts) { const d = Math.max(0, camera.distanceTo(p.sphere.center) - p.sphere.radius); p.group.visible = d >= p.from && d < Math.min(p.to, afar(SIGHT[this.weather])) && p.when.includes(this.weather); }
   }
 }

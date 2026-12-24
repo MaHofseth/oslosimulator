@@ -4,7 +4,7 @@ import { KERB, LOW, RAILS, TRAM, type Laid } from '../src/world/sidewalks';
 import { ORIGIN, toMap } from '../src/world/areas/bigdipper/place';
 import { bare } from '../src/world/sidewalks/places';
 import { STRIDE, Walks, footing, mesh, walked } from '../src/world/sidewalks/walks';
-import { laid, net, platforms, rails, terrain, town } from './sidewalks.town';
+import { drawn, laid, net, platforms, rails, town } from './sidewalks.town';
 
 const SIZE = net.chunkSize, LOKKA = '3_-2';
 interface Place { key: string; x: number; z: number; nx: number; nz: number; w: number; h: number; k: number }
@@ -17,7 +17,7 @@ function* along(key: string, l: Laid): Generator<Place> {
     if (i + STRIDE < p.length) { const b = at(i + STRIDE), mid = (f: 'x' | 'z' | 'nx' | 'nz' | 'w' | 'h' | 'k') => (a[f] + b[f]) / 2; yield { key, x: mid('x'), z: mid('z'), nx: mid('nx'), nz: mid('nz'), w: mid('w'), h: mid('h'), k: mid('k') }; }
   }
 }
-const ground = (x: number, z: number): number => terrain.drawn(x, z) ?? 0;
+const ground = drawn;
 const inside = (p: readonly number[], x: number, z: number): boolean => { let hit = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if (p[i + 1] > z !== p[j + 1] > z && x < ((p[j] - p[i]) * (z - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) hit = !hit; return hit; };
 
 beforeAll(async () => {
@@ -61,7 +61,7 @@ describe('sidewalks', () => {
     expect(platforms.length).toBeGreaterThan(50);
     for (const o of outlines) {
       const xs = o.filter((_, i) => !(i % 2)), zs = o.filter((_, i) => i % 2), [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-      for (const { x, z, nx, nz, w } of places) if (x > x0 - 6 && x < x1 + 6 && z > z0 - 6 && z < z1 + 6) for (const r of [0.05, w / 2, w - 0.05]) if (inside(o, x + nx * r, z + nz * r)) bad.push(`${(x + nx * r).toFixed(1)} ${(z + nz * r).toFixed(1)}`);
+      for (const { x, z, nx, nz, w } of placesIn(x0 - 6, x1 + 6, z0 - 6, z1 + 6)) if (x > x0 - 6 && x < x1 + 6 && z > z0 - 6 && z < z1 + 6) for (const r of [0.05, w / 2, w - 0.05]) if (inside(o, x + nx * r, z + nz * r)) bad.push(`${(x + nx * r).toFixed(1)} ${(z + nz * r).toFixed(1)}`);
     }
     expect(bad).toEqual([]);
   });
@@ -115,5 +115,14 @@ describe('sidewalks', () => {
   });
 });
 
+/** The places in a box and some more round it, in the order of `places`: they are kept in squares of 10 m, so that a box reads only its own. */
+let squares: Map<number, number[]> | undefined;
+function placesIn(x0: number, x1: number, z0: number, z1: number): Place[] {
+  const S = 10, key = (i: number, j: number): number => i * 100003 + j;
+  if (!squares) { squares = new Map(); places.forEach((p, n) => { const k = key(Math.floor(p.x / S), Math.floor(p.z / S)); let l = squares!.get(k); if (!l) squares!.set(k, l = []); l.push(n); }); }
+  const found: number[] = [];
+  for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) found.push(...(squares.get(key(i, j)) ?? []));
+  return found.sort((a, b) => a - b).map((n) => places[n]);
+}
 function byChunk(key: string): Place[] { let l = sorted.get(key); if (!l) sorted.set(key, l = places.filter((p) => p.key === key)); return l; }
 function standing(key: string): Walks { const w = new Walks(), [i, j] = key.split('_').map(Number); w.open(SIZE, () => {}); w.add(key, footing(all.get(key)!.strips, i * SIZE, j * SIZE, SIZE)); return w; }

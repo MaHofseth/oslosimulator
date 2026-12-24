@@ -11,6 +11,10 @@ export const UNDERGROUND: readonly (readonly Spot3[])[] = [
   [[3000.5, -2149.3, 102.41], [3004.2, -2133.7, 102.29], [3007.8, -2118.2, 102.12], [3011.1, -2104.1, 101.9], [3014.8, -2088.5, 101.69], [3018.4, -2072.9, 101.48], [3022.1, -2057.4, 101.3], [3025.7, -2041.8, 101.19]],
   [[2996.8, -2111.8, 101.87], [3000.3, -2096.6, 101.77], [3003.8, -2081, 101.61], [3007.4, -2065.4, 101.39], [3010.9, -2049.8, 101.25], [3012.9, -2041, 101.17]],
 ];
+/** Whether a place lies in the hill just behind the portal where one of these ends, some metres before OSM's tunnel begins (railway.ts): there the land stands over the track. */
+export function behind(x: number, z: number): boolean {
+  return UNDERGROUND.some((l) => { const [a, b] = [l[l.length - 2], l[l.length - 1]], d = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / d, uz = (b[1] - a[1]) / d, s = (x - b[0]) * ux + (z - b[1]) * uz; return s > -1 && s < 30 && Math.abs((z - b[1]) * ux - (x - b[0]) * uz) < 2.5; });
+}
 const BOX = [2984, -2272, 3052, -2038];
 /** Whether a place is so near one of these tracks that nothing can grow there. */
 export function besideRails(x: number, z: number, room = 4): boolean {

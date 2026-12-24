@@ -7,13 +7,13 @@ import { at, drum, four, frame, local, out, roof, spire, spot, type Frame, type 
 const DARK = rgb('#2b2e33'), SLATE = rgb('#47494e'), COPPER = rgb('#5e8c78'), GRANITE = rgb('#8a8780');
 
 /** A window with a round head: a pane up to where the arch begins, and a fan of four over it, `out` metres off the wall. */
-function arch(to: Set, s: Side, t: number, w: number, y0: number, y1: number, glass = true, o = 0.03): void {
+export function arch(to: Set, s: Side, t: number, w: number, y0: number, y1: number, glass = true, o = 0.03): void {
   const r = w / 2, top = y1 - r, m = glass ? to.glass : to.wall, c: RGB = glass ? rgb('#3f5262') : DARK;
   if (glass) panes(to, s, t - r, t + r, y0, top, w, o); else flat(m, s, t - r, t + r, y0, top, c, o);
   for (let k = 0; k < 4; k++) { const a = (Math.PI * k) / 4, b = (Math.PI * (k + 1)) / 4; m.quad(on(s, t, top, o), on(s, t + r * Math.cos(a), top + r * Math.sin(a), o), on(s, t + r * Math.cos(b), top + r * Math.sin(b), o), on(s, t, top, o), c); }
 }
 /** Windows in a row along a side, `w` wide, at least `gap` apart, kept `margin` from its ends. */
-function row(s: Side, w: number, gap: number, margin = 1): number[] {
+export function row(s: Side, w: number, gap: number, margin = 1): number[] {
   const n = Math.floor((s.long - 2 * margin + gap) / (w + gap)); if (n < 1) return [];
   return Array.from({ length: n }, (_, k) => s.long / 2 + (k - (n - 1) / 2) * (w + gap));
 }

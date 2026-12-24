@@ -5,10 +5,12 @@
  */
 import * as THREE from 'three';
 import type { Trip } from './cab/screens';
-import { at, Mesher } from './mesh';
+import { at, Mesher, woven } from './mesh';
 import { CAB_END, CEILING, DOORS, FLOOR, K, POLES, SEATS, SECTIONS, WHEEL_BOX } from './plan';
 import { canvasTexture, FONT } from './signs';
-import { sl18 } from './sl18';
+import { steady } from '../shade/cabin';
+import { lightRoom } from './roomlight';
+import { roomOf, sl18 } from './sl18';
 
 const C = {
   wall: '#d9dbd8', low: '#b9bdbd', kick: '#54595c', rubber: '#24282b', sill: '#8b9093', cove: '#e9eae6', slot: '#9a9d9b', aisle: '#8f9291', mat: '#62676a', yellow: '#f5b51d',
@@ -20,6 +22,7 @@ const HOLE = 1.27, TOP = 2.48; // metres from the middle to the inner face of th
 /** One of the sections, as seen from inside. The back half of the tram is the front half turned round. */
 function section(i: 0 | 1 | 2): { lit: THREE.BufferGeometry; screens: THREE.BufferGeometry } {
   const m = new Mesher(true), screens = new Mesher(), { from: start, to, centre, bogie } = SECTIONS[i], z = (d: number) => (d - centre) * K;
+  woven.add(C.cloth).add(C.thread);
   const from = i ? start : CAB_END + 0.05, doors = DOORS.filter((d) => d.section === i), mid = z((from + to) / 2), long = (to - from) * K;
   // What is left of the walls between the doors.
   const walls: [number, number][] = []; { let a = from; for (const { d, leaf } of doors) { walls.push([a, d - leaf - 0.05]); a = d + leaf + 0.05; } walls.push([a, to]); }
@@ -67,7 +70,7 @@ function section(i: 0 | 1 | 2): { lit: THREE.BufferGeometry; screens: THREE.Buff
   if (bogie) for (const s of [1, -1]) {
     m.box(WHEEL_BOX.wide + 0.03, 0.025, WHEEL_BOX.long + 0.03, C.shell, s * WHEEL_BOX.x, FLOOR + WHEEL_BOX.high + 0.012, z(centre));
     // Straps, over the seats and out of the way of the aisle.
-    for (const d of [-1.1, -0.7, -0.35, 0.35, 0.7, 1.1]) m.box(0.028, 0.13, 0.006, C.strap, s * 0.5, 2.085, z(centre + d)).add(new THREE.TorusGeometry(0.042, 0.008, 5, 12), C.strap, at(s * 0.5, 1.985, z(centre + d)));
+    for (const d of [-1.1, -0.7, -0.35, 0.35, 0.7, 1.1]) m.box(0.028, 0.13, 0.006, C.strap, s * 0.5, 2.085, z(centre + d)).add(new THREE.TorusGeometry(0.042, 0.008, 7, 24), C.strap, at(s * 0.5, 1.985, z(centre + d)));
   }
   for (const p of POLES) if (p.section === i && Math.abs(p.x) !== 0.3) {
     m.box(0.055, 0.1, 0.055, C.strap, p.x, 1.42, z(p.d)).box(0.034, 0.034, 0.062, C.button, p.x, 1.435, z(p.d));
@@ -92,8 +95,7 @@ function section(i: 0 | 1 | 2): { lit: THREE.BufferGeometry; screens: THREE.Buff
     m.box(0.3, 0.42, 0.012, C.sill, -0.86, 1.85, w).box(0.27, 0.39, 0.014, '#f2f3ef', -0.86, 1.85, w).box(0.21, 0.09, 0.016, C.cloth, -0.86, 1.96, w);
     for (let k = 0; k < 4; k++) m.box(0.2 - (k % 2) * 0.05, 0.012, 0.016, C.slot, -0.87 - (k % 2) * 0.02, 1.86 - k * 0.04, w);
   }
-  // A little darker towards the floor, as it is in there.
-  m.shade((p, n) => (n.y > 0.9 ? 1 : 0.86 + 0.14 * Math.min(1, Math.max(0, (p.y - FLOOR) / 0.9))));
+  lightRoom(m, roomOf(i));
   return { lit: m.build(), screens: screens.build() };
 }
 let parts: ReturnType<typeof section>[] | undefined;
@@ -128,11 +130,12 @@ export class Saloon {
   /** `sections` are the five of the tram to be fitted out. */
   constructor(sections: readonly THREE.Object3D[]) {
     const p = (parts ??= [section(0), section(1), section(2)]), screen = new THREE.MeshBasicMaterial({ map: this.display.texture, toneMapped: false });
+    const m = sl18(), rooms = [m.front, m.hung, m.middle];
     sections.forEach((to, i) => {
       const { lit, screens } = p[i > 2 ? 4 - i : i];
-      for (const [geo, mat] of [[lit, sl18().material.lit], [screens, screen]] as const) {
+      for (const [geo, mat] of [[lit, rooms[i > 2 ? 4 - i : i].room!], [screens, screen]] as const) {
         if (!geo.attributes.position.count) continue;
-        const o = new THREE.Mesh(geo, mat);
+        const o = new THREE.Mesh(steady(geo, mat), mat);
         if (i > 2) o.rotation.y = Math.PI;
         to.add(o); this.made.push(o);
       }

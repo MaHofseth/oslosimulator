@@ -1,4 +1,5 @@
 import { rooms } from '../../shade/rooms';
+import { afar } from '../../reach';
 import * as THREE from 'three';
 import { lay } from '../steps';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -9,7 +10,7 @@ import { frame } from '../landmarks/builder';
 import { Terrain } from '../terrain';
 import type { KarlJohan } from './karljohan';
 import { corners, house } from './karljohansgate/houses';
-import { glass } from './karljohansgate/textures';
+import { windows } from './karljohansgate/textures';
 import { GARDENS, fence, known, plots } from './ekeberg/gardens';
 import { CLIFFS, RAILS, cliff, guard } from './ekeberg/hill';
 import { greystone, hospital } from './ekeberg/hospital';
@@ -150,7 +151,7 @@ export class Ekeberg implements Area {
 
   private *skins(): Generator<void> {
     const make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o }), { DoubleSide } = THREE, { plaster, stone, top } = this.square.mat;
-    const maps: THREE.Texture[] = []; for (const t of [glass, signs, rubble, boards, pantiles, leaves, rock, litter]) { maps.push(t()); yield; }
+    const maps: THREE.Texture[] = []; for (const t of [windows, signs, rubble, boards, pantiles, leaves, rock, litter]) { maps.push(t()); yield; }
     const [panes, letters, stones, wood, tiles, leaf, cliffs, ground] = maps, floor = make({ map: ground, roughness: 1, side: DoubleSide });
     this.frost.map = leaf;
     this.mat = {
@@ -201,7 +202,7 @@ export class Ekeberg implements Area {
   update(camera: THREE.Vector3): void {
     let next: Place | undefined, best = Infinity;
     for (const p of this.places) {
-      const d = p.state === 'done' ? camera.distanceTo(p.sphere.center) - p.sphere.radius : Math.hypot(camera.x - p.sphere.center.x, camera.z - p.sphere.center.z) - p.sphere.radius, sight = Math.min(p.sight, SIGHT[this.weather]);
+      const d = p.state === 'done' ? camera.distanceTo(p.sphere.center) - p.sphere.radius : Math.hypot(camera.x - p.sphere.center.x, camera.z - p.sphere.center.z) - p.sphere.radius, sight = Math.min(p.sight, afar(SIGHT[this.weather]));
       p.group.visible = p.state === 'done' && d < sight;
       if (p.state === 'done' || d > sight + AHEAD) continue;
       if (p.state === 'far') void this.load(p); else if (p.state === 'making' && d < best) { best = d; next = p; }

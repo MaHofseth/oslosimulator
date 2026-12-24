@@ -10,7 +10,7 @@ import type { Model } from '../kinds';
 import type { Lamps } from '../lights';
 import { Mesher, at } from '../mesh';
 import { SIGN } from '../signs';
-import { bellows, bogie, decal, dot, face, finish, leaf, model, parts, poles, seat, stick, wall, weathered, widthAt, type Parts, type Skin } from '../old/body';
+import { bellows, bogie, decal, dot, face, finish, saloonOf, leaf, model, parts, poles, seat, stick, tipUp, wall, weathered, widthAt, type Inside, type Parts, type Skin } from '../old/body';
 import { shell } from '../old/shell';
 import { BOGIES, CEILING, DOORS, FLOOR, HALF, HINGE, LENGTH, OUTER, SECTIONS, SL79, STEP, TAPER, TOP_STEP, sideAt } from './plan';
 import { DESK } from './desk';
@@ -106,7 +106,7 @@ function section(i: 0 | 1, C: Coat): Parts {
 
   // Inside: floor, ceiling with its two lines of light, the steps and the walls beside them.
   const first = i ? from : 2.15, last = i ? LENGTH - 0.3 : to;
-  const doors = DOORS.filter((d) => d.section === i), end0 = i ? from : 0.36, cuts = [...new Set([end0, last, ...[0.7, 1.2, 1.85].map((e) => (i ? LENGTH - e : e)), ...doors.flatMap(({ d, leaf }) => [d - leaf - 0.1, d + leaf + 0.1])])].filter((d) => d >= end0 && d <= last).sort((x, y) => x - y);
+  const doors = DOORS.filter((d) => d.section === i), end0 = i ? from : 0.36, cuts = [...new Set([end0, first, last, ...[0.7, 1.2, 1.85].map((e) => (i ? LENGTH - e : e)), ...doors.flatMap(({ d, leaf }) => [d - leaf - 0.1, d + leaf + 0.1])])].filter((d) => d >= end0 && d <= last).sort((x, y) => x - y);
   for (let k = 1; k < cuts.length; k++) {
     const c = cuts[k - 1], d = cuts[k], well = doors.some((q) => Math.abs(q.d - (c + d) / 2) < q.leaf), side = sideAt(Math.min(c, LENGTH - d)) - 0.05, right = well ? Math.min(side, TOP_STEP) : side, left = !i && c < 2.1 ? 0.14 : -side;
     p.lit.box(right - left, 0.03, d - c, C.floor, (right + left) / 2, FLOOR - 0.015, z((c + d) / 2)).box(side * 2, 0.03, d - c, C.ceiling, 0, CEILING + 0.015, z((c + d) / 2));
@@ -129,7 +129,7 @@ function section(i: 0 | 1, C: Coat): Parts {
   }
   const mid = z((first + last) / 2), long = last - first;
   for (const s of [1, -1]) p.lit.box(0.16, 0.03, long - 0.4, '#ffffff', s * 0.5, CEILING - 0.015, mid).rod([s * 0.3, 2.72, z(first + 0.5)], [s * 0.3, 2.72, z(last - 0.6)], 0.016, C.edge, 6);
-  for (const s of SL79.seats) if (s.section === i) seat(p.lit, s, FLOOR, C.cloth, C.shell, C.stripe);
+  for (const s of SL79.seats) if (s.section === i) (s.tip ? tipUp : seat)(p.lit, s, FLOOR, C.cloth, C.shell, C.stripe);
   poles(p.lit, SL79, i, CEILING);
   // The wall behind the driver, with the grey cabinet.
   if (!i) p.lit.box(1.34, 1.2, 0.05, C.cabinet, -0.52, FLOOR + 0.6, z(2.15)).box(1.3, 0.84, 0.02, '#4c5a62', -0.52, 2.5, z(2.15)).box(0.05, 2.08, 0.05, C.low, 0.13, FLOOR + 1.04, z(2.15));
@@ -197,13 +197,16 @@ export const FIRST_LAMPS: Lamps = {
 export const firstFlash = (): THREE.Matrix4[] => [-SQUARE.s, SQUARE.s].map((s) => NOSE.frame(s, SQUARE.y, 0.05));
 export const flash = (): THREE.Matrix4[] => [-0.58, 0.58].map((s) => NOSE.frame(s, 1.09, 0.05));
 
+/** For the light in its saloon. The room begins behind the nose, as one gets on beside the driver. */
+const LEAF = { pane: [1.0, 2.66], rim: 0.13 } as const;
+export const ROOM: Inside = { ceiling: CEILING, wall: HALF - 0.04, lamp: 0.5, door: LEAF, entry: 0.35 };
 const made = new Map<Coat, Model>();
 function paint(C: Coat): Model {
   let m = made.get(C);
   if (m) return m;
-  const door = { sill: SILL + 0.02, head: HEAD, pane: [1.0, 2.66] as const, rim: 0.13, hex: C.door, edge: C.rubber, inner: C.door };
-  made.set(C, m = model([finish(section(0, C), (z) => z < CAB - SECTIONS[0].centre, weathered), finish(section(1, C), undefined, weathered)], bellows(SL79, ROWS, CEILING, { fold: '#4a5054', groove: '#15181a', floor: C.floor }, 11),
-    [leaf(-1, ROWS, HALF, door), leaf(1, ROWS, HALF, door)], shell(DESK), weathered));
+  const door = { sill: SILL + 0.02, head: HEAD, ...LEAF, hex: C.door, edge: C.rubber, inner: C.door };
+  made.set(C, m = model([finish(section(0, C), (z) => z < CAB - SECTIONS[0].centre, weathered, saloonOf(SL79, 0, ROOM)), finish(section(1, C), undefined, weathered, saloonOf(SL79, 1, ROOM))], bellows(SL79, ROWS, CEILING, { fold: '#4a5054', groove: '#15181a', floor: C.floor }, 11),
+    [leaf(-1, ROWS, HALF, door), leaf(1, ROWS, HALF, door)], shell(DESK), weathered, DESK));
   return m;
 }
 export const build = (): Model => paint(LATE);

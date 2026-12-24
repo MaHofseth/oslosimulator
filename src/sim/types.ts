@@ -17,8 +17,8 @@ export interface RailView {
   readonly end: number;
 }
 
-/** `from` is where along the line to start, as an index into the stops of that direction, and `site` the platform to roam from (the id of a StopSite) instead of the depot. One that makes no sense counts as left out. */
-export type Mode = { kind: 'line'; line: string; dir: 0 | 1; from?: number } | { kind: 'free'; depot: DepotId; site?: number };
+/** `from` is where along the line to start, as an index into the stops of that direction, and `site` the platform to roam from (the id of a StopSite) instead of the depot. `berth` is the platform a line sets out from (its place in the map's stops) where that is the other of two tracks at the buffers (berths.ts). One that makes no sense counts as left out. */
+export type Mode = { kind: 'line'; line: string; dir: 0 | 1; from?: number; berth?: number } | { kind: 'free'; depot: DepotId; site?: number };
 
 export type Turn = 'left' | 'straight' | 'right';
 /** The next set of facing points: where the driver has a choice. */

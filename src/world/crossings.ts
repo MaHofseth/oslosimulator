@@ -6,6 +6,7 @@ import type { Area } from './areas';
 import { Mesher, rgb, type Vec } from './mesh';
 import { KERBS } from '../car/ground';
 import type { Walls } from '../car/walls';
+import { METRO_CROSSINGS } from './metro/levelcrossings';
 
 /** Which level crossings are closed, by the numbers of their tram signals. src/world/linesignals.ts writes it, as it knows how near the tram is. */
 export const closed = new Map<string, boolean>();
@@ -48,6 +49,7 @@ export const CROSSINGS: readonly Crossing[] = [
   ...road(['439', '440'], 3500.2, 5314.4, -0.92, 0.4, 6, 'double', [3498, 5309.5, -0.87, 0.5]), // Kastellveien
   ...road(['469', '470'], 3572.3, 5575, -0.94, 0.34, 7, 'full'), // Kastellbakken
   ...road(['483', '484'], 3606.8, 5717.9, -0.94, 0.34, 7, 'full'), // Seterliveien
+  ...METRO_CROSSINGS, // Holmenkollbanen's, which close as a metro train comes (src/world/metro/levelcrossings.ts)
 ];
 const CLEAR = 2.6, CLOSE = 2.15, BESIDE = 0.9, TIGHT = 0.45, AXLE = 1.05, UP = 1.45, SIGHT = 420, SECONDS = 5, LATE = 0.3, HIGH = 1.2;
 

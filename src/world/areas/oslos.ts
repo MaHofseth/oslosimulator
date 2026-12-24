@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
 import { dark } from '../../shade';
@@ -159,11 +160,11 @@ export class OsloS implements Area {
 
   update(camera: THREE.Vector3, dt = 0): void {
     const away = Math.max(0, Math.hypot(camera.x - MIDDLE[0], camera.z - MIDDLE[1]) - SIZE);
-    this.group.visible = away < this.sight;
-    if (away > this.sight + MADE) return;
+    this.group.visible = away < afar(this.sight);
+    if (away > afar(this.sight) + MADE) return;
     if (!this.started) void this.start();
     if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
-    for (const p of this.parts) p.mesh.visible = Math.hypot(camera.x - p.at.x, camera.y - p.at.y, camera.z - p.at.z) - p.r < Math.min(p.sight, this.sight);
+    for (const p of this.parts) p.mesh.visible = Math.hypot(camera.x - p.at.x, camera.y - p.at.y, camera.z - p.at.z) - p.r < Math.min(p.sight, afar(this.sight));
     this.glow.opacity = dark.value * 0.5; if (this.shine && dark.value < 0.05) this.shine.visible = false;
     if (this.group.visible) this.runner?.update(dt);
   }

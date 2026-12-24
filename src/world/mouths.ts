@@ -2,7 +2,7 @@
 import { Mesher, rgb, type Vec } from './mesh';
 
 const CLEAR = 4.7, TOP = 5.8, PIER = 0.7, LONG = 24, DEEP = 1.2, ROUND = 6, LEAST = 8; // the opening, the front and its sides, how far back the slope goes, and how far in the dark begins
-const CONCRETE = rgb('#a9a69d'), EDGE = rgb('#c3c0b6'), DARK = rgb('#0b0c0e'), SHADE = rgb('#4b4a47'), GRASS = rgb('#6f9350'), PAVING = rgb('#a39d92');
+const CONCRETE = rgb('#a9a69d'), EDGE = rgb('#c3c0b6'), DARK = rgb('#0b0c0e'), SHADE = rgb('#4b4a47'), GRASS = rgb('#869663'), PAVING = rgb('#a39d92');
 
 export interface Mouth { x: number; z: number; dx: number; dz: number; w: number; /** How long the tunnel is. */ run: number }
 export interface Place { height(x: number, z: number): number; /** A house, a track or anything else that must stay free. */ taken(x: number, z: number): boolean; street(x: number, z: number): boolean; /** In the middle of town, and no park: what lies over the tunnel is paved. */ town?(x: number, z: number): boolean }

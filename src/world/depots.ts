@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../reach';
 import type { DepotData, DepotId, NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
 import { cottage, hall, office, type HallStyle, type Opening } from './depots/building';
@@ -114,7 +115,7 @@ export class Depots {
   update(camera: THREE.Vector3): void {
     for (const s of this.sites) {
       const d = Math.hypot(camera.x - s.center.x, camera.z - s.center.y);
-      s.group.visible = d < FAR;
+      s.group.visible = d < afar(FAR);
       s.near.visible = d < INSIDE;
     }
   }

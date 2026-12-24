@@ -5,9 +5,12 @@
  */
 import * as THREE from 'three';
 import type { Built, Model } from '../kinds';
-import { Mesher, at, cell, loft } from '../mesh';
-import { SEAT_DEPTH, type Plan, type Seat } from '../plan';
-import { indoors } from '../../shade/dark';
+import { lightRoom, type Saloon } from '../roomlight';
+import { roomParts } from '../roommap';
+import { Mesher, at, cell, loft, woven } from '../mesh';
+import { coupledAfter, opens, SEAT_DEPTH, type Plan, type Seat } from '../plan';
+import type { DeskPlan } from './desk';
+import { inCab } from './shell';
 import { sl18 } from '../sl18';
 import type { Nose, Row } from './nose';
 
@@ -93,10 +96,20 @@ export function bogie(to: Mesher, z: number, covers?: { half: number; hex: strin
 
 /** A seat on a floor `y` high. `facing` is -1 towards the front, 1 towards the back. */
 export function seat(lit: Mesher, { x, z, facing }: Seat, y: number, cloth: string, shell: string, stripe: string): void {
-  const lean = -facing * 0.12, back = z - facing * 0.22;
+  const lean = -facing * 0.12, back = z - facing * 0.22; woven.add(cloth).add(stripe);
   lit.box(0.44, 0.07, SEAT_DEPTH, cloth, x, y + 0.45, z).box(0.43, 0.6, 0.05, cloth, x, y + 0.78, back + facing * 0.012, lean).box(0.44, 0.62, 0.03, shell, x, y + 0.78, back - facing * 0.022, lean);
-  lit.box(0.06, 0.6, 0.054, stripe, x + 0.06, y + 0.78, back + facing * 0.012, lean).box(0.06, 0.072, SEAT_DEPTH, stripe, x + 0.06, y + 0.451, z);
+  lit.box(0.06, 0.604, 0.054, stripe, x + 0.06, y + 0.78, back + facing * 0.012, lean).box(0.06, 0.074, SEAT_DEPTH + 0.004, stripe, x + 0.06, y + 0.451, z);
   lit.box(0.36, 0.4, 0.28, '#8b9093', x, y + 0.2, z - facing * 0.04);
+}
+/** One that tips up along the side: its back, and the cushion folded up before it, which springs up as soon as nobody sits there. */
+export function tipUp(lit: Mesher, { x, z }: Seat, y: number, cloth: string, shell: string, stripe: string): void {
+  const s = Math.sign(x), at = Math.abs(x) + 0.2; woven.add(cloth).add(stripe);
+  lit.box(0.05, 0.44, 0.41, cloth, s * at, y + 0.74, z).box(0.054, 0.444, 0.06, stripe, s * at, y + 0.74, z);
+  lit.box(0.06, 0.4, 0.4, cloth, s * (at - 0.062), y + 0.66, z).box(0.064, 0.404, 0.06, stripe, s * (at - 0.062), y + 0.66, z).box(0.02, 0.4, 0.41, shell, s * (at - 0.102), y + 0.65, z);
+}
+/** The cushion of such a seat with somebody on it. */
+export function tipped(lit: Mesher, { x, z }: Seat, y: number, cloth: string, shell: string, stripe: string): void {
+  lit.box(SEAT_DEPTH, 0.07, 0.41, cloth, x, y + 0.45, z).box(SEAT_DEPTH + 0.004, 0.074, 0.06, stripe, x, y + 0.451, z).box(SEAT_DEPTH - 0.02, 0.02, 0.4, shell, x, y + 0.405, z);
 }
 export function poles(lit: Mesher, plan: Plan, section: number, ceiling: number): void {
   for (const p of plan.poles) if (p.section === section) { const z = p.d - plan.sections[section].centre; lit.rod([p.x, plan.floor(0, p.d), z], [p.x, ceiling, z], 0.018, '#f2c21c', 6); }
@@ -129,6 +142,7 @@ export function leaf(dir: number, rows: readonly Row[], half: number, o: { sill:
 export function bellows(plan: Plan, rows: readonly Row[], ceiling: number, hex: { fold: string; groove: string; floor: string }, rings = 17): THREE.BufferGeometry {
   const m = new Mesher(), joints: number[] = [], weights: number[] = [], loop = rows.filter((_, i) => i % 2 === 0 || i === rows.length - 1).map(([y, w]) => [w * plan.half, y]), { sections } = plan;
   for (let k = 0; k < sections.length - 1; k++) {
+    if (coupledAfter(plan, k)) continue; // two units, cab to cab: no gangway
     const a = sections[k].to - 0.03, b = sections[k + 1].from + 0.03;
     const put = (p: THREE.Vector3, n: THREE.Vector3, c: string, t: number) => { m.vertex(p, n, c); joints.push(k, k + 1, 0, 0); weights.push(1 - t, t, 0, 0); };
     const point = (side: number, i: number, r: number) => new THREE.Vector3(side * loop[i][0] * (r % 2 ? 0.97 : 0.92), 1.7 + (loop[i][1] - 1.7) * (r % 2 ? 0.985 : 0.955), a + ((b - a) * r) / (rings - 1));
@@ -168,9 +182,23 @@ export const weathered: Light = (p, n) => {
   const under = n.y < 0.15 && p.y > 3.05 && p.y < 3.32 ? 0.88 : 1; // the gutter's shadow along the top of the side
   return low * under * (1 + 0.1 * Math.max(0, n.y)); // what turns up to the sky gets more of it
 };
+/** What a saloon's light depends on besides its plan. `wall` is the inner face of the sides, `lamp` how far out the lines of lamps hang, `door` the panes of its leaves, and `entry` how far from the nose the room begins where one gets on beside the driver. */
+export interface Inside { ceiling: number; wall: number; lamp: number; door: { pane: readonly [number, number]; rim: number }; entry?: number; /** Its own floor and cloth. */ grain?: Saloon['grain'] }
+/** The saloon of section i, for the light in it: all of it but a cab. */
+export function saloonOf(plan: Plan, i: number, { ceiling, wall, lamp, door, entry, grain }: Inside): Saloon {
+  const { from, to, centre } = plan.sections[i], cab = i === plan.sections.length - 1 && !plan.oneWay;
+  const panes = plan.doors.filter((d) => d.section === i).flatMap((d) => {
+    const leaves = d.single ? [[d.d - d.leaf, d.d + d.leaf]] : [[d.d - d.leaf, d.d], [d.d, d.d + d.leaf]];
+    return leaves.flatMap(([a, b]) => { const rim = ((b - a) * door.rim) / WIDE; return [1, -1].filter((s) => opens(d, s)).map((side) => ({ side, z: [a + rim - centre, b - rim - centre] as const, y: door.pane })); });
+  });
+  return {
+    plan, section: i, ceiling, wall, lamp, panes, grain, poles: plan.poles.filter((p) => p.section === i).map(({ x, d }) => ({ x, z: d - centre })),
+    from: (i ? from : entry ?? plan.cab - 0.05) - centre, to: (cab ? to - plan.cab + 0.05 : i === plan.sections.length - 1 && entry ? to - entry : to) - centre, back: (z) => z + centre,
+  };
+}
 /** A finished section. The windows of the cab, where `cab` says so by z, are clearer than the tinted ones of the saloon. */
-export function finish(p: Parts, cab: (z: number) => boolean = () => false, light: Light = depth): Built {
-  return { paint: p.paint.shade(light).build(), lit: p.lit.build(), glass: clear(p.glass.build(), cab), signs: p.signs.triangles ? p.signs.build() : undefined };
+export function finish(p: Parts, cab: (z: number) => boolean = () => false, light: Light = depth, room?: Saloon): Built {
+  return { paint: p.paint.shade(light).build(), lit: (room ? lightRoom(p.lit, room) : p.lit).build(), glass: clear(p.glass.build(), cab), signs: p.signs.triangles ? p.signs.build() : undefined, ...(room && roomParts(room, p.glass.corners, p.lit.corners)) };
 }
 function clear(g: THREE.BufferGeometry, cab: (z: number) => boolean): THREE.BufferGeometry {
   const { position, color } = g.attributes, rgba = new Float32Array(position.count * 4);
@@ -179,15 +207,14 @@ function clear(g: THREE.BufferGeometry, cab: (z: number) => boolean): THREE.Buff
   return g;
 }
 /**
- * A tram put together. With `light` it is one of the older ones, and its cab gets less of the sun than the rest: from the
+ * A tram put together. With `desk` it is one of the older ones, and its cab gets less of the sun than the rest: from the
  * driver's seat the first section is not drawn, so nothing else keeps the sun off the walls round the desk.
  */
-export function model(built: Built[], folds: THREE.BufferGeometry, leaves: { paint: Mesher; glass: Mesher }[], trim: Mesher, light?: Light): Model {
+export function model(built: Built[], folds: THREE.BufferGeometry, leaves: { paint: Mesher; glass: Mesher }[], trim: Mesher, light?: Light, desk?: DeskPlan): Model {
   const { material } = sl18();
-  return { parts: built, bellows: folds, leaves: leaves.map((l) => ({ paint: l.paint.shade(light ?? depth).build(), glass: clear(l.glass.build(), () => false) })), wide: WIDE, trim: trim.build(), material: light ? { ...material, trim: inCab() } : material };
+  return { parts: built, bellows: folds, leaves: leaves.map((l) => ({ paint: l.paint.shade(light ?? depth).build(), glass: clear(l.glass.build(), () => false) })), wide: WIDE, trim: trim.build(), material: desk ? { ...material, trim: cabMaterial(desk) } : material };
 }
 /** The share of the sun that gets into an older tram's cab, through its windows, more than into the MX3000's with its smaller glass; and of the sky, which its roof keeps off the walls. */
 export const CAB_SUN = 0.42, CAB_SKY = 0.62;
-let cabMaterial: THREE.MeshStandardMaterial | undefined;
 /** As the SL18's trim, whose colour the cab light turns up, but indoors. */
-const inCab = () => (cabMaterial ??= indoors(Object.assign(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), { color: sl18().material.trim.color }), CAB_SUN, CAB_SKY));
+const cabMaterial = (p: DeskPlan) => inCab(Object.assign(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), { color: sl18().material.trim.color }), p, CAB_SUN, CAB_SKY);

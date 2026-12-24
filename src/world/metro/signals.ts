@@ -8,6 +8,8 @@ import type { Link } from '../../map';
 import { metroBlocks, type MetroAspect, type MetroBlocks, type Place } from '../../sim/metroblocks';
 import type { Network } from '../../sim/network';
 import { onPlatform, placePointSignals, toTrack } from '../pointsignals';
+import { closed } from '../crossings';
+import { closeMetroCrossings } from './levelcrossings';
 
 export interface MetroPost {
   /** Index into metroBlocks(network).signals. */
@@ -24,11 +26,12 @@ const SHIFTS = [0, 2, 4, 6, 9, 12, 15, 18, 22, -2, -4, -6];
 const CLEAR = 1.9, LEAST = 1.7;
 /** Where tracks.ts may put a speed board: by where a limit changes or a track begins, so far along and so far out (its `spot` and `findSigns`). */
 const BOARD_ALONG = [0, -3, 3, -6, 6, -10, 10], BOARD_OUT = [2.2, 2.8, 3.5, 4.5, 5.5, -2.2, -2.8];
-/** Every place on the metro where a speed board may stand, in cells of 2 m. */
+const POLE_OUT = [2.7, 3.4, 4.4, 5.6, -2.7, -3.4, -4.4, -5.6];
+/** Every place on the metro where a speed board or a pole of the trams' wire may stand, in cells of 2 m. */
 export function boards(network: Network): (x: number, z: number, near?: number) => boolean {
   const cells = new Map<string, number[]>();
   network.data.edges.forEach((e, edge) => {
-    if (!e.third) return;
+    if (!e.third && !e.metro) return;
     for (const at of [2, e.length - 2, ...e.limits.slice(1).map((l) => l.s)]) for (const dir of [1, -1] as const) for (const by of BOARD_ALONG) {
       const s = at + by * dir;
       if (s < 0 || s > e.length) continue;
@@ -37,6 +40,11 @@ export function boards(network: Network): (x: number, z: number, near?: number) 
         const x = p.x - p.dz * side, z = p.z + p.dx * side, k = `${Math.floor(x / 2)},${Math.floor(z / 2)}`, l = cells.get(k);
         if (l) l.push(x, z); else cells.set(k, [x, z]);
       }
+    }
+    // The poles of the trams' wire, as tracks.ts spaces them.
+    if (e.wire || !e.third) for (let s = Math.min(15, e.length / 2); e.length > 16 && s < e.length; s += 32) for (const side of POLE_OUT) {
+      const p = network.pose(edge, s, 1), x = p.x - p.dz * side, z = p.z + p.dx * side, k = `${Math.floor(x / 2)},${Math.floor(z / 2)}`, l = cells.get(k);
+      if (l) l.push(x, z); else cells.set(k, [x, z]);
     }
   });
   return (x, z, near = 1.6) => { // a board right beside the head is hard to read
@@ -125,7 +133,7 @@ export class MetroSignals {
   private near: number[] = [];
   private tick = 0;
 
-  constructor(network: Network) {
+  constructor(private readonly network: Network) {
     this.blocks = metroBlocks(network);
     this.posts = placeMetroSignals(network, this.blocks);
     const up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), n = Math.max(1, this.posts.length);
@@ -142,6 +150,7 @@ export class MetroSignals {
   /** `trains` lists places along every train, the player's among them, with `s` from node a. */
   update(camera: THREE.Vector3, trains: readonly { link: Link; s: number }[]): void {
     this.blocks.occupy(trains as Place[]);
+    if (this.tick % 5 === 0) closeMetroCrossings(this.network, trains, closed); // the level crossings on Holmenkollbanen
     if (this.tick++ % 15 === 0) {
       this.near = this.posts.flatMap((s, i) => (Math.hypot(s.x - camera.x, s.z - camera.z) < RANGE ? [i] : []));
       this.near.forEach((i, k) => this.heads.setMatrixAt(k, this.matrices[i]));

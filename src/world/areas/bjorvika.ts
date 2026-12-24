@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
@@ -82,6 +83,6 @@ export class Bjorvika implements Area {
   }
 
   update(camera: THREE.Vector3): void {
-    for (const q of this.quarters) q.group.visible = camera.distanceTo(q.at) < this.sight + q.radius;
+    for (const q of this.quarters) q.group.visible = camera.distanceTo(q.at) < afar(this.sight) + q.radius;
   }
 }

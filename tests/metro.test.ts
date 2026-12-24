@@ -89,12 +89,19 @@ function driveVia(from: number, names: string[], seconds: number): string[] {
   return served;
 }
 
+/** Where trams and trains come to points that the signals set: at Bekkestua, at both ends of the trams' stop at Jar, and where the link from Øraker comes in. */
+const LED = [[-7534, 21], [-7499, -7], [-6277, -665], [-6274, -662], [-6188, -759], [-6184, -756], [-5729, -901], [-5729, -897]];
+
 describe('the metro', () => {
   it('has the stations of the shared tunnel, one stop on each track, on metro track of its own', () => {
     for (const name of COMMON) expect(stations.filter((s) => s.name === name).length, name).toBeGreaterThanOrEqual(2);
     for (const s of stations) expect(s.lines).toEqual([]); // no timetable yet
-    // It hangs together with no tram track: trams never get onto it, nor it onto theirs.
-    for (const e of net.edges) for (const l of [...e.next.a, ...e.next.b]) expect(!!e.third, `${l.edge}`).toBe(third(l));
+    // It hangs together with no tram track: trams never get onto it, nor it onto theirs, but on Kolsåsbanen between Jar and
+    // Bekkestua, where the trams have their link from Øraker, their stop and their last tracks (tests/metrowest.test.ts has every such place).
+    for (const e of net.edges) for (const end of ['a', 'b'] as const) for (const l of e.next[end]) {
+      const n = net.nodes[e[end]], jar = n.x < -5720 && n.x > -7540 && !!(e.third ? net.edges[l.edge] : e).metro;
+      if (!jar) expect(!!e.third, `${l.edge}`).toBe(third(l));
+    }
   });
 
   it('is driven through the shared tunnel from Majorstuen to Tøyen, and back', () => {
@@ -130,20 +137,12 @@ describe('the metro', () => {
     for (const list of [TWO, [...TWO].reverse()]) expect(driveVia(from(list), list.slice(1), 3600)).toEqual(list);
   });
 
-  it('ends a little past Ekraveien, where a train can change ends', () => {
-    // From the stop on the way out, the track goes on a little past the platform and ends; Kolsåsbanen is not laid yet, so there are no
-    // points on the way (the flat crossing at Smestad is plain track).
-    const left = (s: StopSite) => {
-      let l: Link = { edge: s.edge, dir: s.dir }, m = s.dir === 1 ? net.edges[s.edge].length - s.to : s.from, points = 0;
-      for (let n = network.exits(l); n.length; n = network.exits(l)) { points += n.length > 1 ? 1 : 0; l = n[0]; m += net.edges[l.edge].length; if (m > 2000) break; }
-      return { m, points };
-    };
-    const out = stations.filter((s) => s.name === 'Ekraveien').map(left).filter((q) => q.m < 2000);
-    expect(out).toHaveLength(1);
-    expect(out[0].m).toBeGreaterThan(20);
-    expect(out[0].m).toBeLessThan(300);
-    expect(out[0].points).toBe(0);
-    expect(stations.filter((s) => s.name === 'Smestad').map((s) => network.exits({ edge: s.edge, dir: s.dir }).length)).toEqual([1, 1]);
+  it('goes on past Ekraveien to Østerås, and parts at Smestad for Kolsåsbanen', () => {
+    // Line 2 to its end, and line 3's branch: tests/metrowest.test.ts has the rest.
+    const west = ['Ekraveien', 'Eiksmarka', 'Lijordet', 'Østerås'];
+    expect(driveVia(from(west), west.slice(1), 1800)).toEqual(west);
+    const out = stations.filter((s) => s.name === 'Smestad').map((s) => { let l: Link = { edge: s.edge, dir: s.dir }, n = network.exits(l); for (let k = 0; k < 4 && n.length === 1; k++) { l = n[0]; n = network.exits(l); } return n.length; });
+    expect(out).toContain(2);
   });
 
   // The turning loop at Stortinget goes down on a slope and passes under the main tracks towards Nationaltheatret (per the user, December 2026).
@@ -204,7 +203,8 @@ describe('the metro', () => {
   });
 
   it('leaves the trams on their lines as they were', () => {
-    for (const l of net.lines) for (const d of l.dirs) expect(d.path.some(third), `${l.id} ${d.to}`).toBe(false);
+    // Line 13 alone runs on the metro's track, beyond Øraker to Bekkestua, and only where it has the trams' wire over it (tests/bekkestua.test.ts).
+    for (const l of net.lines) for (const d of l.dirs) { const on = d.path.filter(third); expect(on.length > 0, `${l.id} ${d.to}`).toBe(l.id === '13'); expect(on.every((q) => net.edges[q.edge].wire), `${l.id} ${d.to}`).toBe(true); }
     // The trams' track comes first in network.json, so nothing of theirs got a new number.
     const first = net.edges.findIndex((e) => e.third);
     expect(first).toBeGreaterThan(0);
@@ -217,7 +217,10 @@ describe('the metro', () => {
     const links = net.edges.flatMap((e, edge) => (e.third ? [{ edge, dir: 1 }, { edge, dir: -1 }] as Link[] : []));
     const facing = links.filter((l) => network.exits(l).length > 1), signals = placePointSignals(network);
     expect(facing.length).toBeGreaterThanOrEqual(6);
-    for (const l of facing) expect(signals.filter((s) => s.approach.edge === l.edge && s.approach.dir === l.dir).length, `${l.edge}`).toBe(1);
+    // But none where the signals lead trams off to their own stop at Jar and their own tracks at Bekkestua, and nobody sets the points.
+    const led = facing.filter((l) => network.led(l, false) !== undefined || network.berths(l));
+    expect(led.map((l) => { const e = net.edges[l.edge], k = l.dir === 1 ? e.y.length - 1 : 0; return [Math.round(e.p[2 * k]), Math.round(e.p[2 * k + 1])]; }).sort((a, b) => a[0] - b[0])).toEqual(LED);
+    for (const l of facing) expect(signals.filter((s) => s.approach.edge === l.edge && s.approach.dir === l.dir).length, `${l.edge}`).toBe(led.includes(l) ? 0 : 1);
   });
 
   it('has platforms as high as the train floor, or those of the scenery at Majorstuen, Storo and Forskningsparken', () => {
@@ -289,7 +292,11 @@ describe('Røabanen on Kartverket\'s ground', () => {
   // From the portal at Volvat out past Hovseter the rails lie on Kartverket's floor of the real line, the land beside is Kartverket's, walls
   // stand where the real cutting is deep, roads cross over on bridges and two footways under the track (tools/roabanen.mjs, CUTTING in
   // tools/metro.mjs, src/world/metro/cutting.ts). Only Røabanen's own track counts here: other lines may have cuttings of their own.
-  const mine = new Set(net.edges.flatMap((e, i) => (e.third && e.p.some((v, k) => k % 2 === 0 && v < -1300 && v > -4450 && e.p[k + 1] < -1550 && e.p[k + 1] > -3250) ? [i] : [])));
+  // Kolsåsbanen, which leaves it at Smestad (-2884,-2348) to the south-west, has tests of its own (tests/metrowest.test.ts).
+  const kolsas = (x: number, z: number) => x < -2889 && z > -2348 + 0.2 * (-2884 - x);
+  // Holmenkollbanen north of Frøen, which has level crossings with barriers of its own (tests/lines14.test.ts): Røabanen comes no further east than its portal at Volvat (-1411,-1645).
+  const holmenkoll = (x: number, z: number) => x > -1400 && z < -1900;
+  const mine = new Set(net.edges.flatMap((e, i) => (e.third && e.p.some((v, k) => k % 2 === 0 && v < -1300 && v > -4450 && e.p[k + 1] < -1550 && e.p[k + 1] > -3250 && !kolsas(v, e.p[k + 1]) && !holmenkoll(v, e.p[k + 1])) ? [i] : [])));
   const cutting = new Cutting(net), sections = [...cutting.sections.entries()].filter(([e]) => mine.has(e)).flatMap(([, l]) => l);
   const portal = net.edges.flatMap((e, i) => (mine.has(i) && e.tunnel ? (['a', 'b'] as const).filter((end) => e.next[end].some((l) => net.edges[l.edge].cut)).map((end) => net.nodes[e[end]]) : []));
   const chunks = new Map<string, { roads: { t: string; w: number; p: number[] }[]; buildings: { p: number[] }[]; trees: number[] }>();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
 import { rooms } from '../../shade/rooms';
@@ -9,13 +10,14 @@ import { Terrain } from '../terrain';
 import type { KarlJohan } from './karljohan';
 import { Works, type Material, type Plan } from './karljohan/kit';
 import { nearest } from './karljohansgate/line';
-import { windows } from './karljohansgate/textures';
+import { SHOWN, windows } from './karljohansgate/textures';
 import { eaves, house, outline, plain, survey, type Built } from './lokka/houses';
 import { crown, town, type Home } from './sentrum/fronts';
 import { HOUSES } from './sentrum/houses';
 import { STREETS } from './sentrum/line';
 import { bins, dressBins, dressWires, hung } from './sentrum/street';
 import { decals } from './sentrum/textures';
+import { doorways } from './undergrounds/doorways';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, SMALL = 200;
 /** Houses nearer than this have depth in their windows and all their mouldings; the rest are flat. */
@@ -27,7 +29,7 @@ const LAYERS: Layer[] = ['brick', 'yellow', 'stone', 'glass', 'decal', 'top'];
 /** Work for one frame in milliseconds: a little while the streets are still far away, more once they are close. */
 const FAR_WORK = 5, NEAR_WORK = 45, NEAR = 420;
 /** How much of a spot is lit in the evening: panes, which are bluish, and in the shops (two rows of pictures in karljohansgate/textures.ts) the goods themselves. */
-const PANE = `mix(smoothstep(.14, .34, (diffuseColor.b - diffuseColor.r) / (diffuseColor.b + .02)), dot(diffuseColor.rgb, vec3(.5)), step(.21875, 1. - vMapUv.y) * step(1. - vMapUv.y, mix(.46875, .71875, step(vMapUv.x, .5))))`;
+const PANE = `mix(smoothstep(.14, .34, (diffuseColor.b - diffuseColor.r) / (diffuseColor.b + .02)), dot(diffuseColor.rgb, vec3(.5)), ${SHOWN})`;
 type Place = NonNullable<NetworkData['landmarks']>[number];
 interface Lot { h: Home; l: Place; n: number; outline: Plan }
 interface Part { group: THREE.Object3D; sphere: THREE.Sphere; from: number; to: number }
@@ -70,7 +72,7 @@ export class Sentrum implements Area {
     this.lots = lots(net);
     for (let i = 0; i < PIECES.length; i++) {
       const b = new Works(); for (const { h, l, n, outline } of this.lots) if (n === i) b.prism(outline, l.y - 3, l.y + eaves(h));
-      if (b.solid.length) { const m = new THREE.Mesh(b.collider()); m.updateMatrixWorld(); this.solids.push(m); }
+      if (b.solid.length) { const m = new THREE.Mesh(doorways(b.collider())); m.updateMatrixWorld(); this.solids.push(m); }
     }
   }
 
@@ -105,7 +107,7 @@ export class Sentrum implements Area {
   /** One mesh per material, seen between two distances from the edge of `sphere`. */
   private *draw(works: Works[], from: number, to: number, sphere?: THREE.Sphere): Generator<void, THREE.Sphere> {
     const found = new Map<Material, THREE.BufferGeometry[]>(), group = new THREE.Group();
-    for (const b of works) { for (const layer of LAYERS) if (b.has(layer)) { const m = b.material(layer); found.set(m, [...(found.get(m) ?? []), b.geometry(layer)]); } yield; }
+    for (const b of works) { for (const layer of LAYERS) if (b.has(layer)) { const m = b.material(layer); found.set(m, [...(found.get(m) ?? []), doorways(b.geometry(layer))]); } yield; }
     for (const [key, parts] of found) {
       const mesh = new THREE.Mesh(mergeGeometries(parts), this.mat![key]);
       mesh.castShadow = !from && key !== 'glass' && key !== 'decal'; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
@@ -135,10 +137,10 @@ export class Sentrum implements Area {
 
   update(camera: THREE.Vector3): void {
     const away = Math.max(0, Math.min(...STREETS.slice(0, 3).map((l) => Math.abs(nearest(l, camera.x, camera.z).d))) - 60);
-    if (away > SIGHT[this.weather] + 120) { this.group.visible = false; return; }
+    if (away > afar(SIGHT[this.weather]) + 120) { this.group.visible = false; return; }
     this.group.visible = true;
     if (!this.started) void this.start();
     if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
-    for (const p of this.parts) { const d = Math.max(0, camera.distanceTo(p.sphere.center) - p.sphere.radius); p.group.visible = d >= p.from && d < Math.min(p.to, SIGHT[this.weather]); }
+    for (const p of this.parts) { const d = Math.max(0, camera.distanceTo(p.sphere.center) - p.sphere.radius); p.group.visible = d >= p.from && d < Math.min(p.to, afar(SIGHT[this.weather])); }
   }
 }

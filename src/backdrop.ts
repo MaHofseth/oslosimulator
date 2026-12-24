@@ -51,6 +51,9 @@ export class Backdrop {
   /** The metro's map is up: the T-bane not laid in the game is shown, grey. */
   metro(on: boolean): void { this.svg.classList.toggle('metro', on); }
 
+  /** Whether any station of the real T-bane is still to come. */
+  waits(laid: ReadonlySet<string>): boolean { return this.halls.some(([, , name]) => !laid.has(name)); }
+
   /**
    * The stations still to come, as SVG: a grey dot for each the game does not have (`laid`), and its name where `free` says
    * there is room, the ends of the lines first. `px` takes local metres to the view.

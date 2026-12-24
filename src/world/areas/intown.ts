@@ -1,9 +1,12 @@
 import * as THREE from 'three';
+import { foliage } from '../materials';
+import { afar } from '../../reach';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
 import { Mesher, rgb } from '../mesh';
 import { POPLARS } from '../street/lawns';
+import { HIGH, posts, RUNS, stopping } from './intown/midfence';
 
 const SIGHT = 520;
 export const BARK = new THREE.Color('#57493c'), CROWN: Record<Weather, string> = { clear: '#5f7d3c', rain: '#4a6234', snow: '#d3dbdd' };
@@ -39,7 +42,8 @@ export function poplar(): { geo: THREE.BufferGeometry; stem: number } {
 
 /**
  * What the map cannot tell of the places in tools/intown.mjs: the tall narrow trees between the tracks in Kirkeveien and Sognsveien, which
- * belong to the way past Vigelandsparken and up to John Colletts plass, and the name on the old brewery in Pilestredet.
+ * belong to the way past Vigelandsparken and up to John Colletts plass, the wire fence beside those in Kirkeveien, and the name on the old
+ * brewery in Pilestredet.
  */
 export class InTown implements Area {
   readonly group = new THREE.Group();
@@ -50,7 +54,7 @@ export class InTown implements Area {
   private started = false;
 
   constructor(private readonly net: NetworkData) { // the stems are out of everybody's reach until somebody comes near
-    this.solids.push(...ROWS.map(() => new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([1e6, 0, 1e6, 1e6, 0, 1e6, 1e6, 0, 1e6], 3)))));
+    this.solids.push(...[...ROWS, ...RUNS].map(() => new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([1e6, 0, 1e6, 1e6, 0, 1e6, 1e6, 0, 1e6], 3)))));
   }
 
   /** Thin posts for the stems, which stop a van, a bike and a tram off its rails. */
@@ -65,7 +69,7 @@ export class InTown implements Area {
 
   private start(): void {
     this.started = true; this.paint();
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color(), mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color(), mat = foliage(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
     for (const [row, [a, b]] of ROWS.entries()) {
       const ys = railHeights(this.net, Array.from({ length: b - a }, (_, i) => [POPLARS[(a + i) * 3], POPLARS[(a + i) * 3 + 1]] as const)); this.stems(this.solids[row], a, ys);
       const x0 = POPLARS[a * 3], z0 = POPLARS[a * 3 + 1], mesh = new THREE.InstancedMesh(this.tree.geo, mat, b - a);
@@ -75,10 +79,29 @@ export class InTown implements Area {
       }
       mesh.position.set(x0, 0, z0); mesh.castShadow = mesh.receiveShadow = true; mesh.computeBoundingSphere(); const s = mesh.boundingSphere!; this.show(mesh, x0 + s.center.x, z0 + s.center.z, s.radius);
     }
+    this.fence();
     const [lx, lz] = LIGHTS[0], masts = new Mesher(lx, lz); lights(masts);
     const part = masts.part()!, geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(part.pos, 3)).setAttribute('normal', new THREE.BufferAttribute(part.nor!, 4, true)).setAttribute('color', new THREE.BufferAttribute(part.col!, 4, true)); geo.setIndex(new THREE.BufferAttribute(part.idx!, 1));
     const stadium = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })); stadium.position.set(lx, 0, lz); this.show(stadium, -1015, -930, 90);
     this.show(letters(railHeights(this.net, [[LETTERS.x, LETTERS.z]])[0]), LETTERS.x, LETTERS.z, 8);
+  }
+  /** The fence between the tracks: posts with a wire along the top, the mesh in them, and what stops a van. */
+  private fence(): void {
+    const net = wire(), steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.2 }), grey = rgb('#868d87');
+    for (const [n, run] of posts(this.net).entries()) {
+      const at = Array.from({ length: run.length / 2 }, (_, i) => [run[i * 2], run[i * 2 + 1]] as const), ys = railHeights(this.net, at), [x0, z0] = at[at.length >> 1], iron = new Mesher(x0, z0), pos: number[] = [], uv: number[] = []; let u = 0;
+      for (const [i, [x, z]] of at.entries()) {
+        const [px, pz] = at[Math.max(0, i - 1)], [qx, qz] = at[Math.min(at.length - 1, i + 1)], l = Math.hypot(qx - px, qz - pz); iron.box(x, ys[i] - 0.4, z, (qx - px) / l, (qz - pz) / l, 0.035, HIGH + 0.42, 0.035, grey);
+        if (!i) continue;
+        const [ax, az] = at[i - 1], long = Math.hypot(x - ax, z - az), to = u + long, face = (y0: number, y1: number): number[] => { const a = [ax - x0, ys[i - 1], az - z0], b = [x - x0, ys[i], z - z0], p = (e: number[], y: number): number[] => [e[0], e[1] + y, e[2]]; return [...p(a, y0), ...p(b, y0), ...p(b, y1), ...p(a, y0), ...p(b, y1), ...p(a, y1)]; };
+        pos.push(...face(0.1, HIGH)); uv.push(u, 0.1, to, 0.1, to, HIGH, u, 0.1, to, HIGH, u, HIGH); u = to;
+        iron.box((ax + x) / 2, (ys[i - 1] + ys[i]) / 2 + HIGH - 0.02, (az + z) / 2, (x - ax) / long, (z - az) / long, 0.018, 0.018, long, grey);
+      }
+      const part = iron.part()!, g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(part.pos, 3)).setAttribute('normal', new THREE.BufferAttribute(part.nor!, 4, true)).setAttribute('color', new THREE.BufferAttribute(part.col!, 4, true)); g.setIndex(new THREE.BufferAttribute(part.idx!, 1));
+      const web = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); web.computeVertexNormals();
+      for (const mesh of [new THREE.Mesh(g, steel), new THREE.Mesh(web, net)]) { mesh.position.set(x0, 0, z0); mesh.receiveShadow = true; mesh.castShadow = mesh.material === steel; this.show(mesh, x0, z0, u / 2); }
+      const solid = this.solids[ROWS.length + n]; if (!solid) continue; solid.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(stopping(run, ys, x0, z0), 3)); solid.position.set(x0, 0, z0); solid.updateMatrixWorld();
+    }
   }
   private show(mesh: THREE.Mesh, x: number, z: number, r: number): void { mesh.updateMatrixWorld(); mesh.matrixAutoUpdate = false; this.parts.push({ mesh, x, z, r }); this.group.add(mesh); }
 
@@ -91,8 +114,16 @@ export class InTown implements Area {
   update(camera: THREE.Vector3): void {
     const { x, z } = camera, far = x < -1900 || x > 1000 || z > 400 || z < -3000; this.group.visible = !far; if (far) return;
     if (!this.started) this.start();
-    for (const p of this.parts) p.mesh.visible = Math.hypot(p.x - x, p.z - z) < p.r + (p.r > 8 ? SIGHT : 160);
+    for (const p of this.parts) p.mesh.visible = Math.hypot(p.x - x, p.z - z) < p.r + (p.r > 8 ? afar(SIGHT) : 160);
   }
+}
+
+/** Woven wire: a picture a metre wide, with a wire every 5 cm, which thins out into a grey veil far away. */
+function wire(): THREE.MeshStandardMaterial {
+  const N = 256, c = document.createElement('canvas'), g = (c.width = c.height = N, c.getContext('2d')!); g.fillStyle = '#ffffff';
+  for (let i = 0; i < 20; i++) { const a = ((i + 0.5) * N) / 20; g.fillRect(a - 1.5, 0, 3, N); g.fillRect(0, a - 1.1, N, 2.2); }
+  const map = new THREE.CanvasTexture(c); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 8;
+  return new THREE.MeshStandardMaterial({ map, color: '#7d857c', transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.7 });
 }
 
 /** Round poles with a frame of lamps on top, turned towards the middle of the field. */

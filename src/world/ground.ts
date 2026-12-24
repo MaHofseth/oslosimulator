@@ -1,7 +1,8 @@
 import type { Weather } from '../sim/tram';
+import type { ChunkData } from '../map';
 import { sphereOf, type Part } from './mesh';
 import { asphalt, PALETTES, type Palette } from './palette';
-import { bilinear, type Cell, type Terrain } from './terrain';
+import { bilinear, type Cell, faceted, type Terrain } from './terrain';
 import type { Laid } from './sidewalks';
 import { kerbed } from './street/roads';
 import { FALL, STRIDE } from './sidewalks/walks';
@@ -11,11 +12,14 @@ import type { Run, Tracks } from './tracks';
 import { HOLE } from './areas/vestbanen/plan';
 import { APRONS, HOLE as STATION } from './areas/majorstuen/plan';
 import { BALLAST, CUTOUT } from './areas/oslos/plan';
+import { UP_HOLES } from './structures/mouth/land';
 import { aloft } from './areas/saeter/plan';
 import { grounded } from './decks';
-import { FINE, SITES, sunk, surface } from './land';
+import { FINE, placeAt, SITES, sunk, surface } from './land';
+import { canopyOf } from './greenery';
 import { inside } from './index2d';
 import { BENDS, aside } from './areas/akerselva/plan';
+import { type Finer, finer, piece, square } from './street/laid';
 
 type Ctx = OffscreenCanvasRenderingContext2D;
 interface Shape { box: [number, number, number, number]; path: Path2D; draw: (c: Ctx, p: Path2D, pal: Palette) => void }
@@ -70,11 +74,11 @@ export class Painter {
   private readonly kept: ReturnType<typeof toPath>[];
   private readonly size: number;
 
-  constructor(private readonly cell: Cell, tracks: Tracks, private readonly density: Float32Array, onRoad: (x: number, z: number) => boolean, height: (x: number, z: number) => number, laid?: Laid) {
+  constructor(private readonly cell: Cell, tracks: Tracks, private readonly density: Float32Array, onRoad: (x: number, z: number) => boolean, height: (x: number, z: number) => number, laid?: Laid, /** Rings of high grass beside the rails (verge.ts), the widest first. */ banks: readonly number[][][] = []) {
     const { data } = cell;
     this.size = tracks.net.chunkSize;
     // Round Pipervika the sea has its exact edge, and the 10 m grid must not stick out of it as a bank: see areas/vestbanen/quay.ts.
-    this.holes = [...tracks.holes(cell.key, height), HOLE.flat(), STATION, ...CUTOUT].map((h) => toPath([h], true));
+    this.holes = [...tracks.holes(cell.key, height), HOLE.flat(), STATION, ...CUTOUT, ...UP_HOLES].map((h) => toPath([h], true)); // CLEAN2: and the steps at Bjørvika
     this.kept = tracks.cutting.kept(cell.key, this.size).map((h) => toPath([h], true));
     if (!data) return;
     const fill = (rings: number[][], color: keyof Palette) =>
@@ -83,8 +87,13 @@ export class Painter {
       this.shapes.push({ ...toPath([pts], false), draw: (c, p, pal) => { c.strokeStyle = pal[color]; c.lineWidth = width; c.lineCap = cap; c.setLineDash(dash); c.stroke(p); c.setLineDash([]); } });
 
     for (const ring of data.sea) fill([ring], 'water');
-    const color = { w: 'water', g: 'green', f: 'wood', s: 'sand', p: 'plaza' } as const;
+    const color = { w: 'water', g: 'green', f: 'wood', s: 'sand', p: 'plaza', a: 'field', m: 'rough' } as const;
     for (const a of data.areas) if (a.t === 'w' && touches(river(), toPath([a.p], true).box)) this.water([a.p, ...a.o]); else fill([a.p, ...a.o], color[a.t]);
+    const parks = data.areas.filter((a) => a.t === 'g' || a.t === 'f');
+    this.leaves(canopyOf(data, cell.i * this.size, cell.j * this.size, this.size).trees, (x, z) => inside(x, z, CENTRE) && !parks.some((a) => inside(x, z, a.p)));
+    for (const rings of banks) this.shapes.push({ ...toPath(rings, true), draw: (c, q, pal) => { c.globalAlpha = 0.42; c.fillStyle = pal.rough; c.fill(q); c.globalAlpha = 1; } });
+    for (const { w, p } of data.streams ?? []) { stroke(p, 'wood', w + 2.4); stroke(p, 'water', w); }
+    if (data.canopy) for (const b of data.buildings) this.garden(b, data.roads);
     // What runs over a bridge is drawn with it, and not down here: see decks.ts.
     const low = (t: 'f' | 'r') => data.roads.flatMap((r) => (r.t === t ? grounded(r.p, t === 'f').flatMap(unsunk).map((p) => ({ p, t: r.t, k: r.k, w: r.w, cap: (p === r.p ? 'round' : 'butt') as CanvasLineCap })) : [])), streets = low('r');
     for (const r of low('f')) stroke(r.p, 'foot', r.w, [], r.cap);
@@ -95,9 +104,10 @@ export class Painter {
     for (const s of SITES) for (const b of s.beds) fill([b.p], b.color);
     for (const p of APRONS) fill([p], 'road'); // under and round the squares at Majorstuen
     if (laid) for (const p of laid.street) fill([p], 'road');
-    const beds = (tracks.touching.get(cell.key) ?? []).flatMap((r) => split(r, tracks, onRoad));
+    const beds = (tracks.touching.get(cell.key) ?? []).flatMap((r) => split(r, tracks, onRoad).map((b) => ({ ...b, metro: tracks.net.edges[r.edge].metro })));
     for (const p of lawns(cell.i * this.size, cell.j * this.size, this.size)) fill([p], 'green'); // rails in grass
-    for (const b of beds) if (b.kind === 'ballast') stroke(b.p, 'ballast', 3.4, [], 'butt');
+    for (const b of beds) if (b.kind === 'ballast' && !inside(b.p[0], b.p[1], CENTRE)) stroke(b.p, 'rough', 7.5, [], 'butt'); // nobody mows beside the rails
+    for (const b of beds) if (b.kind === 'ballast') stroke(b.p, 'ballast', b.metro ? 4.4 : 3.4, [], 'butt'); // the metro has stones from one track to the next
     for (const b of beds) if (b.kind === 'ballast') stroke(b.p, 'sleeper', 2.5, [0.26, 0.4], 'butt');
     for (const b of beds) if (b.kind === 'street') stroke(b.p, 'bed', 2.42, [], 'butt'); // close by, a strip with exact edges lies on it: see street/marks.ts
     for (const sw of tracks.switches.get(cell.key) ?? []) sw.blades.forEach((b) => {
@@ -124,6 +134,40 @@ export class Painter {
     const n = p.length / 2, at = (o: number): number[] => Array.from({ length: n }, (_, i) => { const a = Math.max(0, i - 1) * 2, b = Math.min(n - 1, i + 1) * 2, dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], l = Math.hypot(dx, dz) || 1; return [p[i * 2] - (dz / l) * o, p[i * 2 + 1] + (dx / l) * o]; }).flat();
     const lane = Math.min(w / 4, 2.6), { path, box: [a, b, c, d] } = toPath([-lane - 0.78, -lane + 0.78, lane - 0.78, lane + 0.78].map(at), false);
     this.shapes.push({ path, box: [a - 1, b - 1, c + 1, d + 1], draw: (c, p, pal) => { c.strokeStyle = pal.wheel; c.lineCap = 'butt'; c.globalAlpha = 0.22; for (const w of [0.75, 0.5, 0.28]) { c.lineWidth = w; c.stroke(p); } c.globalAlpha = 1; } });
+  }
+
+  /** Under trees the grass is thin and dark, and most so by the stem; in paving there is only the bed they stand in. */
+  private leaves(trees: readonly number[], paved: (x: number, z: number) => boolean): void {
+    const tiles = new Map<string, number[]>();
+    for (let i = 0; i < trees.length; i += 4) { const k = `${Math.floor(trees[i] / 100)}_${Math.floor(trees[i + 1] / 100)}`; if (!tiles.has(k)) tiles.set(k, []); tiles.get(k)!.push(trees[i], trees[i + 1], paved(trees[i], trees[i + 1]) ? 0.9 : Math.min(4.2, 0.7 + trees[i + 2] * 0.24)); }
+    for (const t of tiles.values()) for (const [k, dark] of [[1.25, 0.4], [0.7, 0.45]]) {
+      const path = new Path2D(), box: Shape['box'] = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < t.length; i += 3) {
+        const [x, z, r] = [t[i], t[i + 1], t[i + 2] * k]; path.moveTo(x + r, z); path.arc(x, z, r, 0, 7);
+        box[0] = Math.min(box[0], x - r); box[1] = Math.min(box[1], z - r); box[2] = Math.max(box[2], x + r); box[3] = Math.max(box[3], z + r);
+      }
+      this.shapes.push({ path, box, draw: (c, p, pal) => { c.globalAlpha = dark; c.fillStyle = pal.wood; c.fill(p); c.globalAlpha = 1; } });
+    }
+  }
+
+  /** A guess, where the map says nothing: earth along the walls of a small house, and gravel from it straight to the nearest street. */
+  private garden({ p, h }: ChunkData['buildings'][number], roads: ChunkData['roads']): void {
+    if (h > 11 || p.length < 8 || Math.abs(ringArea(p)) > 320) return;
+    const { path, box: [a, b, c, d] } = toPath([p], true), house: Shape['box'] = [a - 1, b - 1, c + 1, d + 1];
+    this.shapes.push({ path, box: house, draw: (c, q, pal) => { c.strokeStyle = pal.wood; c.lineWidth = 1.6; c.stroke(q); } });
+    if (Math.abs(ringArea(p)) < 45) return;
+    let best = 26, line: number[] | undefined;
+    for (const r of roads) if (r.t === 'r') for (let i = 2; i < r.p.length; i += 2) {
+      const [ax, az, bx, bz] = r.p.slice(i - 2, i + 2), ux = bx - ax, uz = bz - az, l = ux * ux + uz * uz || 1;
+      if (Math.min(ax, bx) > c + best || Math.max(ax, bx) < a - best || Math.min(az, bz) > d + best || Math.max(az, bz) < b - best) continue;
+      for (let k = 0; k < p.length; k += 2) { // from the middle of each wall
+        const n = (k + 2) % p.length, x = (p[k] + p[n]) / 2, z = (p[k + 1] + p[n + 1]) / 2, t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / l)), q = Math.hypot(ax + ux * t - x, az + uz * t - z);
+        if (q < best) { best = q; line = [x, z, ax + ux * t, az + uz * t]; }
+      }
+    }
+    if (!line) return;
+    const way = toPath([line], false);
+    this.shapes.push({ path: way.path, box: [way.box[0] - 2, way.box[1] - 2, way.box[2] + 2, way.box[3] + 2], draw: (c, q, pal) => { c.strokeStyle = pal.foot; c.globalAlpha = 0.75; c.lineCap = 'butt'; c.lineWidth = 2.7; c.stroke(q); c.globalAlpha = 1; } });
   }
 
   /** Under the strips their own colours, for whoever is too far away to see the real ones. */
@@ -158,16 +202,30 @@ export class Painter {
     return canvas.transferToImageBitmap();
   }
 
-  /** Bare ground: paving between town houses, gardens and grass where houses are few. */
+  /** Bare ground: paving between town houses, gardens and grass where houses are few. Outside the middle of town no two lawns are alike. */
   private land(c: Ctx, pal: Palette): void {
-    const n = Math.sqrt(this.density.length), small = new OffscreenCanvas(n, n), s = small.getContext('2d')!, step = this.size / (n - 1);
-    this.density.forEach((d, k) => { s.fillStyle = mix(pal.green, pal.land, 0.2 + 0.8 * Math.max(0, Math.min(1, (d - 1.2) / 2))); s.fillRect(k % n, Math.floor(k / n), 1, 1); });
+    const m = Math.sqrt(this.density.length), step = this.size / (m - 1), x0 = this.cell.i * this.size, z0 = this.cell.j * this.size, PER = 5, n = (m - 1) * PER + 1, fine = step / PER;
+    const small = new OffscreenCanvas(n, n), s = small.getContext('2d')!, image = s.createImageData(n, n), [green, land, rough, wood] = [pal.green, pal.land, pal.rough, pal.wood].map(parts);
+    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k += 4) {
+      const x = x0 + i * fine, z = z0 + j * fine, a = Math.min(m - 2, Math.floor(i / PER)), b = Math.min(m - 2, Math.floor(j / PER)), u = i / PER - a, v = j / PER - b, q = b * m + a, d = this.density;
+      const dense = Math.max(0, Math.min(1, ((d[q] * (1 - u) + d[q + 1] * u) * (1 - v) + (d[q + m] * (1 - u) + d[q + m + 1] * u) * v - 1.2) / 2)), town = inside(x, z, CENTRE), paved = downtown(x, z) ? 1 : town ? 0.2 + 0.8 * dense : 0.06 + 0.5 * dense;
+      const e = cloud(x / 34, z / 34) * 0.6 + cloud(x / 13 + 7, z / 13) * 0.4, dry = town ? 0 : Math.max(0, Math.min(1, (e - 0.42) * 3)) * 0.6, dark = town ? 0 : Math.max(0, Math.min(1, (0.46 - e) * 3.4)) * 0.4;
+      for (let o = 0; o < 3; o++) { const g = green[o] + (rough[o] - green[o]) * dry + (wood[o] - green[o]) * dark; image.data[k + o] = g + (land[o] - g) * paved; }
+      image.data[k + 3] = 255;
+    }
+    s.putImageData(image, 0, 0);
     c.imageSmoothingEnabled = true;
-    c.drawImage(small, this.cell.i * this.size - step / 2, this.cell.j * this.size - step / 2, n * step, n * step); // pixel centres on grid points
+    c.drawImage(small, x0 - fine / 2, z0 - fine / 2, n * fine, n * fine); // pixel centres on grid points
   }
 }
 
-const mix = (a: string, b: string, t: number) => `color-mix(in srgb, ${a}, ${b} ${Math.round(t * 100)}%)`;
+const parts = (css: string): number[] => [1, 3, 5].map((i) => parseInt(css.slice(i, i + 2), 16));
+const ringArea = (p: readonly number[]): number => { let a = 0; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += p[j] * p[i + 1] - p[i] * p[j + 1]; return a / 2; };
+/** Soft blotches between 0 and 1, the same wherever they are asked for. */
+function cloud(x: number, z: number): number {
+  const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j, at = (a: number, b: number): number => { const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return n - Math.floor(n); }, f = u * u * (3 - 2 * u), g = v * v * (3 - 2 * v);
+  return (at(i, j) * (1 - f) + at(i + 1, j) * f) * (1 - g) + (at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f) * g;
+}
 
 const SHORT = 32; // samples two metres apart
 /** Oslo inside Ring 2, as AREAS in tools/places.mjs. The trams' rails lie in paving all over it: across squares, past platforms and over crossings. */
@@ -175,6 +233,8 @@ export const CENTRE = [-1295, -440, -1130, -670, -648, -1187, -261, -1489, 72, -
   2650, -87, 2741, 578, 2640, 1010, 2280, 1450, 2030, 1390, 1500, 1100, 760, 950, 100, 800, -470, 600, -925, 636, -1422, 475];
 /** But for these, on a bed of their own (x0, z0, x1, z1): along Bispegata and Middelalderparken to St. Halvards plass, where Ekebergbanen begins. */
 export const OPEN: readonly (readonly [number, number, number, number])[] = [[1570, 1130, 2090, 1390]];
+/** The middle of town, where bare ground is paved though no houses stand on it, as on Jernbanetorget. Its lawns are on the map, and painted over it. */
+const downtown = (x: number, z: number): boolean => x > 150 && x < 1700 && z > -300 && z < 900 && paving(x, z);
 /** Whether a tram's track here lies in paving, whatever the map says is round it. */
 export const paving = (x: number, z: number): boolean => inside(x, z, CENTRE) && !OPEN.some(([a, b, c, d]) => x > a && z > b && x < c && z < d);
 
@@ -204,6 +264,20 @@ export function split(r: Run, tracks: Tracks, onRoad: (x: number, z: number) => 
   return out;
 }
 
+// ---------- the car roads at their own heights (ROAD2: street/laid.ts) ----------
+let last: { cell: Cell; f: Finer } | undefined;
+/** How finely each square of a chunk's ground is drawn where the car roads move it, and how high it is drawn: the same for its ground and for the marks laid on it. */
+export function finerFor(terrain: Terrain, cell: Cell): Finer {
+  if (last?.cell !== cell) {
+    const step = terrain.size / cell.n;
+    const { size } = terrain, cx = cell.i * size, cz = cell.j * size;
+    const grid = (x: number, z: number): number | undefined => (x >= cx && z >= cz && x <= cx + size && z <= cz + size ? faceted(cell.h, cell.n, size, x - cx, z - cz) : terrain.drawn(x, z));
+    last = { cell, f: finer(step, grid, (x, z) => FINE.some((b) => x >= b[0] && z >= b[1] && x + step <= b[2] + 0.01 && z + step <= b[3] + 0.01)) };
+  }
+  return last.f;
+}
+// ----------
+
 /** A square of terrain. (cx, cz) is the chunk's corner; positions are relative to it. */
 export function patch(terrain: Terrain, cell: Cell, x0: number, z0: number, span: number): Part {
   const { size } = terrain, step = size / cell.n, n = Math.round(span / step), cx = cell.i * size, cz = cell.j * size;
@@ -211,25 +285,38 @@ export function patch(terrain: Terrain, cell: Cell, x0: number, z0: number, span
   const own = (x: number, z: number) => bilinear(cell.h, cell.n, size, x - cx, z - cz);
   const high = (x: number, z: number) => (x < cx || z < cz || x > cx + size || z > cz + size ? terrain.height(x, z) : undefined) ?? own(x, z);
   let q = 0;
+  // ---------- squares that the car roads move are drawn finer (ROAD2: street/laid.ts) ----------
+  const roads = finerFor(terrain, cell), moved: [number, number][] = [];
+  // ----------
   for (let j = 0, k = 0; j <= n; j++) for (let i = 0; i <= n; i++, k++) {
     const x = x0 + i * step, z = z0 + j * step;
-    pos[k * 3] = x - cx; pos[k * 3 + 1] = own(x, z); pos[k * 3 + 2] = z - cz;
+    pos[k * 3] = x - cx; pos[k * 3 + 1] = roads.corner(x, z); pos[k * 3 + 2] = z - cz; // where the roads put it (ROAD2)
     const nx = high(x - step, z) - high(x + step, z), ny = 2 * step, nz = high(x, z - step) - high(x, z + step), l = Math.hypot(nx, ny, nz) / 127;
     nor[k * 4] = nx / l; nor[k * 4 + 1] = ny / l; nor[k * 4 + 2] = nz / l;
     uv[k * 2] = i / n; uv[k * 2 + 1] = j / n;
-    if (i < n && j < n && !FINE.some((b) => x >= b[0] && z >= b[1] && x < b[2] && z < b[3])) { idx.set([k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2], q); q += 6; }
+    // A square is left out only where it lies wholly in a finer site: one that reaches past its edge would leave a gap, as at Bjørvika.
+    if (i < n && j < n && !FINE.some((b) => x >= b[0] && z >= b[1] && x + step <= b[2] + 0.01 && z + step <= b[3] + 0.01)) { if (roads.moved(x, z)) moved.push([x, z]); else { idx.set([k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2], q); q += 6; } }
   }
   if (q === idx.length) return { pos, nor, uv, idx, sphere: sphereOf(pos) };
   // Some of it is drawn finer, with cuttings in it.
   const more = { pos: [...pos], nor: [...nor], uv: [...uv], idx: [...idx.subarray(0, q)] }, slope = (x: number, z: number) => surface(x, z, high(x, z));
+  for (const [x, z] of moved) square(more, x, z, roads, cx, cz, x0, z0, span); // cut along the roads (ROAD2)
+  // Where two places overlap the land is the first one's (land.ts), with its cuttings. Along the first one's edges, where it goes over into the
+  // map's, the other's comes down just under it, and further in it is left out.
+  const within = (s: (typeof SITES)[number], x: number, z: number): number => { const f = placeAt(x, z); if (!f || f === s) return 0; const b = f.box; return Math.min(1, Math.min(x - b[0], b[2] - x, z - b[1], b[3] - z) / 10); };
+  const under = (s: (typeof SITES)[number]) => (x: number, z: number, y: number): number => {
+    const w = within(s, x, z); return w <= 0 ? y : y - Math.max(0, y - surface(x, z, own(x, z)) + 0.02) * w;
+  };
   for (const s of SITES) s.fine(x0, z0, span, own, (p, floor) => {
+    if (!floor && p.every(([x, z]) => within(s, x, z) >= 1)) return;
+    if (!floor && piece(more, p, s.box, roads, cx, cz, x0, z0, span)) return; // a road comes near (ROAD2)
     const first = more.pos.length / 3;
     for (const [x, z, y] of p) {
       const nx = floor ? 0 : slope(x - 2, z) - slope(x + 2, z), nz = floor ? 0 : slope(x, z - 2) - slope(x, z + 2), l = Math.hypot(nx, 4, nz) / 127;
       more.pos.push(x - cx, y, z - cz); more.nor.push(nx / l, 4 / l, nz / l, 0); more.uv.push((x - x0) / span, (z - z0) / span);
     }
     for (let i = 2; i < p.length; i++) more.idx.push(first, first + i - 1, first + i);
-  });
+  }, under(s));
   const all = new Float32Array(more.pos);
   return { pos: all, nor: new Int8Array(more.nor), uv: new Float32Array(more.uv), idx: all.length < 3 * 65536 ? new Uint16Array(more.idx) : new Uint32Array(more.idx), sphere: sphereOf(all) };
 }

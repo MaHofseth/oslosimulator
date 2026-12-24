@@ -1,5 +1,6 @@
 import { Builder, faces, figure, noise, turned, type Face, type Opening, type Point, type Rect } from './builder';
 import { DECAL, GLASS } from './textures';
+import type { Flight, Landing, Spot2 } from '../steps';
 
 /**
  * Oslo rådhus (Arneberg and Poulsson, 1931-50). The plan comes from the OSM footprint in NetworkData;
@@ -47,6 +48,21 @@ export function locate(p: number[]): { x: number; z: number; turn: number; plan:
   const notch = local.filter((q) => q.u > west[2] + 0.5 && q.u < east[0] - 0.5 && q.v > front + 3).map((q) => q.v);
   const back1 = notch.length ? Math.min(...notch) : front + 12;
   return { x: a[0], z: a[1], turn: -Math.atan2(uz, ux), plan: { front: [0, 0, best.len, front], west, east, link: [west[2], front, east[0], back1] } };
+}
+
+/** CLEAN2: the steps and floors to stand on, in the frame of the plan: the terrace and its steps to the square, the court and its stairs and
+ * ramp down to Fridtjof Nansens plass, and the three steps up from the court to the middle block. The numbers are those drawn below. */
+export function standing({ front, link }: Plan): { flights: Flight[]; landings: Landing[] } {
+  const box = ([u0, v0, u1, v1]: Rect): number[] => [u0, v0, u1, v0, u1, v1, u0, v1];
+  const across = (u0: number, u1: number, v: number): [Spot2, Spot2] => [[u0, v], [u1, v]];
+  const u0 = -5, u1 = front[2] + 1.2, edge = -8.8, end = 106.1, foot = 7.5, far = end + 24.5, rise = (COURT - foot) / 24, m = link[3];
+  const flights: Flight[] = [
+    { foot: across(u0 - 0.2, u1 + 0.2, edge - 2.8), head: across(u0 - 0.2, u1 + 0.2, edge), y0: TERRACE - 1.36, y1: TERRACE - 0.17, n: 7 },
+    ...[[13.1, 20], [40.5, 47.6]].map(([a, b]): Flight => ({ foot: across(a, b, far), head: across(a, b, end), y0: foot, y1: COURT - rise, n: 23 })),
+    { foot: across(20, 40.5, far), head: across(20, 40.5, end), y0: foot, y1: COURT, n: 48 }, // the ramp, in small steps
+    { foot: across(link[0] + 4.9, link[2] - 4.9, m + 5.6), head: across(link[0] + 4.9, link[2] - 4.9, m + 4.25), y0: COURT, y1: COURT + 0.6, n: 3 },
+  ];
+  return { flights, landings: [{ p: box([u0, edge, u1, 0]), y: TERRACE }, { p: box([11.7, m, 48.7, end]), y: COURT }, { p: box([link[0] + 4.9, m - 0.2, link[2] - 4.9, m + 4.25]), y: COURT + 0.6 }] };
 }
 
 export function radhuset(plan: Plan): Builder {

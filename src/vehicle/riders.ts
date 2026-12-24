@@ -1,5 +1,7 @@
 /** Draws the people in a tram, one draw call for all of them. Where they sit and walk is worked out in riders/plan.ts. */
 import * as THREE from 'three';
+import { aboard as lit } from '../shade/cabin';
+import { underAll } from '../shade/under';
 import { STOP_MARGIN, type Service } from '../sim/service';
 import type { Weather } from '../sim/tram';
 import { METRO } from '../world/stops/layout';
@@ -37,6 +39,7 @@ export class Riders {
   private readonly seen = { on: 0, off: 0 };
   private readonly ends = [new THREE.Vector3(Infinity), new THREE.Vector3(Infinity)];
   private born = 0;
+  private under?: THREE.Object3D;
   /** At the metro's high platforms, as high as the floor: no steps down in the doorways, and only a little drop out. */
   private high = false;
 
@@ -55,9 +58,9 @@ export class Riders {
     const add = (name: string, k: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(size * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, a); return a; };
     this.fields = FIELDS.map(([n, k]) => add(n, k));
     this.pose = add('iPose', 4); this.glow = add('iGlow', 1);
-    this.mesh = new THREE.InstancedMesh(g, aboard, size);
+    this.mesh = new THREE.InstancedMesh(g, (material ??= lit(aboard)), size);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 21);
+    this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Math.max(21, plan.length / 2 + 4)); // round the middle: six cars are 109 m
     this.mesh.count = 0; this.mesh.visible = false; this.mesh.matrixAutoUpdate = false;
     crowds.add(this.mesh);
     this.matrices = this.mesh.instanceMatrix.array as Float32Array;
@@ -68,7 +71,7 @@ export class Riders {
    * can be seen but for the mirrors, so there, and out of the corner of the eye, the number of people can be put right.
    * `side` is as seen from the nose; `turned` when the tram goes backwards, so that a platform's side is the other way round.
    */
-  ride(service: Service, dt: number, gap: number, side: number, camera: THREE.Camera, cab: boolean, turned = false): void {
+  ride(service: Service, dt: number, gap: number, side: number, camera: THREE.Camera, cab: boolean, turned = false, gaps?: readonly number[]): void {
     const { cabin, seen } = this, { tram, flow } = service, a = this.sections[0].position, b = this.sections[this.sections.length - 1].position, [was0, was4] = this.ends;
     if (service !== this.service) this.board(service);
     else if (a.distanceToSquared(was0) > 144) {
@@ -88,8 +91,10 @@ export class Riders {
       this.look(camera);
       cabin.settle(tram.passengers, cab || EYE.distanceToSquared(a) > FAR * FAR ? undefined : this.sees);
     }
-    cabin.step(dt, gap, cab ? undefined : this.me(camera));
+    cabin.step(dt, gap, cab ? undefined : this.me(camera), gaps);
+    for (let i = 0; i < this.ways.doors.length; i++) if (cabin.using(i)) this.hold(i); // a door switch opens the doors they make for
     this.hideFront = cab;
+    this.under ??= underAll(this.mesh, 0.26, 0.3, 0.22); // the shade at their feet, for the one who is in here with them
     this.draw();
   }
   /** Another tram: some of its passengers sit in it and stay there. */
@@ -119,6 +124,12 @@ export class Riders {
   get due(): number { return this.cabin.due; }
   get passable(): boolean { return this.cabin.passable(); }
   busy(door: number): boolean { return this.cabin.busy(door); }
+  /** Whether this door is open far enough to go through. */
+  open(door: number): boolean { return this.cabin.passable(door); }
+  /** With a door switch in the middle, whether somebody has asked for this door (sim/doors.ts). Otherwise all open. */
+  called(door: number): boolean { const sw = this.service?.tram.doorSwitch; return !sw || sw.mode !== 'asked' || sw.calls[door] > 0; }
+  /** Somebody waits at a door, or goes through it: it opens, or stays open, while the doors are released. */
+  hold(door: number): void { const tram = this.service?.tram; if (tram?.doorsOpen) tram.doorSwitch?.hold(door); }
   /** Where one stands outside a door, in the world; `way` is the side of its middle. */
   outside(door: number, way: number, out: THREE.Vector3): THREE.Vector3 { const p = this.ways.doorstep(door, this.cabin.side, way); return this.at(p.x, p.z, out); }
   /** Takes somebody over who stands outside an open door. Says whether there was room. */
@@ -186,7 +197,8 @@ export class Riders {
       }
       m[k + 15] = 1;
     }
-    mesh.boundingSphere!.center.copy(this.sections[this.sections.length >> 1].position);
+    const { sections } = this;
+    if (sections.length % 2) mesh.boundingSphere!.center.copy(sections[sections.length >> 1].position); else mesh.boundingSphere!.center.lerpVectors(sections[0].position, sections[sections.length - 1].position, 0.5);
     mesh.instanceMatrix.needsUpdate = true;
     this.whole(false);
     mesh.visible = n > 0;
@@ -213,5 +225,6 @@ export class Riders {
     pose.needsUpdate = glow.needsUpdate = true;
   }
 }
+let material: THREE.Material | undefined;
 const P = new THREE.Vector3(), EYE = new THREE.Vector3(), LOOKING = new THREE.Vector3(), INV = new THREE.Matrix4(), E = new Float64Array(16), ME = { x: 0, z: 0 };
 let ZA = 0;

@@ -1,4 +1,4 @@
-import type { Link } from '../map';
+import type { Link, StopSite } from '../map';
 import { metroBlocks } from './metroblocks';
 import { flip, key, pointsKey, same, type Network, type PointsOption } from './network';
 import type { Pose, RailView, StopAhead } from './types';
@@ -27,6 +27,9 @@ export class RailPath implements RailView {
   /** Answers instead while the tram is off the rails. */
   elsewhere?: (s: number) => Pose;
   end = 0;
+  /** Where the path begins, and whether the track does too. */
+  get begin(): number { return this.segs[0].from; }
+  get blunt(): boolean { return !this.network.exits(flip(this.segs[0].link)).length; }
   /** `end` is a real end of track; otherwise it is only as far as the path has been worked out. */
   deadEnd = false;
   /** In order of `s`, for the direction of travel only. */
@@ -45,7 +48,7 @@ export class RailPath implements RailView {
   private described = new Map<number, PointsOption[]>();
 
   /** The odometer reads 0 where the first link begins. `front` is where the tram stands on it. */
-  constructor(readonly network: Network, start: Link, front: number, private route?: Link[]) { this.place(start, front, route); }
+  constructor(readonly network: Network, start: Link, front: number, private route?: Link[], /** How much further on than its marker the train stops at a platform. */ readonly shift?: (site: StopSite) => number, /** A train of the metro's, which its signals lead another way than a tram where the trams have tracks of their own. */ readonly train = false) { this.place(start, front, route); }
 
   /** Lays the path out afresh, for a new shift or fast travel. On a line the points start as at the depot; roaming, they stay as the driver left them. */
   place(start: Link, front: number, route?: Link[]): void {
@@ -90,9 +93,9 @@ export class RailPath implements RailView {
       const { link, from, to } = seg, edge = network.edge(link);
       const odo = (s: number) => (link.dir === 1 ? from + s : to - s);
       seg.kink = i ? network.kink(segs[i - 1].link, link) : 0;
-      for (const site of network.stopsOn(link)) this.stops.push({ site, s: odo(site.s) });
+      for (const site of network.stopsOn(link)) this.stops.push({ site, s: odo(site.s + (this.shift?.(site) ?? 0) * site.dir) });
       for (const g of network.signalsOn(link)) this.signals.push({ index: g.index, s: odo(g.s) });
-      if (edge.third) for (const g of blocks.signalsOn(link)) this.metro.push({ index: g.index, s: odo(g.s) });
+      if (edge.metro) for (const g of blocks.signalsOn(link)) this.metro.push({ index: g.index, s: odo(g.s) });
       // Read backwards, each limit starts where it would have ended.
       const { limits } = edge;
       for (let k = 0; k < limits.length; k++) {
@@ -119,7 +122,11 @@ export class RailPath implements RailView {
   }
 
   /** How the points at the end of a link lie: index into its exits. */
-  lie(at: Link): number { const id = pointsKey(this.network.exits(at)); return this.moved.get(id) ?? this.network.returns.get(id) ?? this.network.prefer(at); }
+  lie(at: Link): number { const id = pointsKey(this.network.exits(at)); return this.network.led(at, this.train) ?? this.moved.get(id) ?? this.network.returns.get(id) ?? this.network.prefer(at); }
+  /** Whether the metro's signals set these points, so that they are no business of the driver's. */
+  signalled(f: Facing): boolean { return this.network.signalled(this.arriving(f), this.train); }
+  /** The edges from `s` on, as far as `reach` metres. */
+  *edgesOn(s: number, reach: number): Generator<number> { for (const seg of this.segs) if (seg.to > s && seg.from < s + reach) yield seg.link.edge; }
   options(f: Facing): PointsOption[] {
     const from = this.arriving(f);
     let known = this.described.get(key(from));
@@ -141,6 +148,20 @@ export class RailPath implements RailView {
     this.extend(front);
   }
 
+  /**
+   * The signals lead the tram onto another of the tracks that end at buffers (Network.berths): the way it was to take until now changes, also on a
+   * line, and it is still on its line there.
+   */
+  berth(f: Facing, link: Link, front: number): void {
+    if (same(this.segs[f.seg + 1].link, link)) return;
+    this.segs.length = f.seg + 1;
+    this.push(link);
+    if (this.route && !this.detour) this.route = [...this.route.slice(0, -1), link]; // they end a line
+    if (!this.route || this.detour) this.moved.set(pointsKey(this.network.exits(this.arriving(f))), this.network.exits(this.arriving(f)).findIndex((l) => same(l, link)));
+    this.described.clear();
+    this.extend(front);
+  }
+
   /** Points with a return drive go back as the rear of a tram passes them either way, between two odometer readings. */
   release(from: number, to: number, front: number): void {
     const { network } = this, past = (s: number) => s > from && s <= to;
@@ -155,6 +176,8 @@ export class RailPath implements RailView {
     }
   }
 
+  /** The route as it is laid out, for a line. */
+  get laidOut(): Link[] { return this.route ?? []; }
   /** Gives up the route: from here on the path follows the points. */
   leaveRoute(): void { this.route = this.detour = undefined; }
 
@@ -177,6 +200,11 @@ export class RailPath implements RailView {
   reverse(front: number, length: number): void {
     const turned = (s: number) => 2 * front - length - s;
     this.segs = this.segs.reverse().map(({ link, from, to }) => ({ link: flip(link), from: turned(to), to: turned(from), kink: 0 }));
+    // Where the metro's signals set the points ahead, they lead it on by the right track, and not back the way it came.
+    if (!this.route) {
+      const led = this.segs.findIndex(({ link, to }, i) => { const on = to > front && i < this.segs.length - 1 ? this.network.led(link, this.train) : undefined; return on !== undefined && !same(this.network.exits(link)[on], this.segs[i + 1].link); });
+      if (led >= 0) { this.segs.length = led + 1; this.described.clear(); }
+    }
     this.extend(front);
   }
 

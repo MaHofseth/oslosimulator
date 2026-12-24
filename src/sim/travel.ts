@@ -63,7 +63,7 @@ export function toStop(service: Service, index: number): void {
   for (const r of results.splice(index)) service.score -= r.points;
   while (results.length < index) results.push({ name: route[results.length].site.name, error: null, late: 0, points: 0, skipped: true });
   service.next = index;
-  const { path } = service.network.data.lines.find((l) => l.id === mode.line)!.dirs[mode.dir];
+  const path = service.path.laidOut;
   service.travelled++;
   service.relocate(path[0], stop.s, path);
   // Times are shared between trips, so never change the list itself.
@@ -81,7 +81,7 @@ const OVER = 2.5;
  */
 export function toTrack(service: Service, pose: (back: number) => Spot): void {
   const { mode, network, route, results } = service, to = pose(0), { length } = service.tram.type;
-  const path = mode.kind === 'line' ? network.data.lines.find((l) => l.id === mode.line)!.dirs[mode.dir].path : [];
+  const path = mode.kind === 'line' ? service.path.laidOut : [];
   const first = route[0]?.s ?? 0, last = route.at(-1)?.s ?? 0;
 
   // Any part of the tram may be over the rails, but the nose counts most: halfway over to the next track, that is the one meant.
@@ -164,7 +164,7 @@ function streetsNear(streets: Streets, to: { x: number; z: number }): Set<Street
   return near;
 }
 
-/** For a car to wait: by the right-hand edge of a street, as near as can be and rather along it than across, where nothing is `taken`. */
+/** For a car to wait: by the right-hand edge of a street, as near as can be and rather along it than across, where nothing is `taken`. Further off only where nothing nearer will do, as at Sognsvann, where the station lies among paths. */
 export function besideStreet(streets: Streets, to: Spot, taken: (at: Spot) => boolean, level?: Level): Spot | undefined {
   const spots: { cost: number; at: Spot }[] = [];
   for (const { p, w, o } of streetsNear(streets, to)) for (let i = 0; i + 3 < p.length; i += 2) {
@@ -172,10 +172,11 @@ export function besideStreet(streets: Streets, to: Spot, taken: (at: Spot) => bo
     for (let t = 4; t <= length - 4; t += 3) for (const k of o ? [1] : [1, -1]) {
       const dx = ux * k, dz = uz * k, side = Math.max(w / 4, w / 2 - 1.3), x = p[i] + ux * t - dz * side, z = p[i + 1] + uz * t + dx * side;
       const off = Math.hypot(x - to.x, z - to.z), along = dx * to.dx + dz * to.dz;
-      if (off < 150) spots.push({ cost: off + (1 - Math.abs(along)) * 20 + (along < 0 ? 6 : 0) + climb(to, { x, z, dx, dz }, level), at: { x, z, dx, dz } });
+      if (off < 260) spots.push({ cost: off + (1 - Math.abs(along)) * 20 + (along < 0 ? 6 : 0) + climb(to, { x, z, dx, dz }, level), at: { x, z, dx, dz } });
     }
   }
-  return spots.sort((a, b) => a.cost - b.cost).find(({ at }) => !taken(at))?.at;
+  const far = ({ at }: { at: Spot }) => Number(Math.hypot(at.x - to.x, at.z - to.z) >= 150);
+  return spots.sort((a, b) => far(a) - far(b) || a.cost - b.cost).find(({ at }) => !taken(at))?.at;
 }
 
 /** Places along the middle of every track about, 2 m apart. Those in tunnels are in nobody's way. */

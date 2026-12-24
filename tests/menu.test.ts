@@ -1,12 +1,16 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { beside, boxOf, covered, crowd, pads, settled, tight, within, type Box } from '../src/menumap';
+import { beside, boxOf, covered, crowd, keyStations, pads, settled, tight, within, type Box } from '../src/menumap';
+import { withMetro } from '../src/sim/metrolines';
 import { bases } from '../src/car/bases';
 import type { NetworkData } from '../src/map';
-import { along, board, drive, HOME, metroOf, modeOf, nearest, onMetro, pickStop, railOf, restore, siteOf, startIndex, startsOf, step, turn, type Start } from '../src/pick';
+import { along, board, drive, HOME, metroOf, modeOf, nearest, onMetro, pickStop, railOf, restore, siteOf, startIndex, startsOf, step, tramLines, turn, type Start } from '../src/pick';
 import { festive, nameOf, typeOf, vehicleOf, VEHICLES } from '../src/livery';
+import { farther } from '../src/camera/outside';
 import { frame } from '../src/showroom';
+import { MX3000, MX6, SL79, SL95 } from '../src/sim/drives';
+import { TRAM } from '../src/sim/tram';
 import { Network } from '../src/sim/network';
 import { drawnAs, KINDS } from '../src/vehicle/kinds';
 import { places } from '../src/sim/travel';
@@ -50,7 +54,12 @@ describe('picking a stop in the start menu', () => {
     expect(on('13', 1, 'Solli')).toMatchObject({ what: '13', dir: 1 });
     expect(on('13', 0, 'Ljabru')).toMatchObject({ what: '13', dir: 1 });
     expect(on('13', 0, 'Jomfrubråten')).toMatchObject({ what: '13', dir: 1 });
-    expect(modeOf(net, from, on('13', 0, 'Øraker'))).toEqual({ kind: 'line', line: '13', dir: 0 });
+    expect(modeOf(net, from, on('13', 0, 'Bekkestua'))).toEqual({ kind: 'line', line: '13', dir: 0 });
+  });
+  it('lets a tram with doors on its right only begin where the platform is on that side: from Bekkestua at Jar', () => {
+    const l13 = net.lines.find((l) => l.id === '13')!, out = l13.dirs.findIndex((d) => d.from === 'Bekkestua') as 0 | 1, at = (dir: 0 | 1, name: string, right: boolean) => { const m = modeOf(net, from, on('13', dir, name), right); return m.kind === 'line' && net.stops[l13.dirs[m.dir].stops[m.from ?? 0]].name; };
+    expect(at(out, 'Bekkestua', false)).toBe('Bekkestua'); expect(at(out, 'Bekkestua', true)).toBe('Jar');
+    for (const l of tramLines(net)) l.dirs.forEach((d, i) => d.stops.slice(0, -1).forEach((s) => { if (net.stops[s].side === 1) expect(modeOf(net, from, on(l.id, i as 0 | 1, net.stops[s].name), true)).toEqual(modeOf(net, from, on(l.id, i as 0 | 1, net.stops[s].name))); }));
   });
   it('roams from a stop no line calls at', () => {
     const closed = { ...net, lines: net.lines.filter((l) => l.id !== '11') }; // as on the real streets
@@ -199,28 +208,43 @@ describe('the map', () => {
     [fit.x0 - Math.min(far[0], x0), fit.z0 - Math.min(far[1], z0), fit.x1 - Math.max(far[2], x1), fit.z1 - Math.max(far[3], z1)].forEach((d) => expect(Math.abs(d)).toBeLessThan(8));
     // (It used to be less than half the trams' area too; with line 5 out to Vestli and Sognsvann it reaches further than they do.)
     expect(fit.x1 - fit.x0).toBeGreaterThan(town.x1 - town.x0); // the whole metro, not a part of it
-    // As NetworkMap.draws it, beside the choices on a wide screen and on a phone: the names, a bit wider than
-    // Avenir draws them, all in the view and none over another or over the scale.
-    // Desktop windows only: the user does not mind phones. With the whole T-bane in view the middle of town is crowded: on a large
-    // window every name has room, the map leaves a few out (the user agreed, with line 2 to Ekraveien: at most 5 of 42 at 908x686, 3 at 1100x860, 1 at 1500x1000), but never puts one over another or off the edge.
-    for (const [w, h, most] of [[908, 686, 5], [1100, 860, 3], [1500, 1000, 1]]) {
-      let left = 0;
-      const small = w < 400 || h < 400, [padX, padY] = pads(w, h), k = Math.min((w - 2 * padX) / (fit.x1 - fit.x0), (h - 2 * padY) / (fit.z1 - fit.z0));
-      const spots = halls.map((p) => ({ x: w / 2 + (p.x - (fit.x0 + fit.x1) / 2) * k, y: h / 2 + (p.z - (fit.z0 + fit.z1) / 2) * k }));
-      for (const chosen of halls.keys()) { // whichever is picked, its name the larger
-      const taken: Box[] = [[8, h - 34, 140 + 70, h], [0, h - 84, 108, h - 34]];
-      const points = spots.map((p): [number, number] => [p.x, p.y]);
-      for (const i of [chosen, ...[...halls.keys()].filter((i) => i !== chosen).sort((a, b) => crowd(points, b) - crowd(points, a))]) {
-        const fine = small || tight(w, h, true), size = i === chosen ? (fine ? 14 : 16) : fine ? 12 : 14, { x, y } = spots[i];
+    // As NetworkMap draws them (src/menumap.ts), on desktop windows (the user does not mind phones): the names, a bit wider than Avenir
+    // draws them. With the whole T-bane in view the middle of town is crowded, and names are left out where they would cover another or
+    // run off the edge; zoomed in, there is room for them. So at every zoom step (the buttons zoom by 1.8, to 8) and wherever the map is
+    // moved: no name over another, over the scale or off the map; the ends of the lines and the stations where they part always named;
+    // and every station named at some zoom. Whole, with each station chosen in turn; zoomed in, the view moved over the whole T-bane.
+    const keys = keyStations(withMetro(JSON.parse(readFileSync('public/map/network.json', 'utf8')))), key = (i: number) => keys.has(halls[i].name);
+    expect([...keys].filter((n) => !halls.some((p) => p.name === n))).toEqual([]);
+    expect(keys.size).toBeGreaterThan(12);
+    const named = new Set<string>(), wrong: string[] = [];
+    const layout = (w: number, h: number, zoom: number, mid: [number, number], chosen: number) => {
+      const [padX, padY] = pads(w, h), k = zoom * Math.min((w - 2 * padX) / (fit.x1 - fit.x0), (h - 2 * padY) / (fit.z1 - fit.z0)), fine = w < 400 || h < 400 || tight(w, h, true);
+      const points = halls.map((p): [number, number] => [w / 2 + (p.x - mid[0]) * k, h / 2 + (p.z - mid[1]) * k]);
+      const scale: Box[] = [[8, h - 34, 140 + 70, h], [0, h - 84, 108, h - 34]], taken: Box[] = [...scale], placed: Box[] = [], seen = (i: number) => points[i][0] > -10 && points[i][0] < w + 10 && points[i][1] > -10 && points[i][1] < h + 10;
+      const where = `${w}x${h} at zoom ${zoom.toFixed(2)} round ${mid.map(Math.round)}${chosen >= 0 ? ` with ${halls[chosen].name}` : ''}`;
+      const rest = [...halls.keys()].filter((i) => i !== chosen).sort((a, b) => Number(key(b)) - Number(key(a)) || crowd(points, b) - crowd(points, a));
+      for (const i of chosen >= 0 ? [chosen, ...rest] : rest) {
+        if (!seen(i)) continue;
+        const size = i === chosen ? (fine ? 14 : 16) : fine ? 12 : 14, [x, y] = points[i];
         const best = beside(x, y, halls[i].name.length * size * (i === chosen ? 0.64 : 0.58), size * 0.62, i === chosen ? 13 : 10, w, h, taken, (b) => covered(b, points, x, y, 12), true);
-        if (i !== chosen && (!best || best.cost > 49)) { left++; continue; } // as NetworkMap does: over another name or off the edge, it is left out
-        expect(best && best.cost, `${halls[i].name} in ${w}x${h} with ${halls[chosen].name}`).toBeLessThan(50);
-        taken.push(best!.box);
+        // Well inside the view, away from the scale, the ends and the partings must find room; the rest are left out as NetworkMap does.
+        const must = i === chosen || (key(i) && x > 24 && x < w - 24 && y > 24 && y < h - 24 && !scale.some((t) => x > t[0] - 24 && x < t[2] + 24 && y > t[1] - 24 && y < t[3] + 24));
+        if (!best || best.cost > 49) { if (must) wrong.push(`${halls[i].name} left out in ${where}`); continue; }
+        const [bx0, by0, bx1, by1] = best.box;
+        if (bx0 < 0 || by0 < 0 || bx1 > w || by1 > h || [...placed, ...scale].some((t) => bx0 < t[2] && bx1 > t[0] && by0 < t[3] && by1 > t[1])) wrong.push(`${halls[i].name} over another name or off the map in ${where}`);
+        taken.push(best.box); placed.push(best.box); named.add(halls[i].name);
       }
-      expect(left, `names left out in ${w}x${h} with ${halls[chosen].name}`).toBeLessThanOrEqual(most);
-      left = 0;
+    };
+    const centre: [number, number] = [(fit.x0 + fit.x1) / 2, (fit.z0 + fit.z1) / 2];
+    for (const [w, h] of [[908, 686], [1100, 860], [1500, 1000]]) {
+      for (const chosen of halls.keys()) layout(w, h, 1, centre, chosen);
+      for (const zoom of [1.8, 1.8 ** 2, 1.8 ** 3, 8]) {
+        const k = zoom * Math.min((w - 2 * pads(w, h)[0]) / (fit.x1 - fit.x0), (h - 2 * pads(w, h)[1]) / (fit.z1 - fit.z0)), sx = w / k / 2, sz = h / k / 2; // half a view
+        for (let x = fit.x0; x <= fit.x1 + sx / 2; x += sx) for (let z = fit.z0; z <= fit.z1 + sz / 2; z += sz) layout(w, h, zoom, [within(x, fit.x0, fit.x1), within(z, fit.z0, fit.z1)], -1);
       }
     }
+    expect(wrong.slice(0, 20)).toEqual([]);
+    expect(halls.map((p) => p.name).filter((n) => !named.has(n))).toEqual([]); // every station named once zoomed in far enough
   });
 });
 
@@ -291,7 +315,7 @@ describe('the vehicle chosen first', () => {
 describe('the showroom', () => {
   it('fills the stage with every vehicle from all sides, and cuts nothing off', () => {
     const focus = 900 / 2 / Math.tan((26 * Math.PI) / 360);
-    for (const size of [{ long: 34.2, wide: 2.65, high: 4 }, { long: 22.2, wide: 2.65, high: 4 }, { long: 4.95, wide: 2.1, high: 2.05 }]) for (const [w, h] of [[1200, 450], [340, 300], [800, 170]]) for (let yaw = -3; yaw < 3; yaw += 0.37) {
+    for (const size of [{ long: 34.2, wide: 2.65, high: 4 }, { long: 22.2, wide: 2.65, high: 4 }, { long: 4.95, wide: 2.1, high: 2.05 }, { long: MX6.length, wide: 2.65, high: 4 }]) for (const [w, h] of [[1200, 450], [340, 300], [800, 170]]) for (let yaw = -3; yaw < 3; yaw += 0.37) {
       const { off, x, y } = frame(size, yaw, 0.17, focus, w, h), camera = new THREE.PerspectiveCamera(26, 1, 0.1, 1000), at = new THREE.Vector3();
       camera.position.set(Math.sin(yaw) * Math.cos(0.17) * off, size.high / 2 + Math.sin(0.17) * off, -Math.cos(yaw) * Math.cos(0.17) * off);
       camera.lookAt(0, size.high / 2, 0); camera.updateMatrixWorld();
@@ -303,6 +327,20 @@ describe('the showroom', () => {
       expect(Math.max(wide / w, high / h), `${size.long} m at ${yaw.toFixed(1)} in ${w} by ${h}`).toBeLessThan(1.02);
       expect(Math.max(wide / w, high / h)).toBeGreaterThan(0.95);
     }
+  });
+});
+
+describe('the outside camera', () => {
+  it('starts clear of a train of six cars, and as near a tram or one unit as before', () => {
+    for (const d of [TRAM, SL95, SL79, MX3000]) expect(farther(d.length)).toBe(1);
+    // As in main.ts: round the middle, 38 m off to begin with, 0.3 to the side and up, 62 degrees. Both ends are in the picture, and would not be from 38 m.
+    const seen = (dist: number, aspect: number) => [-MX6.length / 2, MX6.length / 2].every((z) => {
+      const c = new THREE.PerspectiveCamera(62, aspect, 0.1, 4000), r = Math.cos(0.3) * dist;
+      c.position.set(Math.sin(0.3) * r, 1.8 + Math.sin(0.3) * dist, Math.cos(0.3) * r); c.lookAt(0, 1.8, 0); c.updateMatrixWorld();
+      const p = new THREE.Vector3(0, 0, z), ahead = p.clone().applyMatrix4(c.matrixWorldInverse).z < 0;
+      p.project(c); return ahead && Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95;
+    });
+    for (const aspect of [16 / 9, 4 / 3, 4 / 5]) { expect(seen(38 * farther(MX6.length), aspect), `${aspect}`).toBe(true); expect(seen(38, aspect)).toBe(false); }
   });
 });
 

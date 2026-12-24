@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { CarModel } from './car/model';
 import type { Choosable, Livery } from './livery';
+import type { Cars } from './sim/cars';
 import { Sky } from './shade';
 import { Tram } from './sim/tram';
 import type { RailView } from './sim/types';
@@ -17,6 +18,8 @@ const FLOOR = '#111b21', CARD = '#1d2b33', FOV = 26, TILT = 0.17;
 const YAW = 0.62;
 /** More from ahead, for pictures on the cards and narrow screens: a long tram then fills more of them. */
 const AHEAD = 0.36;
+/** A train of six cars is seen from ahead always, and its floor and rails are drawn out as far as it is longer than this. */
+const LONG = 60;
 /** Dead straight, level rails. */
 const RAILS: RailView = { pose: (s) => ({ x: 0, y: 0, z: -s, dx: 0, dz: -1 }), height: () => 0, grade: () => 0, curvature: () => 0, limit: () => 30, limitOver: () => 30, nextLimit: () => undefined, end: Infinity } as RailView;
 
@@ -45,11 +48,11 @@ export class Showroom {
   /** For the cards: straight at the front, flat. */
   private readonly face = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 100);
   private readonly light: ReturnType<typeof Sky.studio>;
-  private readonly floor = new THREE.Group(); private readonly rails: THREE.Object3D;
+  private readonly floor = new THREE.Group(); private readonly rails: THREE.Object3D; private readonly glow: THREE.Object3D;
   /** Dark and soft under the vehicle, where little light gets in: without it the lamp lit the floor under the sills, a hole in the shadow. */
   private readonly under = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blot(), color: '#000', transparent: true, opacity: 0.92, depthWrite: false, fog: false, toneMapped: false }));
   private readonly made = new Map<TramKind | 'car', Exhibit>();
-  private shown: Choosable = 'standard';
+  private shown: Choosable = 'standard'; private cars: Cars = 3;
   private readonly pending: { id: Choosable; to: HTMLCanvasElement }[] = [];
   /** How far it has been turned by hand, how much is left of the turn it comes in with, and the time for its swaying. */
   private turned = 0; private entering = 0; private clock = 0;
@@ -59,8 +62,8 @@ export class Showroom {
   constructor(private readonly renderer: THREE.WebGLRenderer, private readonly stage: HTMLElement, private readonly still: () => boolean) {
     this.light = Sky.studio(this.scene, FLOOR);
     const plain = { transparent: true, depthWrite: false, fog: false, toneMapped: false };
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: spot(), ...plain }));
-    const shade = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.5, transparent: true, depthWrite: false, fog: false }));
+    const glow = this.glow = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: spot(), ...plain }));
+    const shade = new THREE.Mesh(new THREE.PlaneGeometry(140, 140).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.5, transparent: true, depthWrite: false, fog: false }));
     shade.receiveShadow = true;
     const rails = this.rails = new THREE.Mesh(track(), new THREE.MeshBasicMaterial({ vertexColors: true, ...plain }));
     glow.renderOrder = -3; rails.renderOrder = -2; shade.renderOrder = -1;
@@ -74,9 +77,10 @@ export class Showroom {
     for (const end of ['pointerup', 'pointercancel']) stage.addEventListener(end, () => { held = undefined; });
   }
 
-  /** Puts another one on the floor. */
-  show(id: Choosable): void {
-    if (id === this.shown && this.ready) return;
+  /** Puts another one on the floor; the MX3000 with as many cars as are asked for. */
+  show(id: Choosable, cars: Cars = 3): void {
+    if (id === this.shown && (cars === this.cars || id !== 'mx3000') && this.ready) { this.cars = cars; return; }
+    this.cars = cars;
     this.shown = id; this.turned = 0; this.entering = this.still() ? 0 : 0.5;
   }
   /** Draws a picture of it, as soon as there is time. */
@@ -84,7 +88,7 @@ export class Showroom {
 
   /** The models are built once, when first seen. */
   private exhibit(id: Choosable): Exhibit {
-    const key = id === 'car' ? 'car' : drawnAs(id);
+    const key = id === 'car' ? 'car' : drawnAs(id, this.cars);
     let e = this.made.get(key);
     if (!e) { this.made.set(key, e = key === 'car' ? van() : tram(key)); this.scene.add(e.group); }
     return e;
@@ -93,6 +97,7 @@ export class Showroom {
     const e = this.exhibit(id);
     for (const other of this.made.values()) other.group.visible = other === e;
     this.rails.visible = id !== 'car';
+    this.rails.scale.z = this.glow.scale.z = Math.max(1, e.size.long / LONG);
     this.under.scale.set(e.size.wide + 0.7, 1, e.size.long + 1); // solid over the whole underside, fading out beyond it
     e.tick(dt, id);
     return e;
@@ -101,12 +106,13 @@ export class Showroom {
   private aim(size: Size, yaw: number, full: [number, number], at: { x: number; y: number; w: number; h: number }): void {
     const { camera } = this, focus = full[1] / 2 / Math.tan((FOV * Math.PI) / 360), { off, x, y } = frame(size, yaw, TILT, focus, at.w, at.h);
     camera.aspect = full[0] / full[1];
+    camera.far = Math.max(400, off + size.long); // setViewOffset below brings the projection up to date
     camera.setViewOffset(full[0], full[1], full[0] / 2 + x - at.x, full[1] / 2 + y - at.y, full[0], full[1]);
     camera.position.set(Math.sin(yaw) * Math.cos(TILT) * off, size.high / 2 + Math.sin(TILT) * off, -Math.cos(yaw) * Math.cos(TILT) * off);
     camera.lookAt(0, size.high / 2, 0);
     // The lamp stays where it is when the view is turned, so the shadow stays put under the vehicle instead of swinging round
     // it; from where it shone at the first view, a little higher so the shadow lies close.
-    this.light.from(Math.sin(YAW + 0.75), 1.4, -Math.cos(YAW + 0.75));
+    this.light.from(Math.sin(YAW + 0.75), 1.4, -Math.cos(YAW + 0.75), Math.max(21, size.long / 2 + 4));
   }
 
   /** Once a frame while the page is up. */
@@ -115,7 +121,7 @@ export class Showroom {
     const next = this.ready ? this.pending.shift() : undefined; // one a frame, as a new model takes a moment to build
     if (next) this.take(next.id, next.to, full);
     this.clock += this.still() ? 0 : dt; this.entering *= Math.exp(-dt * 3.2);
-    const { size } = this.place(this.shown, this.still() ? 0 : dt), yaw = (r.width < r.height * 1.3 && this.shown !== 'car' ? AHEAD : YAW) + this.turned + this.entering + 0.16 * Math.sin(this.clock * 0.28);
+    const { size } = this.place(this.shown, this.still() ? 0 : dt), yaw = ((r.width < r.height * 1.3 && this.shown !== 'car') || size.long > LONG ? AHEAD : YAW) + this.turned + this.entering + 0.16 * Math.sin(this.clock * 0.28);
     const share = this.shown === 'car' ? 0.66 : 0.94; // or the van would look larger than a tram
     if (r.width < 20 || r.height < 20) return;
     this.aim(size, yaw, full, { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width * share, h: r.height * share });
@@ -146,7 +152,7 @@ export class Showroom {
 const tint = new THREE.Color();
 
 /** What the signs say: a line each has run on. The 9 went to Jar when the SL79 was new. */
-const SIGNS: Record<Livery, [string, string]> = { standard: ['12', 'Majorstuen'], sl95: ['13', 'Øraker'], sl79: ['19', 'Majorstuen'], original79: ['9', 'Jar'], christmas: ['', 'God jul'], christmas79: ['', 'God jul'], mx3000: ['5', 'Vestli'] };
+const SIGNS: Record<Livery, [string, string]> = { standard: ['12', 'Majorstuen'], sl95: ['13', 'Bekkestua'], sl79: ['19', 'Majorstuen'], original79: ['9', 'Jar'], christmas: ['', 'God jul'], christmas79: ['', 'God jul'], mx3000: ['5', 'Vestli'] };
 function tram(of: TramKind): Exhibit {
   const vehicle = new Vehicle(RAILS, of), { sections } = of.plan, long = sections.at(-1)!.to, t = new Tram(RAILS, 'clear', of.drive);
   t.s = long / 2;

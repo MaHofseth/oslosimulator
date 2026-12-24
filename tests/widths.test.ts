@@ -8,7 +8,7 @@ import { SL79 } from '../src/vehicle/sl79/plan';
 import { SL95 } from '../src/vehicle/sl95/plan';
 import { STRIDE } from '../src/world/sidewalks/walks';
 import { kerbed } from '../src/world/street/roads';
-import { laid, terrain } from './sidewalks.town';
+import { drawn, laid } from './sidewalks.town';
 // @ts-expect-error the tools are plain JavaScript
 import { across, middles, section } from '../tools/widths.mjs';
 
@@ -98,7 +98,7 @@ describe('widths of streets', () => {
         plan.sections.forEach(({ from, to: end, centre }, i) => {
           const f = to[i], ux = Math.sin(f.yaw), uz = Math.cos(f.yaw);
           for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (const [x, z] of kerbs.get(`${Math.floor(f.x / 4) + a}_${Math.floor(f.z / 4) + b}`) ?? []) {
-            const u = (x - f.x) * ux + (z - f.z) * uz; if (u < from - centre || u > end - centre || Math.abs((terrain.drawn(x, z) ?? 0) - f.y) > 1.5) continue;
+            const u = (x - f.x) * ux + (z - f.z) * uz; if (u < from - centre || u > end - centre || Math.abs(drawn(x, z) - f.y) > 1.5) continue;
             const room = Math.abs((x - f.x) * uz - (z - f.z) * ux) - plan.half, w = worst.get(name); if (!w || room < w[0]) worst.set(name, [room, `${x.toFixed(1)}, ${z.toFixed(1)}`]);
           }
         });

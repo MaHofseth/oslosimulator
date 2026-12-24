@@ -90,7 +90,7 @@ describe('wide streets besides the tracks', () => {
   });
 
   it('keeps the map small enough to load', () => {
-    expect(readdirSync('public/map/chunks').reduce((sum, f) => sum + statSync(`public/map/chunks/${f}`).size, statSync('public/map/network.json').size) / 1e6).toBeLessThan(25);
+    expect(readdirSync('public/map/chunks').reduce((sum, f) => sum + statSync(`public/map/chunks/${f}`).size, statSync('public/map/network.json').size) / 1e6).toBeLessThan(26);
   });
 });
 

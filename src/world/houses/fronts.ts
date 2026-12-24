@@ -1,3 +1,5 @@
+import { BRICKWORK, FLOORS, NINETIES } from './streetfront';
+
 /**
  * Pictures of more kinds of ordinary house fronts, as extra layers of the façade texture in materials.ts. Like the first ones each is four
  * bays wide and one floor high, 256 pixels a bay; white takes the colour of the house, `WHITE` stays white on every house, and only panes may be bluish.
@@ -6,7 +8,7 @@ const WHITE = '#d8ffd8'; // greenish here, so that the material can tell it from
 type Ctx = CanvasRenderingContext2D;
 
 /** Kinds of fronts a house in the map may ask for (`f` in src/map.ts). `bay` and `floor` are in metres, `layer` counts as in buildings.ts, and `tone` is how light the walls are painted, so that mouldings can be lighter. */
-export const FRONTS: Record<number, { layer: number; bay: number; floor: number; tone: number; shop: number }> = {
+export const FRONTS: Record<number, { layer: number; bay: number; floor: number; tone: number; shop: number; /** Other pictures for the ground floor and the one above it. */ foot?: number; first?: number }> = {
   1: { layer: 5, bay: 3, floor: 2.95, tone: 1, shop: 3.9 }, // brick or plaster of the 1930s to the 1950s
   2: { layer: 6, bay: 3.2, floor: 3.5, tone: 1, shop: 3.9 }, // long bands of windows
   3: { layer: 7, bay: 3.8, floor: 4.1, tone: 1, shop: 4.2 }, // factory
@@ -15,6 +17,9 @@ export const FRONTS: Record<number, { layer: number; bay: number; floor: number;
   6: { layer: 10, bay: 3, floor: 3, tone: 1, shop: 3.8 }, // of our own time
   7: { layer: 5, bay: 2.7, floor: 4.1, tone: 1, shop: 4.2 }, // school, with the windows of 1 but higher
   8: { layer: 7, bay: 4.6, floor: 9, tone: 1, shop: 9 }, // church, with the windows of 3
+  9: NINETIES, // plastered apartment house of the 1880s and 1890s, whose floors differ
+  10: BRICKWORK, // the same in brick
+  11: { layer: 5, bay: 2.9, floor: 3.45, tone: 1, shop: 3.9 }, // the same from its yard, and houses that stand in one
 };
 
 function pane(c: Ctx, x: number, y: number, w: number, h: number, shade: number): void {
@@ -50,4 +55,5 @@ export const PICTURES: ((c: Ctx, i: number) => void)[] = [
     if (i === 3) return; box(c, WHITE, 66, 50, 124, 150); box(c, 'rgba(0,0,0,.18)', 60, 200, 136, 6); pane(c, 80, 64, 44, 122, i); pane(c, 132, 64, 44, 122, i + 1); box(c, WHITE, 78, 100, 100, 6);
   },
   (c, i) => { courses(c, i); const x = [34, 120, 62, 24][i], w = [92, 92, 150, 110][i]; box(c, '#4a4d50', x - 5, 28, w + 10, 200); pane(c, x, 33, w, 190, i); box(c, '#4a4d50', x + w * 0.6, 33, 6, 190); if (i % 3 === 0) box(c, '#8d8d8b', x + w * 0.64, 33, w * 0.36, 190); },
+  ...FLOORS, // plaster and brick of the 1880s and 1890s
 ];

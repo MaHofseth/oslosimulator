@@ -19,6 +19,9 @@ class FakeContext {
   createGain() { return new FakeNode(); }
   createBiquadFilter() { return new FakeNode(); }
   createDelay() { return new FakeNode(); }
+  createStereoPanner() { return Object.assign(new FakeNode(), { pan: new Param() }); }
+  createConvolver() { return new FakeNode(); }
+  createWaveShaper() { return new FakeNode(); }
   createOscillator() { const n = new FakeNode(); this.sources.push(n); return n; }
   createBufferSource() { return this.createOscillator(); }
   createBuffer(_: number, n: number) { return { getChannelData: () => new Float32Array(n) }; }
@@ -30,24 +33,27 @@ const flat: RailView = { pose: (s) => ({ x: s, y: 0, z: 0, dx: 1, dz: 0 }), heig
 const kmh = (k: number) => k / 3.6;
 
 describe('the MX3000’s motors', () => {
-  it('whine higher the faster it goes, to about 2 kHz at 70 km/h, and only while there is current', () => {
-    let before = 0;
-    for (let k = 5; k <= 70; k += 5) { const { whine } = motors(kmh(k), 1); expect(whine.pitch).toBeGreaterThan(before); before = whine.pitch; }
-    expect(before).toBeGreaterThan(1700); expect(before).toBeLessThan(2400);
-    expect(motors(kmh(50), 1).whine.level).toBeGreaterThan(motors(kmh(50), 0).whine.level * 4); // coasting, the inverters are off
-    expect(motors(kmh(50), 0).carrier.level + motors(kmh(50), 0).step.level).toBe(0);
-  });
-  it('start on a steady carrier whose side tones open out, then switch in step, the tone falling back at every change', () => {
+  // Measured from recordings on board and on a platform: src/sound/shelf.ts has them.
+  it('sing at 1100 Hz as it pulls away, twice the switching, with a pair round 2750 Hz that opens out', () => {
+    expect(CARRIER).toBe(1100);
     const slow = motors(kmh(3), 1), less = motors(kmh(12), 1);
-    expect(slow.carrier.pitch).toBe(CARRIER); expect(slow.carrier.level).toBeGreaterThan(0); expect(slow.step.level).toBe(0);
+    for (const m of [slow, less]) { expect(m.carrier.pitch).toBe(CARRIER); expect(m.carrier.level).toBeGreaterThan(0.02); for (const [, l] of m.step.tones) expect(l).toBe(0); }
     expect(less.carrier.sides[1] - less.carrier.sides[0]).toBeGreaterThan(slow.carrier.sides[1] - slow.carrier.sides[0]);
-    const tones: number[] = [];
-    for (let v = 0.5; v < kmh(70); v += 0.05) { const m = motors(v, 1); if (m.field > ASYNC_UNTIL) { expect(m.carrier.level).toBe(0); expect(m.step.level).toBeGreaterThan(0); tones.push(m.step.pitch); } }
-    expect(Math.min(...tones)).toBeGreaterThan(500); expect(Math.max(...tones)).toBeLessThan(1500);
-    const drops = tones.filter((f, i) => i && f < tones[i - 1] - 50).length;
-    expect(drops).toBe(3);
+    const { fifth } = less.carrier; expect((fifth[0] + fifth[1]) / 2).toBeCloseTo(2750, 0); expect(fifth[1] - fifth[0]).toBeGreaterThan(slow.carrier.fifth[1] - slow.carrier.fifth[0]);
+    // The same again, braking into the platform.
+    expect(motors(kmh(8), -1).carrier.level).toBeGreaterThan(0.02); expect(motors(kmh(8), 0).carrier.level).toBe(0);
+  });
+  it('switch in step from 17 to 21 km/h, where the tones fall and then climb with the speed, the 6th and the 15th of the field the strongest', () => {
+    let at = 0; while (motors(kmh(at), 1).field < ASYNC_UNTIL) at += 0.1;
+    expect(at).toBeGreaterThan(17); expect(at).toBeLessThan(21);
+    const { step, carrier } = motors(13, 1), strong = [...step.tones].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([f]) => f);
+    expect(carrier.level).toBe(0); expect(Math.abs(strong[0] - 390)).toBeLessThan(25); expect(Math.abs(strong[1] - 975)).toBeLessThan(60);
+    let before = 0;
+    for (let k = 22; k <= 70; k += 4) { const [f] = motors(kmh(k), 1).step.tones[1]; expect(f).toBeGreaterThan(before); before = f; }
+    expect(before).toBeGreaterThan(1300); expect(before).toBeLessThan(1600);
+    expect(motors(kmh(50), 1).step.tones[0][1]).toBeGreaterThan(motors(kmh(50), 0).step.tones[0][1] * 3); // coasting, hardly any current
     // Every tone is heard, and none too loud.
-    for (let v = 0; v < 20; v += 0.5) for (const w of [-1, 0, 1]) { const m = motors(v, w); for (const l of [m.carrier.level, m.step.level, m.whine.level]) { expect(l).toBeGreaterThanOrEqual(0); expect(l).toBeLessThan(0.03); } }
+    for (let v = 0; v < 20; v += 0.5) for (const w of [-1, 0, 1]) { const m = motors(v, w); for (const l of [m.carrier.level, m.mesh.level, ...m.step.tones.map(([, l]) => l)]) { expect(l).toBeGreaterThanOrEqual(0); expect(l).toBeLessThan(0.04); } }
   });
   it('brake electrically down to a walk, and then on the blocks', () => {
     expect(motors(kmh(40), -1).live).toBe(1); expect(motors(kmh(40), -1).blocks).toBe(0);
@@ -118,12 +124,10 @@ describe('the MX3000 as heard', () => {
     let on = 0; play(COMPRESSOR.every * 2, () => { if (metro['compressor'].gain.gain.value > 0) on++; });
     expect(on / 60).toBeGreaterThan(COMPRESSOR.runs * 1.5); expect(on / 60).toBeLessThan(COMPRESSOR.runs * 2.5);
   });
-  it('is louder in a tunnel, and goes quiet when told to', () => {
-    h.v = 15; h.work = 0.5; play(1);
-    const open = metro['roll'].gain.gain.value; h.within = 1; play(1);
-    expect(metro['roll'].gain.gain.value).toBeGreaterThan(open * 1.4); expect(metro['rumble'].gain.gain.value).toBeGreaterThan(0);
+  it('goes quiet when told to', () => {
+    h.v = 15; h.work = 0.5; play(1); expect(metro['shoe'].gain.gain.value).toBeGreaterThan(0);
     const n = ctx.sources.length; play(2, () => {}, true);
-    expect(metro['roll'].gain.gain.value + metro['whine'].gain.gain.value + metro['fans'].gain.gain.value).toBe(0);
+    expect(metro['shoe'].gain.gain.value + metro['compressor'].gain.gain.value + metro['groan'].gain.gain.value).toBe(0);
     expect(ctx.sources.length).toBe(n); // nothing new
   });
 });
@@ -138,16 +142,19 @@ describe('the MX3000 in the game’s sound', () => {
   afterEach(() => vi.unstubAllGlobals());
   const play = (tram: Tram, seconds: number, quiet = false) => { for (let i = 0; i < seconds * 60; i++) { ctx.currentTime += 1 / 60; tram.s += tram.v / 60; sound.update(tram, 0, false, quiet); } };
 
-  it('sounds instead of the trams’ hum and whine, and only for the MX3000', () => {
+  it('has its shoes, doors and air only for the MX3000, and tones of its own', () => {
     const mx = new Tram(flat, 'clear', MX3000), tram = new Tram(flat);
     mx.v = tram.v = 12; mx.effort = tram.effort = 1;
-    play(mx, 1);
-    const bus = () => sound['metro'].bus.gain.value, hum = () => sound['hum'].gain.gain.value + sound['whine'].gain.gain.value + sound['growl'].gain.gain.value + sound['roll'].gain.gain.value;
-    expect(bus()).toBe(1); expect(hum()).toBe(0);
-    play(tram, 1);
-    expect(bus()).toBe(0); expect(hum()).toBeGreaterThan(0);
+    const bus = () => sound['metro'].bus.gain.value, tones = () => sound['ridden'].tones.filter((o) => o.gain.gain.value > 0).map((o) => Math.round(o.osc.frequency.value / 20));
+    play(mx, 1); const his = tones(); expect(bus()).toBe(1); expect(his.length).toBeGreaterThan(4);
+    play(tram, 1); const hers = tones(); expect(bus()).toBe(0); expect(hers.length).toBeGreaterThan(1); expect(hers).not.toEqual(his);
     play(mx, 1); play(mx, 2, true);
-    expect(bus()).toBe(0);
+    expect(bus()).toBe(0); expect(tones()).toEqual([]);
+  });
+  it('rolls louder in a tunnel, and on the recording made in one', () => {
+    const mx = new Tram(flat, 'clear', MX3000), { roll, deep } = sound['ridden'], go = (within: number) => { for (let i = 0; i < 60; i++) { ctx.currentTime += 1 / 60; mx.s += mx.v / 60; sound.update(mx, 0, false, false, false, within); } };
+    mx.v = 15; go(0); const open = roll.gain.gain.value; expect(open).toBeGreaterThan(0); expect(deep.gain.gain.value).toBe(0);
+    go(1); expect(roll.gain.gain.value).toBe(0); expect(deep.gain.gain.value).toBeGreaterThan(open * 1.1);
   });
 });
 

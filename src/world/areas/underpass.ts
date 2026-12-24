@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { insides } from '../../shade/dark';
+import { afar } from '../../reach';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
 import { DeckLook, Works, geometry } from '../decks/model';
@@ -21,11 +23,11 @@ export class Underpass implements Area {
     this.look = new DeckLook(); this.setWeather(this.weather); yield;
     for (const m of this.look.meshes(works)) { this.group.add(m); yield; }
     const part = inner.part(); if (!part) return;
-    const m = new THREE.Mesh(geometry(part), new THREE.MeshBasicMaterial({ vertexColors: true })); m.position.set(this.at[0], 0, this.at[1]); m.updateMatrix(); m.matrixAutoUpdate = false; this.group.add(m);
+    const m = new THREE.Mesh(geometry(part), insides()); m.position.set(this.at[0], 0, this.at[1]); m.updateMatrix(); m.matrixAutoUpdate = false; this.group.add(m);
   }
   setWeather(w: Weather): void { this.weather = w; this.look?.setWeather(w); }
   update(camera: THREE.Vector3): void {
-    const away = Math.hypot(camera.x - this.at[0], camera.z - this.at[1]); if (away < NEAR) { this.work ??= this.make(); this.work.next(); }
-    this.group.visible = away < SIGHT[this.weather];
+    const away = Math.hypot(camera.x - this.at[0], camera.z - this.at[1]); if (away < afar(NEAR)) { this.work ??= this.make(); this.work.next(); }
+    this.group.visible = away < afar(SIGHT[this.weather]);
   }
 }

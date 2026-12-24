@@ -44,7 +44,7 @@ You can also click the buttons in the cab. **N** switches between steering the v
 
 ## Things to try
 
-- **Free roam:** drive any track in town and choose your own way at every set of points. From Øraker you can carry on through the tunnel to Jar.
+- **Free roam:** drive any track in town and choose your own way at every set of points. From Øraker, line 13 carries on through the tunnel to Jar and out to Bekkestua, as it used to.
 - **Get out and walk:** stop, press **V** to leave the seat, and walk through the tram or out onto the street. **E** does whatever the hint on screen says.
 - **The fagleder's van:** drive the streets with **W A S D**. Stop and press **E** to get out.
 - **Ride a bike or a scooter:** walk up to one and press **E**.
@@ -77,3 +77,9 @@ npm run dev
 ## Credits
 
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL). Terrain © Kartverket (CC BY 4.0). Timetable from Entur (NLOD). Stop announcements made with the Piper voice `no_NO-nvcc-medium`, trained on data from the National Library of Norway (CC0).
+
+The sound of the trams, the metro and the town is made from free recordings on [freesound.org](https://freesound.org/), cut into loops and evened out:
+
+- [Ventilation on metro (SonicRhythm 016)](https://freesound.org/s/719466/) by alexarje, [tram curve scratching metal](https://freesound.org/s/565057/) by Garuda1982 and [Raitiovaunu, ajoa / low floor tram](https://freesound.org/s/254656/) by YleArkisto, all three [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [tramdoors_opening](https://freesound.org/s/499133/) and [tramdoors_closing_inside](https://freesound.org/s/499132/) by KrystofJakobe, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- In the public domain ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)), with thanks: [Int Subway train](https://freesound.org/s/60955/) and [Int subway station](https://freesound.org/s/60956/) by muvee69, [Metro, Oslo](https://freesound.org/s/752724/) by Synthmankris, [Tram_Oslo](https://freesound.org/s/541488/) by Lydmakeren, [Inne på trikk, grünerløkka](https://freesound.org/s/79120/) by elnitter, [tram inside atmo driving noise electric drive](https://freesound.org/s/613303/) by Garuda1982, [Tram passing by – Liège](https://freesound.org/s/861335/) by Valerie-Vivegnis, [Street ambience with passing tramline Oslo city center](https://freesound.org/s/586404/) by LarsErikErtzgaardRingen, [Tram passing through the switch](https://freesound.org/s/698204/) by alexdarek, [Train Air Brake 01](https://freesound.org/s/388568/) by totalcult, [Rain on street 3](https://freesound.org/s/470484/) by Biavone and [rain_on_car_roof_inside](https://freesound.org/s/679357/) by JohanHauskater.

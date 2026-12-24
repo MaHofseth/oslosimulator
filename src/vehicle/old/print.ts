@@ -1,7 +1,7 @@
 /** What is printed on an older tram's desk, and what its instruments and the screen that was added later show. */
 import type { Tram } from '../../sim/tram';
 import { drawCap } from '../cab/print';
-import { danger, type Shown } from '../cab/screens';
+import { danger, next, type Shown } from '../cab/screens';
 import type { Rect } from '../cab/layout';
 import { FONT } from '../signs';
 import { CAPS, PAGE, SLOW, rectOf, type DeskPlan } from './desk';
@@ -11,17 +11,28 @@ type C = CanvasRenderingContext2D;
 const word = (c: C, t: string, x: number, y: number, size: number, colour: string, align: CanvasTextAlign = 'center', weight = 600, max?: number) => { c.fillStyle = colour; c.textAlign = align; c.textBaseline = 'middle'; c.font = `${weight} ${size}px ${FONT}`; c.fillText(t, x, y, max); };
 const disc = (c: C, x: number, y: number, r: number, colour: string) => { c.fillStyle = colour; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
 
+/** Something round that stands a little out from the panel: the shade it lays round itself, more of it below, and its dark foot. */
+const knob = (c: C, x: number, y: number, r: number, wide: number) => {
+  const g = c.createRadialGradient(x, y + r * 0.1, r * 0.9, x, y + r * 0.1, r + wide); g.addColorStop(0, 'rgb(0 0 0 / .8)'); g.addColorStop(0.45, 'rgb(0 0 0 / .32)'); g.addColorStop(1, 'rgb(0 0 0 / 0)');
+  c.fillStyle = g; c.beginPath(); c.arc(x, y + r * 0.1, r + wide, 0, 7); c.fill(); disc(c, x, y, r, '#0c0d0e');
+};
+
 export function paintPage(c: C, p: DeskPlan): void {
   const { panel, ink } = p.colours;
   c.fillStyle = panel; c.fillRect(0, 0, ...PAGE);
   for (let i = 0; i < 5200; i++) { const v = (i * 7919) % 1031; c.fillStyle = v % 2 ? 'rgb(255 255 255 / .035)' : 'rgb(0 0 0 / .05)'; c.fillRect((i * 613) % PAGE[0], (i * 389 + v) % CAPS.y, 2, 2); } // grain, and years of hands
   const on = (name: string, u: number, v: number): [number, number, number] => { const { art, w } = p.faces[name]; return [art[0] + u * art[2], art[1] + v * art[3], art[2] / w]; };
   const shadow = (x: number, y: number, w: number, h: number) => { c.save(); c.shadowColor = 'rgb(0 0 0 / .7)'; c.shadowBlur = 8; c.shadowOffsetY = 4; c.fillStyle = '#0c0d0e'; c.fillRect(x - w / 2, y - h / 2, w, h); c.restore(); };
+  // Each panel is lighter towards the windscreen, and darker at its edges, where it lies in its frame.
+  for (const { art: [x, y, w, h] } of Object.values(p.faces)) {
+    const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, 'rgb(255 255 255 / .1)'); g.addColorStop(0.5, 'rgb(255 255 255 / .02)'); g.addColorStop(1, 'rgb(0 0 0 / .22)'); c.fillStyle = g; c.fillRect(x, y, w, h);
+    c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.shadowColor = 'rgb(0 0 0 / .75)'; c.shadowBlur = 16; c.lineWidth = 6; c.strokeStyle = '#0c0d0e'; c.strokeRect(x - 3, y - 3, w + 6, h + 6); c.restore();
+  }
   p.print(on, c, (t, x, y, size, align) => word(c, t, x, y, size, ink, align));
   const [bw, bh] = p.button;
   for (const k of p.items) {
     const [x, y, px] = on(k.face, k.u, k.v), w = ((k.w ?? bw) + 0.006) * px, h = ((k.h ?? (k.kind === 'switch' ? k.w ?? bw : bh)) + 0.006) * px;
-    if (k.round || (k.kind === 'switch' && !k.w)) disc(c, x, y, Math.max(w / 2, 0.019 * px), '#0c0d0e'); else shadow(x, y, w, h);
+    if (k.round || (k.kind === 'switch' && !k.w)) knob(c, x, y, Math.max(w / 2, 0.019 * px), 0.012 * px); else shadow(x, y, w, h);
     if (k.name) word(c, k.name, x, y + h / 2 + 0.0085 * px, 0.0078 * px, ink, 'center', 600, Math.max(w * 1.5, 0.05 * px));
     if (k.id === 'boost') { // striped, for the one button that is not on the real tram
       c.save(); c.beginPath(); c.rect(x - w * 0.62, y - h * 0.62, w * 1.24, h * 1.24); c.clip(); c.fillStyle = '#f2b417'; c.fill(); c.strokeStyle = '#17181a'; c.lineWidth = w * 0.16;
@@ -29,8 +40,8 @@ export function paintPage(c: C, p: DeskPlan): void {
       c.restore(); shadow(x, y, w * 0.98, h * 0.98);
     }
   }
-  { const [x, y, px] = on(p.stop.face, p.stop.u, p.stop.v); disc(c, x, y, p.stop.r * 1.28 * px, '#e3b91c'); }
-  for (const g of p.gauges) { const [x, y, px] = on(g.face, g.u, g.v); if (g.round) disc(c, x, y, (g.w / 2 + 0.01) * px, '#0c0d0e'); else shadow(x, y, (g.w + 0.014) * px, (g.h + 0.014) * px); }
+  { const [x, y, px] = on(p.stop.face, p.stop.u, p.stop.v); knob(c, x, y, p.stop.r * 1.28 * px, 0.016 * px); disc(c, x, y, p.stop.r * 1.28 * px, '#e3b91c'); }
+  for (const g of p.gauges) { const [x, y, px] = on(g.face, g.u, g.v); if (g.round) knob(c, x, y, (g.w / 2 + 0.01) * px, 0.014 * px); else shadow(x, y, (g.w + 0.014) * px, (g.h + 0.014) * px); }
   for (const f of Object.keys(p.faces)) for (const [u, v] of [[0.015, 0.05], [0.985, 0.05], [0.015, 0.95], [0.985, 0.95]]) { const [x, y] = on(f, u, v); disc(c, x, y, 5, '#0f1112'); disc(c, x, y, 3.4, '#4b5053'); }
   printed(p).forEach((k, i) => { for (const lit of [false, true]) drawCap(c, capRect(i, lit), k.colour!, k.id, lit, k.text, true); });
 }
@@ -90,13 +101,14 @@ export function paintGauges(c: C, p: DeskPlan, tram: Tram, limit: number): void 
 }
 
 /** The screen of the radio that came in the last years: line, destination, the next stops and how late the tram is. */
-export const radioKey = (s: Shown): string => [s.line, s.text, s.trip && [Math.round(s.trip.late / 15), ...s.trip.stops.slice(0, 4).map((q) => q.name + Math.round((q.at - s.trip!.time) / 60))], Math.floor(Date.now() / 60000)].flat().join('|');
+export const radioKey = (s: Shown): string => [s.line, s.text, s.ahead && [s.ahead.name, s.ahead.info, s.ahead.here], s.trip && [Math.round(s.trip.late / 15), ...s.trip.stops.slice(0, 4).map((q) => q.name + Math.round((q.at - s.trip!.time) / 60))], Math.floor(Date.now() / 60000)].flat().join('|');
 export function paintRadio(c: C, s: Shown): void {
   const [w, h] = SLOW, { trip } = s, late = trip ? Math.round(trip.late / 60) : 0;
   c.fillStyle = '#0c1a2b'; c.fillRect(0, 0, w, h); c.fillStyle = '#24548c'; c.fillRect(0, 0, w, 52);
   word(c, s.line || '–', 14, 28, 34, '#fff', 'left', 700); word(c, s.text, 84, 28, 28, '#fff', 'left', 600, 320); word(c, new Date().toTimeString().slice(0, 5), w - 12, 28, 26, '#cfe2f5', 'right');
-  if (!trip) { word(c, 'Ikke på linje', w / 2, 170, 34, '#8fb0d0'); return; }
-  trip.stops.slice(0, 4).forEach((q, i) => { word(c, q.name, 18, 88 + i * 44, i ? 27 : 33, i ? '#b9cde0' : '#fff', 'left', i ? 500 : 700, 370); word(c, `${Math.max(0, Math.round((q.at + Math.max(0, trip.late) - trip.time) / 60))} min`, w - 16, 88 + i * 44, 26, '#8fb0d0', 'right'); });
+  if (!trip) { if (s.ahead) { word(c, 'Neste stopp', 24, 96, 26, '#8fb0d0', 'left'); next(c, s.ahead, 24, 150, 44, w - 48, '#fff', '#cfe2f5'); } else word(c, 'Ikke på linje', w / 2, 170, 34, '#8fb0d0'); return; }
+  if (s.ahead) next(c, s.ahead, 18, 82, 35, 370, '#fff', '#cfe2f5');
+  trip.stops.slice(0, 4).forEach((q, i) => { const y = s.ahead ? (i ? 120 + i * 41 : 82) : 88 + i * 44; if (i || !s.ahead) word(c, q.name, 18, y, i ? 27 : 33, i ? '#b9cde0' : '#fff', 'left', i ? 500 : 700, 370); word(c, `${Math.max(0, Math.round((q.at + Math.max(0, trip.late) - trip.time) / 60))} min`, w - 16, y, 26, '#8fb0d0', 'right'); });
   c.fillStyle = late > 1 ? '#9c2a1e' : late < 0 ? '#8a6a12' : '#1c6a3a'; c.fillRect(0, h - 50, w, 50);
   word(c, late > 0 ? `${late} min for sen` : late < 0 ? `${-late} min for tidlig` : 'I rute', w / 2, h - 24, 30, '#fff', 'center', 700);
 }

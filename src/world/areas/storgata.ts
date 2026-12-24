@@ -1,4 +1,5 @@
 import { rooms } from '../../shade/rooms';
+import { afar } from '../../reach';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
@@ -108,8 +109,8 @@ export class Storgata implements Area {
 
   update(camera: THREE.Vector3): void {
     const away = Math.max(0, Math.hypot(camera.x - MIDDLE[0], camera.z - MIDDLE[1]) - REACH);
-    this.group.visible = this.complete && away < SIGHT[this.weather];
-    if (!this.complete || away > SIGHT[this.weather] + 120) return;
+    this.group.visible = this.complete && away < afar(SIGHT[this.weather]);
+    if (!this.complete || away > afar(SIGHT[this.weather]) + 120) return;
     if (!this.started) void this.start();
     if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
   }

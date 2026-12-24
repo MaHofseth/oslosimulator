@@ -4,6 +4,7 @@ import { inside, underground } from './osm.mjs';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const TRAM = 34.2; // length of an SL18
+const BACK = TRAM + 2.3; // from the buffers to its front, when it sets out from a track's end
 const isPlatform = (t) => t?.public_transport === 'platform' || t?.railway === 'platform';
 
 /** Where the platform lies along a run near position `at`, for trams driving the run; `half` its length either side where the map has none. */
@@ -19,7 +20,10 @@ export function placeStop(run, at, outline, half = 20) {
     }
   }
   from = Math.max(0, from); to = Math.min(run.length, to);
-  const front = run.at(Math.max(from + 1, to - 2)), e = run.offs[front.i], L = run.edges[front.edge].length;
+  // Out of a track with buffers the marker stands a tram's length from them, though the platform (Bekkestua) is a little shorter.
+  let marker = Math.max(from + 1, to - 2);
+  if (marker < BACK && marker > BACK - 6 && run.length > BACK + 10) { marker = BACK; to = Math.max(to, BACK + 0.2); }
+  const front = run.at(marker), e = run.offs[front.i], L = run.edges[front.edge].length;
   const cut = [Math.max(from, e), Math.min(to, e + L)].map((s) => r1(run.local(front.i, s))).sort((p, q) => p - q);
   return { edge: front.edge, dir: front.dir, s: r1(front.s), from: cut[0], to: cut[1], side, outline };
 }
@@ -94,6 +98,65 @@ export function buildStops({ index, routes }, geo, graph, own = new Map()) {
   return { stops, lines: [...lines.values()].sort((a, b) => a.id.localeCompare(b.id)), notes };
 }
 
+// The metro's curves are banked: up to 100 mm of cant, and 80 mm more than that felt by the passengers (about 0.5 m/s2).
+// Through switches there is no cant. 70 is the MX3000's line speed.
+export const CANT = 100, DEFICIENCY = 80;
+export const metroCurve = (radius, cant = CANT) => Math.min(70, Math.max(10, Math.floor(Math.sqrt((radius * (cant + DEFICIENCY)) / 11.8) / 5) * 5));
+
+/** Radius of a line of points {xz, s} through three points `half` metres apart, at every point; Infinity near the ends. */
+export function radii(pts, length, half) {
+  const n = pts.length, at = (s) => {
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].s <= s) lo = m; else hi = m; }
+    const p = pts[lo].xz, q = pts[hi].xz, t = pts[hi].s > pts[lo].s ? (s - pts[lo].s) / (pts[hi].s - pts[lo].s) : 0;
+    return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+  };
+  return pts.map(({ s, xz: b }) => {
+    if (s < half || s > length - half) return Infinity;
+    const a = at(s - half), c = at(s + half), area2 = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    return area2 < 1e-9 ? Infinity : (Math.hypot(b[0] - a[0], b[1] - a[1]) * Math.hypot(c[0] - b[0], c[1] - b[1]) * Math.hypot(a[0] - c[0], a[1] - c[1])) / (2 * area2);
+  });
+}
+
+/** The same over the line averaged twice over +-20 m, so that a single kink in OSM's line counts as the gentle curve it is. */
+export function smoothRadii(pts, length) {
+  const box = (xs) => {
+    const out = [];
+    let lo = 0, hi = 0, sx = 0, sz = 0;
+    for (const p of xs) {
+      while (hi < xs.length && xs[hi].s <= p.s + 20) { sx += xs[hi].xz[0]; sz += xs[hi].xz[1]; hi++; }
+      while (xs[lo].s < p.s - 20) { sx -= xs[lo].xz[0]; sz -= xs[lo].xz[1]; lo++; }
+      out.push({ s: p.s, xz: [sx / (hi - lo), sz / (hi - lo)] });
+    }
+    return out;
+  };
+  return radii(box(box(pts)), length, 20);
+}
+
+/**
+ * The metro's signs: the quickest limits that keep under `limit` at every point and each hold for 50 m at least (but at the
+ * ends), where a sign costs half a second. Dropping a short stretch to its lower neighbour instead would take a run of short
+ * steps, as out of a curve, down to the lowest of them.
+ */
+function signs(limit, pts, length) {
+  const n = limit.length, at = (k) => (k < n ? pts[k].s : length), best = new Float64Array(n + 1).fill(Infinity), from = new Int32Array(n + 1), speed = new Float64Array(n + 1);
+  best[0] = 0;
+  for (let j = 1; j <= n; j++) { // the last stretch before point j starts at point i
+    let v = Infinity;
+    for (let i = j - 1; i >= 0; i--) {
+      v = Math.min(v, limit[i]);
+      const len = at(j) - at(i);
+      if (len > 400 && i < j - 1) break; // a longer one is as quick cut in two
+      if (len < 50 && i > 0 && j < n) continue;
+      const t = best[i] + (len * 3.6) / v + 0.5;
+      if (t < best[j]) { best[j] = t; from[j] = i; speed[j] = v; }
+    }
+  }
+  const out = [];
+  for (let j = n; j > 0; j = from[j]) out.unshift({ s: at(from[j]), v: speed[j] });
+  return out.filter((q, k) => k === 0 || q.v !== out[k - 1].v);
+}
+
 /** Speed limits: the limit of the track or its street, combined with what the curves allow. */
 export function addLimits(edges, chains, index, geo) {
   const cell = (x, z) => `${Math.floor(x / 10)},${Math.floor(z / 10)}`, cells = new Map();
@@ -136,9 +199,22 @@ export function addLimits(edges, chains, index, geo) {
     const metro = links.every((l) => edges[l.edge].third);
     let carry = metro ? 70 : 30;
     const heading = (a, b) => Math.atan2(b.xz[1] - a.xz[1], b.xz[0] - a.xz[0]);
+    // The metro by its smoothed curves; within 40 m of a switch by the tighter of that and the line as drawn, unbanked.
+    // And where the line as drawn still wobbles, no faster than the game's passengers keep their footing over 10 m of it
+    // (ROUGH in src/sim/service.ts, with the cant and room for braking): 2.3 m/s2 outwards.
+    const smooth = metro && smoothRadii(pts, run.length), drawn = metro && radii(pts, run.length, 15), wobble = metro && radii(pts, run.length, 5);
+    const switches = metro && links.flatMap((l, i) => {
+      const e = edges[l.edge], ends = l.dir === 1 ? [['a', run.offs[i]], ['b', run.offs[i + 1]]] : [['b', run.offs[i]], ['a', run.offs[i + 1]]];
+      return ends.filter(([end]) => e.next[end].length > 1 || e.next[end].some((q) => ahead(edges, other(q)).length > 1)).map(([, s]) => s);
+    });
     const raw = pts.map((p, i) => {
       const known = slow[p.i] || own[p.i](run.local(p.i, p.s)) || (metro ? 0 : p.street.v);
       if (known) carry = Math.max(slow[p.i] ? 10 : 15, known);
+      if (metro) {
+        const near = switches.some((s) => Math.abs(s - p.s) < 40);
+        const footing = Math.max(10, Math.floor((Math.sqrt(2.3 * wobble[i]) * 3.6) / 5) * 5);
+        return Math.min(carry, footing, near ? metroCurve(Math.min(smooth[i], drawn[i]), 0) : metroCurve(smooth[i]));
+      }
       const a = pts[Math.max(0, i - 4)], c = pts[Math.min(n - 1, i + 4)];
       let turn = i < 4 || i > n - 5 ? 0 : heading(p, c) - heading(a, p);
       turn = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)));
@@ -148,8 +224,9 @@ export function addLimits(edges, chains, index, geo) {
     // A limit must hold for a while to be worth a sign: spread every low value over +-16 m, then drop short bumps.
     const limit = raw.map((_, i) => Math.min(...raw.slice(Math.max(0, i - 8), i + 9)));
     let limits = [];
-    limit.forEach((v, i) => { if (!limits.length || limits.at(-1).v !== v) limits.push({ s: pts[i].s, v }); });
-    for (let again = true, guard = 0; again && guard < 2000; guard++) {
+    if (metro) limits = signs(limit, pts, run.length);
+    else limit.forEach((v, i) => { if (!limits.length || limits.at(-1).v !== v) limits.push({ s: pts[i].s, v }); });
+    for (let again = !metro, guard = 0; again && guard < 2000; guard++) {
       again = false;
       for (let i = 0; i < limits.length; i++) {
         const len = (limits[i + 1]?.s ?? run.length) - limits[i].s;
@@ -202,11 +279,28 @@ export function buildSignals(edges, chains, stops, index, geo) {
 }
 
 /**
- * From the end of line 13 at Øraker through the Øraker tunnel to Kolsåsbanen, and on to Jar (docs/metro-plan.md, step 1), by OSM way. The link is
- * mapped as disused since the trams stopped going on to Jar, and Kolsåsbanen as metro; both are laid for free roam. Kolsåsbanen has a third rail and
- * the link a wire: the game hangs the wire all the way to Jar. `stops` are the stop positions at Jar with the platform beside each.
+ * The trams' own track beyond Øraker, by OSM way: through the Øraker tunnel to Kolsåsbanen, their tracks with low platforms beside the metro's at
+ * Jar, and the two that end at buffers in the middle of the station at Bekkestua, with the way in and the way out. Mapped as disused since the
+ * trams stopped running there in 2024, and laid again (per the user, December 2026). Kolsåsbanen itself is the metro's, with a wire for the
+ * trams between the two (`joinTrams` in tools/metro.mjs joins the tracks where they meet). `stops` are stops there that no line calls at as a
+ * rule, with their platforms: track 3 at Bekkestua, for a tram that comes while another stands on track 4.
  */
-export const JAR = { ways: [1463653675, 1577653347, 136445294, 136445293, 93046642, 136450003, 136450004, 136449999, 136450007, 257333434], stops: { 25713750: 112089059, 1256626227: 112089079 } };
+export const JAR = {
+  ways: [1463653675, 1577653347, 136445294, 136445293, 112089062, 112089066, 257333438, 156494627, 156494616, 156494633],
+  stops: { 2064795838: 363222815 },
+};
+/** Where the trams' own tracks beside the metro's leave and join its main tracks. There the trams' track is drawn to the metro's, not the metro's to it. */
+export const SIDINGS = JAR.ways.slice(4);
+/** Set this for line 13 to call at Ringstabekk too, at the metro's high platforms. The trams ran past it, as they had no platforms there. */
+export const RINGSTABEKK = false;
+/** Line 13 between Øraker and Bekkestua: OSM's two routes, and their stops with the platforms, in driving order. */
+export const TRAMLINE = {
+  out: 3449391, home: 3201249,
+  stops: {
+    out: [[1275012086, 156643943], ...(RINGSTABEKK ? [[1713101508, 156494613]] : []), [2064795834, 363222816]],
+    home: [[2064795834, 363222816], ...(RINGSTABEKK ? [[1713101327, 156494628]] : []), [1275012193, 156643942]],
+  },
+};
 
 // Chosen by hand from OSM: which buildings are halls, and heights where none are mapped.
 const DEPOTS = [

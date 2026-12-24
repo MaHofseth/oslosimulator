@@ -98,6 +98,9 @@ function steps(b: Works, y: Height): void {
     const t0 = (i / n) * len, f: Face = { u: a[0] + dx * (t0 + len / n) - dz * -6, v: -(a[1] + dz * (t0 + len / n) + dx * -6), du: -dz, dv: -dx, len: 12 }, h = hi - ((hi - lo) * (i + 1)) / n;
     b.slab('stone', f, 0, 12, h - 1, h + 0.06, -len / n, 0, PALE);
   }
+  // CLEAN2: to stand on, step by step, from the foot by the street up to the half circle.
+  const rise = (hi - lo) / n, edge = (p: number[], y: number): [Point, Point] => [[p[0] + dz * 6, y, -(p[1] - dx * 6)], [p[0] - dz * 6, y, -(p[1] + dx * 6)]];
+  b.flights.push({ foot: edge(c, lo + 0.06 - rise), head: edge(a, hi + 0.06 - rise), n });
 }
 
 /** Stone bollards with iron chain hanging between them. */

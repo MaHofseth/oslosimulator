@@ -1,4 +1,5 @@
 import { atDusk, dark } from '../../shade/dark';
+import { afar } from '../../reach';
 import { rooms } from '../../shade/rooms';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -12,7 +13,7 @@ import { majorstuhuset } from './vestbanen/majorstuen';
 import { matrix, type Placed, type Site } from './vestbanen/model';
 import { library } from './vestbanen/solli';
 import { decals, panels, plain, rubble, slate, windows } from './vestbanen/textures';
-import { gate, monolith } from './vestbanen/vigeland';
+import { gate } from './vestbanen/vigeland';
 
 const SIGHT = 900; // nothing is visible beyond the fog
 const LAYERS: Layer[] = ['stone', 'brick', 'yellow', 'glass', 'decal', 'top'];
@@ -52,7 +53,6 @@ export class Vestbanen implements Area {
     const sites = new Map((net.landmarks ?? []).map((l) => [l.id, l]));
     for (const { name, rock, ids, build } of PLACES) this.add(name, rock, ids.flatMap((id, i) => { const site = sites.get(id); return site ? [build[i](site)] : []; }));
     this.add('vigeland', 'rubble', [gate()]);
-    this.add('monolith', 'rubble', [monolith()]);
     this.basin = new Basin(net); this.group.add(this.basin.group); this.solids.push(...this.basin.solids);
   }
 
@@ -84,6 +84,6 @@ export class Vestbanen implements Area {
 
   update(camera: THREE.Vector3, dt = 0): void {
     this.basin.update(camera, dt);
-    for (const p of this.places) p.group.visible = camera.distanceTo(p.sphere.center) < SIGHT + p.sphere.radius;
+    for (const p of this.places) p.group.visible = camera.distanceTo(p.sphere.center) < afar(SIGHT) + p.sphere.radius;
   }
 }

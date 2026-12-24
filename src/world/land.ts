@@ -3,6 +3,8 @@
  * tunnels and banks, answer here, for the main thread (world.ts) and for the worker that makes the ground (chunk.worker.ts) alike. No graphics.
  */
 import { SITES as AKERSELVA } from './areas/akerselva/land';
+import { SITES as FROGNERPARKEN } from './areas/frognerparken/land';
+import { paved as terraced } from './areas/frognerparken/plan';
 import { SITE as FILIPSTAD } from './areas/filipstad/land';
 import { PLACE as FORSKNINGSPARKEN, SMALL_PLACE as TYRIHANSVEIEN } from './areas/forskningsparken/land';
 import { swept } from './areas/forskningsparken/plan';
@@ -21,7 +23,7 @@ import type { Site } from './cuts/site';
 import { ceiling, deckHeight } from './decks';
 
 /** Places with finer land and cuttings in it. A new one is added here. */
-export const SITES: readonly Site[] = [SINSEN, STORO, FORSKNINGSPARKEN, TYRIHANSVEIEN, SAETER, SKOYEN, FILIPSTAD, ...AKERSELVA, MOUTH, ...WEST, ...METRO_BRIDGES];
+export const SITES: readonly Site[] = [SINSEN, STORO, FORSKNINGSPARKEN, TYRIHANSVEIEN, SAETER, SKOYEN, FILIPSTAD, ...AKERSELVA, ...FROGNERPARKEN, MOUTH, ...WEST, ...METRO_BRIDGES];
 /** The places in each square of 100 m, in the order above, so that finding one is quick though there are many. */
 const NONE: readonly Site[] = [], CELL = 100, cells = new Map<number, Site[]>(), key = (i: number, j: number): number => (i + 2000) * 4096 + j + 2000;
 for (const s of SITES) for (let i = Math.floor(s.box[0] / CELL); i <= Math.floor(s.box[2] / CELL); i++) for (let j = Math.floor(s.box[1] / CELL); j <= Math.floor(s.box[3] / CELL); j++) { const k = key(i, j), l = cells.get(k); if (l) l.push(s); else cells.set(k, [s]); }
@@ -31,15 +33,25 @@ let dug: ((x: number, z: number) => number | undefined) | undefined;
 /** The floor of the metro's cuttings (metro/cutting.ts), known once the network is: whoever has that says so here. */
 export function digging(floor: (x: number, z: number) => number | undefined): void { dug = floor; }
 
-/** The land without anything dug into it. `h` is the map's. */
-export const surface = (x: number, z: number, h: number): number => site(x, z)?.surface(x, z, h) ?? h;
+// ---------- the car roads at their own heights (ROAD2: street/bed.ts) ----------
+let paved: ((x: number, z: number, h: number) => number) | undefined;
+/** The car roads at their own heights (street/bed.ts), known once the chunks are: whoever has them says so here. */
+export function paving(f: (x: number, z: number, h: number) => number): void { paved = f; }
+/** The map's land `h` with the car roads laid into it. */
+export const roadbed = (x: number, z: number, h: number): number => (paved ? paved(x, z, h) : h);
+/** The place with finer land of its own that a place is in, if any (for street/bed.ts, which lays the roads on its land). */
+export const placeAt = (x: number, z: number): Site | undefined => site(x, z);
+// ----------
+
+/** The land without anything dug into it, with the car roads in it. `h` is the map's. */
+export const surface = (x: number, z: number, h: number): number => { const s = site(x, z); return s ? roadbed(x, z, s.surface(x, z, h)) : h; };
 
 /** The height of the land at a place open to the sky: of the floor in a cutting, and of what is on top over a tunnel. `h` is the map's. */
 export function land(x: number, z: number, h: number): number {
   const d = dug?.(x, z); if (d !== undefined) return d;
   if (inBox(x, z)) return floor(x, z)?.y ?? surface(x, z, h);
   const m = majorstuen(x, z, h); if (m !== undefined) return m;
-  const b = bank(x, z); return b !== undefined && b > h ? b : h;
+  const b = bank(x, z), r = roadbed(x, z, h); return b !== undefined && b > r ? b : r;
 }
 /** The floor of a tunnel under the land, for somebody at about height y. The tram's own tunnels are in car/ground.ts. */
 export function below(x: number, z: number, y: number, reach = 1.3): number | undefined { const f = floor(x, z, true); return f && Math.abs(f.y - y) < reach ? f.y : undefined; }
@@ -82,7 +94,7 @@ export function buried(x: number, z: number, y: number, up = 3.4): boolean {
   const r = roof(x, z, y + 1); return r !== undefined && r < y + up;
 }
 /** No trees and no houses made up here: they would stand in a cutting or grow through a bridge. */
-export function built(x: number, z: number): boolean { return dug?.(x, z) !== undefined || swept(x, z) || ceiling(x, z, -1e3) !== undefined || yard(x, z) || clear(x, z) || platform(x, z) !== undefined || besideRails(x, z) || kept(x, z) || (inBox(x, z) && [0, 2, -2].some((a) => [0, 2, -2].some((b) => floor(x + a, z + b)))); }
+export function built(x: number, z: number): boolean { return dug?.(x, z) !== undefined || swept(x, z) || ceiling(x, z, -1e3) !== undefined || yard(x, z) || clear(x, z) || platform(x, z) !== undefined || besideRails(x, z) || kept(x, z) || terraced(x, z) || (inBox(x, z) && [0, 2, -2].some((a) => [0, 2, -2].some((b) => floor(x + a, z + b)))); }
 
 /** Squares of the map's grid that are drawn finer, and cut open: see cuts/site.ts. */
 export const FINE = SITES.map((s) => s.box);

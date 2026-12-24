@@ -1,6 +1,7 @@
 // Fetches the trams' timetable from Entur's open journey planner (NLOD) and bakes it into public/map/timetable.json (format: src/sim/fleet.ts).
 // Usage: node tools/timetable.mjs [a Tuesday, a Saturday and a Sunday, as 2027-01-12]
 import { readFile, rename, writeFile } from 'node:fs/promises';
+import { timetableBeyond } from './bekkestua.mjs';
 
 const DAYS = process.argv.length > 4 ? process.argv.slice(2, 5) : ['2027-01-12', '2027-01-16', '2027-01-17'];
 const net = JSON.parse(await readFile('public/map/network.json', 'utf8'));
@@ -35,6 +36,7 @@ for (const date of DAYS) {
   }
   days.push(day);
 }
+timetableBeyond({ days }, net); // line 13 goes on to Bekkestua here
 const text = JSON.stringify({ from: DAYS, days });
 await writeFile('public/map/timetable.json.tmp', text);
 await rename('public/map/timetable.json.tmp', 'public/map/timetable.json');

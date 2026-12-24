@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import type { NetworkData } from '../../map';
 import { rooms } from '../../shade/rooms';
 import type { Weather } from '../../sim/tram';
@@ -86,7 +87,7 @@ export class Forskningsparken implements Area {
 
   update(camera: THREE.Vector3): void {
     const away = along(MIDDLE, camera.x, camera.z).d;
-    if (away < SIGHT.clear + 100) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
-    this.group.visible = away < SIGHT[this.weather];
+    if (away < afar(SIGHT.clear) + 100) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    this.group.visible = away < afar(SIGHT[this.weather]);
   }
 }

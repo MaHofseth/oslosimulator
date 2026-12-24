@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
@@ -61,7 +62,7 @@ export class BigDipper implements Area {
 
   update(camera: THREE.Vector3): void {
     const { u, v } = toPlace(camera.x, camera.z), away = Math.hypot(u - 6, v);
-    this.group.visible = away < SIGHT;
+    this.group.visible = away < afar(SIGHT);
     this.shop.group.visible = this.clerk.group.visible = away < GLIMPSE && v < ROOM.v1 && camera.y < ORIGIN.y + 30;
     if (away > 40) this.deserted?.(away);
     this.bucket.group.visible = away < SMALL;

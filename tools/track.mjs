@@ -32,6 +32,8 @@ export function buildGraph({ index, routes }, geo, depotOf, covered, metro = [])
   // Keep only what hangs together with the route network.
   const ways = new Set(all.filter((w) => routeLines.has(w.id))), queue = [...ways];
   while (queue.length) for (const n of queue.pop().nodes) for (const w of users.get(n)) if (!ways.has(w)) { ways.add(w); queue.push(w); }
+  // The trams' own tracks at Jar and Bekkestua hang together with the rest only by the metro's (JAR in railway.mjs).
+  for (const w of all) if (w.tags?.['x:metro'] === 'yes') ways.add(w);
   for (const w of metro) ways.add(w);
 
   const info = new Map([...ways].map((w) => {
@@ -47,7 +49,8 @@ export function buildGraph({ index, routes }, geo, depotOf, covered, metro = [])
     if (i > 0) arms.get(n).push({ way: w, i, d: -1 });
     if (i < w.nodes.length - 1) arms.get(n).push({ way: w, i, d: 1 });
   });
-  const isBreak = (n) => { const a = arms.get(n); return a.length !== 2 || info.get(a[0].way).sig !== info.get(a[1].way).sig; };
+  // A negative node is the metro's where it meets the trams' (joinTrams in tools/metro.mjs): an edge ends there.
+  const isBreak = (n) => { const a = arms.get(n); return n < 0 || a.length !== 2 || info.get(a[0].way).sig !== info.get(a[1].way).sig; };
 
   const edges = [], nodeIds = [], nodeOf = new Map(), seen = new Set(), steps = new Map();
   const node = (id) => { if (!nodeOf.has(id)) { nodeOf.set(id, nodeIds.length); nodeIds.push(id); } return nodeOf.get(id); };
@@ -170,7 +173,8 @@ export const ahead = (edges, l) => edges[l.edge].next[l.dir === 1 ? 'b' : 'a'];
 
 /** Links every edge to its straightest mutual continuation; the result is a list of through tracks. */
 export function buildChains(edges) {
-  const best = (l) => [...ahead(edges, l)].sort((p, q) => Math.abs(p.turn) - Math.abs(q.turn))[0];
+  // The metro's track and the trams' own are chains apart also where they meet, as at Jar: their limits are not the same (addLimits).
+  const best = (l) => ahead(edges, l).filter((n) => !edges[n.edge].third === !edges[l.edge].third).sort((p, q) => Math.abs(p.turn) - Math.abs(q.turn))[0];
   const follow = (l) => { const n = best(l); if (!n) return; const back = best(other(n)); return back && back.edge === l.edge && back.dir === -l.dir ? { edge: n.edge, dir: n.dir } : undefined; };
   const done = new Set(), chains = [];
   edges.forEach((_, i) => {
@@ -216,13 +220,18 @@ function solve({ n, order, weight, triples, w, pairs = [] }, rhs, x, tol = 1e-7,
     for (let i = n - 2; i >= 0; i--) tmp[i] -= d1[i + 1] * tmp[i + 1] + (i < n - 2 ? d2[i + 2] * tmp[i + 2] : 0);
     for (let v = 0; v < n; v++) z[v] = tmp[pos[v]];
   };
+  // BUILDCACHE: the triples and pairs in flat arrays, read many thousand times over (the same sums in the same order).
+  const T = triples.length, P = pairs.length, ta = new Int32Array(T), tb = new Int32Array(T), tc = new Int32Array(T), tg = new Float64Array(T), th = new Float64Array(T);
+  const pa = new Int32Array(P), pb = new Int32Array(P), pk = new Float64Array(P);
+  for (let k = 0; k < T; k++) { const t = triples[k]; ta[k] = t[0]; tb[k] = t[1]; tc[k] = t[2]; tg[k] = t[3]; th[k] = t[4]; }
+  for (let k = 0; k < P; k++) { const t = pairs[k]; pa[k] = t[0]; pb[k] = t[1]; pk[k] = t[2]; }
   const apply = (v, out) => {
     for (let i = 0; i < n; i++) out[i] = weight[i] * v[i];
-    for (let k = 0; k < triples.length; k++) {
-      const [a, b, c, g, h] = triples[k], f = ((v[c] - v[b]) / h - (v[b] - v[a]) / g) * w[k];
+    for (let k = 0; k < T; k++) {
+      const a = ta[k], b = tb[k], c = tc[k], g = tg[k], h = th[k], f = ((v[c] - v[b]) / h - (v[b] - v[a]) / g) * w[k];
       out[a] += f / g; out[b] -= f / h + f / g; out[c] += f / h;
     }
-    for (const [a, b, k] of pairs) { const f = k * (v[a] - v[b]); out[a] += f; out[b] -= f; }
+    for (let q = 0; q < P; q++) { const a = pa[q], b = pb[q], f = pk[q] * (v[a] - v[b]); out[a] += f; out[b] -= f; }
   };
   const r = new Float64Array(n), q = new Float64Array(n), p = new Float64Array(n), z = new Float64Array(n);
   const dot = (u, v) => { let t = 0; for (let i = 0; i < n; i++) t += u[i] * v[i]; return t; };
@@ -359,7 +368,15 @@ export function smoothHeights(edges, nodeCount, terrain, points, indoors, { reac
   for (let v = 0; v < n; v++) { const c = cell(px[v], pz[v]); if (!cells.has(c)) cells.set(c, []); cells.get(c).push(v); }
   const around = (a, b) => { const out = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) out.push(...(cells.get(cell(a + i * 10, b + j * 10)) ?? [])); return out; };
   const measured = new Set(), sure = new Set(); // sure: true even on a bridge, see underbridge.mjs
-  for (const [a, b, h, known] of points) if (!indoors(a, b)) for (const v of around(a, b)) if (Math.hypot(px[v] - a, pz[v] - b) < 1.3) { target[v] = h; measured.add(v); if (known) sure.add(v); }
+  const inside = new Uint8Array(n).fill(1); edges.forEach((e, i) => { if (!e.tunnel) for (const v of vars[i]) inside[v] = 0; });
+  // `open` in place of true: only for track in the open, not a tunnel that crosses under it there, and the nearest of them counts, a little
+  // further off too, as curves are laid up to 1.6 m from the lines they were measured along.
+  const nearest = new Map();
+  for (const [a, b, h, known] of points) if (!indoors(a, b)) for (const v of around(a, b)) {
+    const d = Math.hypot(px[v] - a, pz[v] - b), open = known === 'open'; if (!(d < (open ? 2 : 1.3)) || (open && (inside[v] || d >= (nearest.get(v) ?? Infinity) || (d >= 1.3 && sure.has(v) && !nearest.has(v))))) continue;
+    if (open) nearest.set(v, d);
+    target[v] = h; measured.add(v); if (known) sure.add(v);
+  }
   for (const v of measured) weight[v] += 10;
   // Ground heights near portals and abutments may belong to the wrong level: trust them only a little way off.
   const depth = new Float64Array(n).fill(Infinity), queue = [];
@@ -389,7 +406,10 @@ export function smoothHeights(edges, nodeCount, terrain, points, indoors, { reac
       const d = Math.hypot(px[u] - px[v], pz[u] - pz[v]);
       if (u > v && (off[u] || off[v] ? tube(v, u, d) : d < 10) && owner[u] !== owner[v] && !near[v].some(([q]) => q === u) && d < (best.get(owner[u])?.d ?? Infinity)) best.set(owner[u], { u, d });
     }
-    for (const { u, d } of best.values()) springs.push([v, u, d < 6 ? 20 : 6]);
+    // But where both are known to lie apart, as the Ring's beside Sognsvannsbanen's on their way under them by Berg, each keeps its own; and a
+    // tunnel beside track in the open whose height is known does not pull at it.
+    const apart = (u) => ((nearest.has(u) || nearest.has(v)) && sure.has(u) && sure.has(v) && Math.abs(target[u] - target[v]) > 0.5) || (inside[u] !== inside[v] && nearest.has(inside[u] ? v : u));
+    for (const { u, d } of best.values()) if (!apart(u)) springs.push([v, u, d < 6 ? 20 : 6]);
   }
   const y = Float64Array.from(target), want = new Float64Array(seg.length), w = Float64Array.from(triples, (t) => (reach ** 4 * 2) / (t[3] + t[4]));
   for (let round = 0; round < 12; round++) {
@@ -407,6 +427,19 @@ export function smoothHeights(edges, nodeCount, terrain, points, indoors, { reac
   const r2 = (v) => Math.round(v * 100) / 100;
   edges.forEach((e, i) => { e.y = vars[i].map((v) => r2(y[v])); });
   return Array.from({ length: nodeCount }, (_, v) => r2(y[v]));
+}
+
+/**
+ * The heights `y` (a list for each edge) rounded off over `reach` metres wherever they bend, through the junctions too: all but those `held`,
+ * which only lend their slope to the rest. `ties` are pairs of samples, [edge, sample, edge, sample], that go along with each other. Rounded to
+ * the centimetre, and a node at one height at the end of every edge.
+ */
+export function rounded(edges, nodeCount, y, held, reach, ties = []) {
+  const coords = edges.map((e) => ({ n: e.xz.length - 1, h: Math.max(0.05, e.length / (e.xz.length - 1)) }));
+  const { n, vars, triples, order } = sampleGraph(edges, nodeCount, coords), x = new Float64Array(n), weight = new Float64Array(n), stiff = Float64Array.from(triples, (t) => (reach ** 4 * 2) / (t[3] + t[4]));
+  edges.forEach((e, i) => vars[i].forEach((v, k) => { x[v] = y[i][k]; weight[v] = Math.max(weight[v], held[i][k] ? reach ** 4 : coords[i].h); }));
+  solve({ n, order, weight, triples, w: stiff, pairs: ties.map(([i, k, j, m]) => [vars[i][k], vars[j][m], 2e4]) }, Float64Array.from(x, (v, i) => v * weight[i]), x, 1e-9, 4000);
+  return vars.map((l) => l.map((v) => Math.round(x[v] * 100) / 100));
 }
 
 /** A drive along consecutive edges, with positions measured from its start. */

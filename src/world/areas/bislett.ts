@@ -1,4 +1,5 @@
 import { rooms } from '../../shade/rooms';
+import { afar } from '../../reach';
 import * as THREE from 'three';
 import { lay } from '../steps';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -117,7 +118,7 @@ export class Bislett implements Area {
   async finish(): Promise<void> { for (const s of this.spots) { if (!s.loading) await this.start(s); while (s.work) this.toil(s, 1e6); } }
 
   update(camera: THREE.Vector3): void {
-    const sight = SIGHT[this.weather]; let busy = false;
+    const sight = afar(SIGHT[this.weather]); let busy = false;
     for (const s of this.spots) {
       const away = Math.max(0, Math.hypot(camera.x - s.place.at[0], camera.z - s.place.at[1]) - s.place.r);
       s.group.visible = away < sight; s.small.visible = away < SMALL;

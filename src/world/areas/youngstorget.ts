@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { foliage } from '../materials';
+import { afar } from '../../reach';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ChunkData, NetworkData } from '../../map';
 import { rooms } from '../../shade/rooms';
@@ -92,7 +94,7 @@ export class Youngstorget implements Area {
     this.counts.trees = yield* plant(kit, g, mapped); this.counts.lamps = lamps(kit, g); yield;
     this.add(this.near, kit.things.part(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), true);
     this.add(this.near, kit.glass.part(), rooms(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.1 }), { pane: LIT, many: 1 }));
-    this.leaf = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }); this.add(this.near, kit.crowns.part(), this.leaf, true); yield;
+    this.leaf = foliage(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true })); this.add(this.near, kit.crowns.part(), this.leaf, true); yield;
     if (kit.hard.length) { this.hard[1].geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(kit.hard, 3)); this.hard[1].updateMatrixWorld(); }
     this.strollers = new Strollers(g, new THREE.Vector3(SQUARE[0], g(...SQUARE), SQUARE[1]), [...squareRounds(), ...streetRounds()].map((r) => r.map(([x, z]): [number, number] => [x, z])), 110);
     this.strollers.dress(this.weather); this.near.add(this.strollers.mesh);
@@ -113,8 +115,8 @@ export class Youngstorget implements Area {
 
   update(camera: THREE.Vector3, dt = 0, passing?: readonly Passing[]): void {
     const far = away(camera.x, camera.z);
-    this.group.visible = far < SIGHT[this.weather]; this.near.visible = far < CLOSE;
-    if (far < SIGHT.clear + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    this.group.visible = far < afar(SIGHT[this.weather]); this.near.visible = far < CLOSE;
+    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
     if (!this.strollers) return;
     if (far < CROWD) this.strollers.update(camera, dt, passing); else this.strollers.mesh.visible = false;
   }

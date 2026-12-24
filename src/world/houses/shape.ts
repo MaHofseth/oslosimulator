@@ -37,9 +37,9 @@ export function hipped(out: Mesher, ring: P[], y: number, rise: number, roof: RG
 }
 
 /** A moulding round the house under its eaves. */
-export function cornice(out: Mesher, ring: P[], y: number, high: number, wide: number, c: RGB): void {
-  const far = grown(ring, wide)!;
+export function cornice(out: Mesher, ring: P[], y: number, high: number, wide: number, c: RGB, far = grown(ring, wide)!, skip: (wall: number) => boolean = () => false): void {
   ring.forEach((p, i) => {
+    if (skip(i)) return;
     const j = (i + 1) % ring.length, q = ring[j], a = far[i], b = far[j]; if (p.distanceTo(q) < 0.3) return;
     out.quad([b.x, y - high, b.y], [a.x, y - high, a.y], [a.x, y, a.y], [b.x, y, b.y], c, PLAIN);
     out.quad([b.x, y, b.y], [a.x, y, a.y], [p.x, y, p.y], [q.x, y, q.y], c, ROOF);

@@ -7,11 +7,14 @@
  * Those measurements are in plan.ts. Heights other than those, the wheelbase, the wheels and all colours are judged from photographs.
  */
 import * as THREE from 'three';
-import { duskOn } from '../shade/dark';
+import { duskOn, indoors } from '../shade/dark';
 import { Mesher, at, cell, loft } from './mesh';
-import { cabShell } from './cab/model';
-import { CAB_END, CEILING, DOORS, EYE, FLOOR, HALF, HALF_WHEELBASE, K, PIVOTS, POLES, SEATS, SECTIONS, SEAT_DEPTH, TOTAL, WHEEL_BOX } from './plan';
+import { cabGlass, cabShell } from './cab/model';
+import { CAB_END, CEILING, DOORS, EYE, FLOOR, HALF, HALF_WHEELBASE, K, PIVOTS, POLES, SEATS, SECTIONS, SEAT_DEPTH, SL18, TOTAL, WHEEL_BOX } from './plan';
 import { SIGN } from './signs';
+import { lightRoom, type Saloon } from './roomlight';
+import { dimmer, litWithin } from '../shade/cabin';
+import { roomParts } from './roommap';
 import { DOWN, GAP, HINGE, REST, UP, tip } from './cab/wiper';
 
 export { CAB_END, DOORS, EYE, HALF, HALF_WHEELBASE, K, PIVOTS, SECTIONS, TOTAL };
@@ -293,6 +296,8 @@ function bellows(): THREE.BufferGeometry {
   return g;
 }
 
+/** How much of the sun and of the sky gets into the cab, most of it glass, on the whole. */
+export const LET = [0.55, 0.85] as const;
 function materials() {
   // A plain sky to reflect, for this tram only: the scene has none, and glass without one is just dark.
   const sky = new Uint8Array(32 * 16 * 4);
@@ -307,18 +312,25 @@ function materials() {
   envMap.needsUpdate = true;
   return {
     paint: duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.05, envMap, envMapIntensity: 0.2 })),
-    bellows: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }),
+    bellows: litWithin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), '(normal.y > .9 && position.y < 1.4) || normal.y < -.9', true),
     /** As the paint, but one of its own, as one material for both skinned and plain meshes would be set up anew at each change. */
     arm: duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.05, envMap, envMapIntensity: 0.2 })),
-    trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }),
+    trim: indoors(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), ...LET, cabGlass()),
     glass: duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, color: '#0d1418', roughness: 0.06, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false, envMap, envMapIntensity: 1.6 }), 0.12),
-    lit: new THREE.MeshBasicMaterial({ vertexColors: true }),
+    lit: Object.assign(new THREE.MeshBasicMaterial({ vertexColors: true }), { color: dimmer }),
+    /** Door leaves: the paint, but lit by the lamps on board from behind. */
+    leaf: litWithin(duskOn(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.05, envMap, envMapIntensity: 0.2 })), 'normal.x < -.5'),
   };
 }
 
+/** The saloon of a section, for the light in it. The last two are as the first two. */
+export const roomOf = (i: number): Saloon => { const { from, to, centre } = SECTIONS[i], doors = DOORS.filter((d) => d.section === i); return { plan: SL18, section: i, ceiling: CEILING, wall: 1.27, lamp: 0.62,
+  panes: doors.flatMap(({ d, leaf: w }) => [1, -1].flatMap((side) => [-1, 1].map((e) => ({ side, z: ((a, b) => [Math.min(a, b), Math.max(a, b)] as const)((d + e * w * 0.125 - centre) * K, (d + e * w * 0.9 - centre) * K), y: [0.43, 2.47] as const })))),
+  poles: POLES.filter((p) => p.section === i).map((p) => ({ x: p.x, z: (p.d - centre) * K })), from: ((i ? from : CAB_END) - centre) * K, to: (to - centre) * K, back: (z) => z / K + centre }; };
+
 function build() {
   const front = endSection(true), rear = endSection(false), hung = hungSection(), middle = middleSection();
-  const done = (p: Parts) => ({ paint: p.paint.build(), glass: p.glass.build(), lit: p.lit.build(), signs: p.signs.triangles ? p.signs.build() : undefined });
+  const done = (p: Parts, i: number) => ({ paint: p.paint.build(), glass: p.glass.build(), lit: lightRoom(p.lit, roomOf(i)).build(), signs: p.signs.triangles ? p.signs.build() : undefined, ...roomParts(roomOf(i), p.glass.corners, p.lit.corners) });
   const ahead = leaf(-1), behind = leaf(1);
   /** The windows of the cab are clearer than the tinted ones of the saloon: one can see who drives. */
   const clear = <T extends { glass: THREE.BufferGeometry }>(part: T, end: number) => {
@@ -328,7 +340,7 @@ function build() {
     return part;
   }, cab = (CAB_END - SECTIONS[0].centre) * K + 0.01;
   return {
-    front: clear(done(front), cab), rear: clear(done(rear), cab), hung: clear(done(hung), -Infinity), middle: clear(done(middle), -Infinity), bellows: bellows(),
+    front: clear(done(front, 0), cab), rear: clear(done(rear, 0), cab), hung: clear(done(hung, 1), -Infinity), middle: clear(done(middle, 2), -Infinity), bellows: bellows(),
     // In the order of `dir`: the leaf ahead of the meeting edge, then the one behind it.
     leaves: [ahead, behind].map((l) => clear({ paint: l.paint.build(), glass: l.glass.build() }, -Infinity)),
     trim: cabShell().build(), material: materials(),

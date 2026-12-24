@@ -40,6 +40,12 @@ function starts(net: NetworkData, dir: Dir | undefined, name: string | undefined
 /** The stop a trip starts from, as an index into those of the direction. */
 export const startIndex = (net: NetworkData, dir: Dir, site: number | undefined): number => Math.max(0, starts(net, dir, siteOf(net, site)?.name));
 
+/** The same for a tram with doors on its right only (the SL79): it cannot take anybody on where the platform is on its left, as on the way out from the buffers at Bekkestua. */
+export function boardsFrom(net: NetworkData, dir: Dir, from: number, right: boolean): number {
+  const i = right ? dir.stops.findIndex((s, k) => k >= from && net.stops[s].side === 1) : from;
+  return i < 0 || i > dir.stops.length - 2 ? from : i;
+}
+
 /** Metres along the path to each stop. */
 export function along(net: NetworkData, dir: Dir): number[] {
   const out: number[] = [];
@@ -77,7 +83,27 @@ export const railOf = (vehicle: string, was: boolean): boolean => (vehicle === '
 function platform(net: NetworkData, name: string, metro: boolean): number | undefined {
   const sites = net.stops.filter((s) => s.name === name && onMetro(net, s) === metro);
   const onward = (s: StopSite) => net.lines.some((l) => l.dirs.some((d) => d.stops.slice(0, -1).some((i) => net.stops[i] === s)));
-  return (sites.find(onward) ?? sites[0])?.id;
+  // At an end station one platform faces the buffers: start from the one with track on ahead, which faces the city.
+  const rank = (s: StopSite) => (ahead(net, s) >= RUNWAY ? 2 : 0) + (onward(s) ? 1 : 0);
+  return sites.reduce<StopSite | undefined>((best, s) => (!best || rank(s) > rank(best) ? s : best), undefined)?.id;
+}
+/** How far one could drive on from a platform, the way it faces, before the track ends: at most RUNWAY. */
+const RUNWAY = 1500;
+export function ahead(net: NetworkData, site: StopSite): number {
+  const { edges } = net, seen = new Set<number>([site.edge]);
+  const go = (node: number, run: number): number => {
+    if (run >= RUNWAY) return run;
+    let best = run;
+    for (let i = 0; i < edges.length && best < RUNWAY; i++) {
+      const e = edges[i];
+      if (seen.has(i) || (e.a !== node && e.b !== node)) continue;
+      seen.add(i);
+      best = Math.max(best, go(e.a === node ? e.b : e.a, run + e.length));
+    }
+    return best;
+  };
+  const e = edges[site.edge];
+  return Math.min(RUNWAY, go(site.dir === 1 ? e.b : e.a, site.dir === 1 ? e.length - site.s : site.s));
 }
 /** The metro platform a choice starts from: the one picked, or Majorstuen's. */
 const stationOf = (net: NetworkData, c: Start): number | undefined => (siteOf(net, c.station) ? c.station : platform(net, HOME, true) ?? net.stops.find((s) => onMetro(net, s))?.id);
@@ -148,14 +174,14 @@ export function baseAt(net: NetworkData, bases: Base[], c: Start): Base | undefi
   return bases.find((b) => (name === undefined ? b.id === c.base : b.name === name));
 }
 
-export function modeOf(net: NetworkData, bases: Base[], c: Start): Mode | CarShift {
+export function modeOf(net: NetworkData, bases: Base[], c: Start, right = false): Mode | CarShift {
   const line = tramLine(net, c.what), site = siteOf(net, c.site) && { site: c.site };
   if (c.what === 'car') { const base = baseAt(net, bases, c); return base ? { kind: 'car', from: base.id } : { kind: 'car', from: c.base, ...site }; }
   const metro = metroLineOf(net, c);
   if (metro) { const from = startIndex(net, metro.dirs[c.tdir], c.station); return { kind: 'line', line: metro.id, dir: c.tdir, ...(from > 0 && { from }) }; }
   if (metroOf(net, c)) return { kind: 'free', depot: c.depot, site: stationOf(net, c) };
   if (!line) return { kind: 'free', depot: c.depot, ...site };
-  const from = startIndex(net, line.dirs[c.dir], c.site);
+  const from = boardsFrom(net, line.dirs[c.dir], startIndex(net, line.dirs[c.dir], c.site), right);
   return { kind: 'line', line: line.id, dir: c.dir, ...(from > 0 && { from }) };
 }
 

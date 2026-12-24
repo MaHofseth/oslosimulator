@@ -59,6 +59,11 @@ function ground(s: THREE.WebGLProgramParametersWithUniforms): void {
       streetGrain();
       float green = smoothstep(.03, .12, (c.g - max(c.r, c.b)) / max(c.g, .001));
       c *= 1. + (streetFine.x - .5) * mix(.22, .62, streetTar) + (streetCloud - .5) * mix(mix(.2, .5, green), .26, streetTar);
+      #ifndef STREET_ALL
+        // Where land is too steep for earth to stay on, the rock shows: grey, in blotches, with grass on its ledges.
+        float steep = 1. - smoothstep(.66, .8, dot(normalize(vNormal), viewMatrix[1].xyz) + (streetCloud - .5) * .3 + (streetFine.x - .5) * .08);
+        c = mix(c, vec3(.2, .192, .176) * (.9 + .9 * (streetCloud - .5) + .7 * (streetFine.x - .5)) * mix(1., 1.4, streetSnow), steep * .75 * (1. - streetTar));
+      #endif
       // Where wheels run it is dark and wet, and there is less of it.
       if (streetSnow > 0.) c = mix(c, vec3(.74, .79, .86), streetTar * .7 * streetCover() * smoothstep(.16, .32, c.r));
       diffuseColor.rgb = c;
@@ -69,7 +74,7 @@ function ground(s: THREE.WebGLProgramParametersWithUniforms): void {
 /** Gives a material the grain of the streets. With `all` the whole of it is asphalt, without only where its picture is. */
 export function street<M extends THREE.MeshStandardMaterial>(m: M, all = false): M {
   const before = m.onBeforeCompile, key = m.customProgramCacheKey();
-  if (all) m.defines = { ...m.defines, STREET_ALL: '' };
+  m.defines = { ...m.defines, AIR_SMOOTH: '', ...(all && { STREET_ALL: '' }) }; // it has a grain of its own
   m.onBeforeCompile = (s, r) => { before.call(m, s, r); ground(s); };
   m.customProgramCacheKey = () => `${key}|street`;
   return m;
@@ -163,7 +168,7 @@ export class Street {
   readonly marks = new THREE.MeshStandardMaterial({ roughness: 0.85, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
 
   constructor() {
-    this.marks.defines = { ...this.marks.defines, AIR_PUDDLES: '' };
+    this.marks.defines = { ...this.marks.defines, AIR_PUDDLES: '', AIR_SMOOTH: '' };
     this.marks.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, shared, { streetGrit: { value: picture() } });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 mark; varying vec2 vOn; varying vec4 vMark;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOn = uv; vMark = mark;');

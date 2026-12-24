@@ -22,7 +22,7 @@ export function autopilot(service: Service, traffic: Traffic = FREE): void {
     return;
   }
   // Already a little past the marker is as good as it gets, so serve the stop from there.
-  if (service.atStop && service.toStop < 2.5) { service.toggleDoors(); return; }
+  if (service.atStop && service.toStop < 2.5) { if (service.doorMode === 'off') service.setDoorMode('asked'); service.toggleDoors(); return; } // a switched-off door switch goes to the middle first
   const buffers = path.deadEnd && path.end - tram.s - 0.2; // close up to them: at Gaustadalléen the rear is only just off the points then
   if (buffers !== false && tram.v === 0 && buffers < 2.5 && service.changeEnds()) return service.ownTrack();
 
@@ -59,7 +59,7 @@ export function buildTimetable(network: Network, mode: Mode, weather: Weather = 
   const key = `${mode.line}/${mode.dir}/${weather}/${slack}/${type.length}`, times: number[] = known.get(key) ?? [], at = () => { const i = startOf(mode, times.length); return i ? times.slice(i).map((t) => t - times[i]) : times; };
   if (times.length) return at();
   const service = new Service(network, { ...mode, from: 0 }, weather, () => 0.5, type);
-  service.timetable = [];
+  service.timetable = []; service.alone = true;
   service.onStop = (event, i) => { if (event === 'arrived') times[i] = Math.round(service.time * slack); };
   while (!service.finished && service.time < 3 * 3600) { autopilot(service); service.step(1 / 20); }
   known.set(key, times);

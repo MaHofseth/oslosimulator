@@ -1,4 +1,5 @@
 /** Draws what belongs to the streets and the railway at Storo: marks on the bridge, tracks, the station, railings, signs over the road and the noise wall. No graphics cards here, so it can be tested. */
+import type { NetworkData } from '../../../map';
 import { lamps } from '../../../shade/lamps';
 import { arrow, mark, railing, word, BLACK, CONCRETE, PLAIN, STEEL, type Works } from '../../decks/model';
 import { Deck, out, type DeckPlan, type Spot3, type Station } from '../../decks';
@@ -6,7 +7,7 @@ import { bench, bin, name, post, roundel, type Boards } from '../../metro/furnit
 import { line, platform, track, type Into } from '../../metro/track';
 import { Mesher, rgb, type RGB, type Vec } from '../../mesh';
 import { BRIDGE, COVER, ENTRANCES, HALL, PLATFORM, STAIRS } from './plan';
-import { RAILS } from './rails';
+import { RAILS, underground } from './rails';
 
 const BRICK = rgb('#7c4a3c'), STONE = rgb('#b4b1a8'), YELLOW = rgb('#e8b41c'), /** Cloth of steel over the ways in. */ MESH = rgb('#c3cf4e'), PALE = rgb('#dfe3e0'), WOOD = rgb('#b08a5c'), GREEN = rgb('#4f6b3a'), LEAF = rgb('#5f7a45'), DARK = rgb('#3a3d40');
 
@@ -27,10 +28,10 @@ export function crossings(to: Works, bridge: Deck): void {
 }
 
 /** The tracks of the underground with a third rail, and those of Gjøvikbanen without. */
-export function* tracks(to: Into): Generator<void> {
-  for (const [k, p] of Object.entries(RAILS)) {
+export function* tracks(to: Into, net: Pick<NetworkData, 'edges'>): Generator<void> {
+  for (const [k, p] of Object.entries({ ...RAILS, ...underground(net) })) {
     const d = line(`Track ${k}`, p), metro = /west|east|yard/.test(k), near = (z0: number, z1: number): [number, number] => { const s = d.stations.filter((q) => q.z > z0 && q.z < z1); return s.length ? [s[0].s, s[s.length - 1].s] : [0, 0]; };
-    const [a, b] = near(-3180, -2780), third = metro ? (k === 'west' ? -1 : 1) : 0;
+    const [a, b] = near(-3180, -2780), third = metro ? (k.startsWith('west') ? -1 : 1) : 0;
     if (b > a) { track(to, d, { third, from: a, till: b, half: 1.7, bank: 0.35 }); yield; }
     if (a > 1) track(to, d, { third, from: 0, till: a, half: 1.7, bank: 0.6, sleepers: false });
     if (b < d.length - 1) track(to, d, { third, from: b, till: d.length, half: 1.7, bank: 0.6, sleepers: false });

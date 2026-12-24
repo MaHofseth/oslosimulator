@@ -23,7 +23,7 @@ export const DESK: DeskPlan = {
     main: plate(0.02, 1.665, -0.64, 0.95, 0, 0.7, 0.235, [0, 0, 1024, 344]),
     shelf: plate(-0.585, SHELF, -0.16, Math.PI / 2, 0, 0.3, 0.72, [0, 350, 160, 384]),
     /** A little box screwed on to the shelf, for what the real tram never had. */
-    extra: plate(-0.56, SHELF + 0.045, -0.02, 1.15, 0.8, 0.16, 0.062, [170, 350, 560, 217]),
+    extra: plate(-0.56, SHELF + 0.045, -0.02, 1.15, 0.8, 0.2, 0.062, [170, 350, 700, 217]),
   },
   // Places as measured on the photograph, in shares of the panel.
   items: [
@@ -32,14 +32,15 @@ export const DESK: DeskPlan = {
     put('main', 'fan', 0.065, 0.86, 'blue', SMALL), put('main', 'defrost', 0.125, 0.86, 'blue', SMALL), put('main', 'test', 0.187, 0.86, 'white', SMALL), put('main', 'shutdown', 0.25, 0.86, 'red', SMALL), put('main', 'light', 0.332, 0.86, 'blue'),
     put('main', 'hazard', 0.509, 0.155, 'maroon'), put('main', 'flash', 0.559, 0.215, 'black'), put('main', 'saloon', 0.609, 0.155, 'white'),
     put('main', 'camera', 0.503, 0.332, 'white'), put('main', 'bell', 0.606, 0.332, 'yellow'), lamp('main', 'pointsLit', 0.503, 0.505, 'yellow', 0.026, 0.026), put('main', 'bellFast', 0.606, 0.505, 'black'),
-    put('main', 'doorsClose', 0.495, 0.68, 'red'), put('main', 'doorsOpen', 0.59, 0.68, 'green'), lamp('main', 'traction', 0.425, 0.86, 'green', 0.026, 0.026), put('main', 'power', 0.484, 0.86, 'red'), put('main', 'doorsRight', 0.584, 0.86, 'yellow'),
+    put('main', 'doorsClose', 0.503, 0.68, 'red'), put('main', 'doorsOpen', 0.59, 0.68, 'green'), lamp('main', 'traction', 0.425, 0.86, 'green', 0.026, 0.026), put('main', 'power', 0.484, 0.86, 'red'), put('main', 'doorsRight', 0.584, 0.86, 'yellow'),
     put('main', 'turnLeft', 0.735, 0.55, 'black'), put('main', 'turnRight', 0.784, 0.55, 'black'), put('main', 'sand', 0.655, 0.83, 'black'), put('main', 'radio', 0.705, 0.83, 'white'), put('main', 'horn', 0.755, 0.83, 'white'),
-    put('main', 'wiper', 0.831, 0.19, 'blue'), put('main', 'washer', 0.879, 0.19, 'blue'), put('main', 'pa', 0.93, 0.19, 'white'), put('main', 'blind', 0.974, 0.19, 'white'),
+    put('main', 'wiper', 0.831, 0.19, 'blue'), put('main', 'washer', 0.879, 0.19, 'blue'), put('main', 'pa', 0.928, 0.19, 'white'), put('main', 'blind', 0.974, 0.19, 'white'),
     turn('main', 'lights', 0.854, 0.64, 0.05), turn('main', 'key', 0.94, 0.64, 0.058),
-    put('extra', 'auto', 0.2, 0.42, 'blue'), put('extra', 'sound', 0.5, 0.42, 'white'), put('extra', 'boost', 0.8, 0.42, 'orange'),
+    put('extra', 'pointsLeft', 0.1, 0.42, 'yellow'), put('extra', 'pointsRight', 0.3, 0.42, 'yellow'), put('extra', 'auto', 0.5, 0.42, 'blue'), put('extra', 'sound', 0.7, 0.42, 'white'), put('extra', 'boost', 0.9, 0.42, 'orange'),
   ],
-  gauges: [{ show: 'pull', look: 'dial', face: 'main', u: 0.228, v: 0.48, w: 0.074, h: 0.074 }, { show: 'speed', look: 'dial', face: 'main', u: 0.391, v: 0.395, w: 0.126, h: 0.126 }],
-  sticks: [{ id: 'points', face: 'main', u: 0.664, v: 0.55, tall: 0.085, boot: '#8f8f86', ways: WAYS.points }],
+  gauges: [{ show: 'pull', look: 'dial', face: 'main', u: 0.222, v: 0.48, w: 0.074, h: 0.074 }, { show: 'speed', look: 'dial', face: 'main', u: 0.382, v: 0.395, w: 0.12, h: 0.12 }],
+  // The grey stick is the door switch: up the doors are off, in the middle passengers open them, down all open.
+  sticks: [{ id: 'doors', face: 'main', u: 0.664, v: 0.55, tall: 0.085, boot: '#8f8f86', ways: WAYS.doors, keeps: 'doors' }],
   pivot: new THREE.Vector3(-0.5, SHELF + 0.008, -0.4), neutral: { face: 'shelf', u: 0.92, v: 0.167 }, stop: { face: 'shelf', u: 0.9, v: 0.045, r: 0.018 },
   added: { m: at(-0.5, 1.93, -0.66, 0, 0.66).multiply(at(0, 0, 0, -0.12)), w: 0.22, h: 0.1375 },
   stands: [[0.3, SHELF - 0.07 - FLOOR, 0.62, GREY, -0.6, (SHELF - 0.07 + FLOOR) / 2, -0.12], [0.72, 0.12, 0.1, BLACK, 0.02, 1.56, -0.74]],
@@ -78,6 +79,6 @@ export const DESK: DeskPlan = {
     round(0.045, 0.17, 0.035, '#1b1d1e', post.clone().multiply(at(0.16, 0.2, -0.05, 0, 0, 0.1)), 0.014); to.rod([-0.6, 1.5, -0.78], [-0.56, 2.3, -0.8], 0.016, BLACK, 8).rod([-0.57, 1.9, -0.78], [-0.52, 1.92, -0.69], 0.012, BLACK, 6);
     to.rod([-0.36, 1.6, -0.78], [-0.36, 2.02, -0.8], 0.006, BLACK, 6).rod([-0.36, 2.02, -0.8], [-0.33, 2.08, -0.76], 0.006, BLACK, 6).add(new THREE.SphereGeometry(0.014, 10, 8), BLACK, at(-0.325, 2.085, -0.755));
   },
-  colours: { panel: '#1b1f22', plastic: '#1d2022', lining: '#d8d8cf', low: '#23272a', ceiling: '#e9e7de', frame: '#dfe3e4', seat: '#9d1f2c', cushion: '#6e6763', stripe: '#b3202f', knob: '#0e0f10', floor: '#3c3f3c', ink: '#d9dcda' },
+  colours: { panel: '#2a2f32', plastic: '#303437', lining: '#d8d8cf', low: '#34393c', ceiling: '#e9e7de', frame: '#dfe3e4', seat: '#9d1f2c', cushion: '#6e6763', stripe: '#b3202f', knob: '#0e0f10', floor: '#3c3f3c', ink: '#d9dcda' },
   button: [0.027, 0.027], rocks: false, scale: 100,
 };

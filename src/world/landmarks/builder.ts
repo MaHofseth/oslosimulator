@@ -27,6 +27,21 @@ export interface Opening {
   shade?: number;
 }
 
+/**
+ * Pictures that stand for a whole kind of them, as one shop window stands for all shops of its sort. A panel given such a
+ * cell shows one of `cells` instead, in one of `tints`. Which one follows from where the panel is, so that it stays the same
+ * from one load to the next; along a wall the windows take the pictures in turn, so that neighbours differ. The atlases
+ * that have such kinds fill this in.
+ */
+export const KINDS = new Map<Cell, { cells: readonly Cell[]; tints: readonly (readonly [r: number, g: number, b: number])[] }>();
+/** A number from 0 to 1 that depends only on the numbers given, to an eighth. */
+export const hashed = (...n: number[]): number => {
+  let h = 0x2545f491;
+  for (const v of n) { h = Math.imul(h ^ Math.round(v * 8), 0x9e3779b1); h ^= h >>> 15; }
+  h = Math.imul(h ^ (h >>> 13), 0x85ebca6b);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
 const BRICK_TILE = 4.4, STONE_TILE = 4;
 const PLAIN = [0.3, 0.4]; // a spot on the stone texture away from the joints, for sculpture
 const color = new THREE.Color();
@@ -48,7 +63,11 @@ export class Builder {
   quad(layer: Layer, a: Point, b: Point, c: Point, d: Point, css: string, uv: Cell, k = 1): void {
     const g = this.layer(layer), i = g.pos.length / 3;
     const p = [a, b, c, d].map(([u, y, v]) => new THREE.Vector3(u, y, -v));
-    const n = p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0])).normalize();
+    const along = p[1].clone().sub(p[0]), n = along.clone().cross(p[2].clone().sub(p[0])), back = p[2].clone().sub(p[0]).cross(p[3].clone().sub(p[0]));
+    if (n.dot(back) < 0 && along.dot(p[2].clone().sub(p[3])) < 0) { // a slope of a roof over so short a wall that its sides cross: it ends where they meet, as past that it would be seen from behind, black
+      const l = along.length(), top = p[2].distanceTo(p[3]); p[3].copy(p[2].lerpVectors(p[1], p[2], l / (l + top)));
+    }
+    (n.lengthSq() < 1e-12 ? n.copy(back) : n).normalize(); // two corners in one place
     color.set(css).multiplyScalar(k);
     p.forEach((q, j) => {
       g.pos.push(q.x, q.y, q.z); g.nor.push(n.x, n.y, n.z); g.col.push(color.r, color.g, color.b);
@@ -66,7 +85,16 @@ export class Builder {
   panel(layer: Layer, f: Face, x0: number, x1: number, y0: number, y1: number, out: number, css: string, k = 1, cell?: Cell): void {
     if (x1 - x0 < 1e-4 || y1 - y0 < 1e-4) return;
     if (f.round && !cell && x1 - x0 > 1.3) { const m = (x0 + x1) / 2; this.panel(layer, f, x0, m, y0, y1, out, css, k); this.panel(layer, f, m, x1, y0, y1, out, css, k); return; }
-    const t = tile(layer);
+    const t = tile(layer), kind = cell && KINDS.get(cell);
+    if (kind) {
+      // The wall and the floor choose where to start in the list, the place along the wall how far on: 1.6 m a step.
+      const n = kind.cells.length, m = (x0 + x1) / 2, start = Math.floor(hashed(f.u, f.v, f.du, f.dv, f.round?.a0 ?? 0, Math.floor(y0 / 3)) * n);
+      cell = kind.cells[(((start + Math.round(m / 1.6)) % n) + n) % n];
+      const g = this.layer(layer), tint = kind.tints[Math.floor(hashed(f.u, f.v, m, y0, 7) * kind.tints.length)];
+      this.quad(layer, this.at(f, x0, y0, out), this.at(f, x1, y0, out), this.at(f, x1, y1, out), this.at(f, x0, y1, out), css, cell, k);
+      for (let i = g.col.length - 12; i < g.col.length; i++) g.col[i] *= tint[i % 3];
+      return;
+    }
     this.quad(layer, this.at(f, x0, y0, out), this.at(f, x1, y0, out), this.at(f, x1, y1, out), this.at(f, x0, y1, out), css, cell ?? [x0 / t, y0 / t, x1 / t, y1 / t], k);
   }
 

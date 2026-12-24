@@ -14,10 +14,13 @@ import { drawCut } from '../src/world/cuts/model';
 import { Works, drawDeck } from '../src/world/decks/model';
 import { DECKS, deckHeight } from '../src/world/decks';
 import { inside } from '../src/world/index2d';
-import { below, land as landAt } from '../src/world/land';
+import { SITES, below, digging, land as landAt } from '../src/world/land';
+import { Bank } from '../src/world/metro/bank';
 import { Mesher } from '../src/world/mesh';
 import { OVER_PLACES, UNDER_PLACES } from '../src/world/metro/bridges/crossings';
 import { DECK, PLACES, ROOM } from '../src/world/metro/bridges/land';
+import { LEVEL_PLACES } from '../src/world/metro/bridges/levels';
+import { SURVEYS } from '../src/world/metro/bridges/survey';
 import { LIDS } from '../src/world/metro/lids';
 import { MetroStructures, abutments, drawAbutment, drawLid, lidFloor } from '../src/world/metro/structures';
 import { onBridge as overMouth } from '../src/world/structures/mouth/plan';
@@ -38,6 +41,21 @@ const BRIDGES = [
   { name: 'Røabanen over Sørkedalsveien', at: [-4386, -3068] },
   { name: 'Røabanen over Ostadalsveien', at: [-4468, -3079] },
   { name: 'Røabanen over Grinidammen and Harald Løvenskiolds vei', at: [-5238, -3637] },
+  // WEST: Røabanen on to Østerås, and Kolsåsbanen from Smestad to Kolsås (OSM's bridges of the line)
+  { name: 'Røabanen over Vollsveien at Eiksmarka', at: [-5550, -3394] },
+  { name: 'Røabanen over Rideveien and Bråtastien at Lijordet', at: [-6140, -2685] },
+  { name: 'Kolsåsbanen over Hagan terrasse by Smestad', at: [-2991, -2358] }, // CLEAN2: OSM's edges 750 and 850
+  { name: 'Kolsåsbanen over the cycleway past Hagan terrasse', at: [-3039, -2332] },
+  { name: 'Kolsåsbanen over Husebybakken at Montebello', at: [-3308, -1965] },
+  { name: 'Kolsåsbanen over Silurveien at Ullernåsen', at: [-3843, -1623] },
+  { name: 'Kolsåsbanen over Vækerøveien at Bjørnsletta', at: [-4964, -953] },
+  { name: 'Kolsåsbanen over Gjønneshagen', at: [-8480, 272] },
+  { name: 'Kolsåsbanen over Gjønnesjordet', at: [-8563, 240] },
+  { name: 'Kolsåsbanen over Kirkeveien at Haslum', at: [-9319, 389] },
+  { name: 'Kolsåsbanen over the service road at Haslum', at: [-9561, 255] },
+  { name: 'Kolsåsbanen over Avløsveien', at: [-9980, 547] },
+  { name: 'Kolsåsbanen over Toppåsveien at Hauger', at: [-11917, 1020] },
+  // End of WEST.
   // The Ring
   { name: 'The Ring over Hans Nielsen Hauges gate', at: [2971, -2286] },
   // Sognsvannsbanen
@@ -55,6 +73,41 @@ const BRIDGES = [
   { name: 'Grorudbanen over Rødtvetveien', at: [7747, -3968] },
   { name: 'Grorudbanen over the cycleway at Grorud', at: [8447, -4781] },
   { name: 'Grorudbanen over Haavard Martinsens vei at Rommen', at: [10429, -4821] },
+  // L14: Holmenkollbanen from Frøen to Frognerseteren, and Lambertseterbanen from Brynseng to Bergkrystallen (OSM's bridges of the lines).
+  { name: 'Holmenkollbanen over Viggo Hansteens vei at Vinderen', at: [-977, -3115] },
+  { name: 'Holmenkollbanen over the ski path below Heftyebakken', at: [-2216, -4883] },
+  { name: 'Holmenkollbanen over Frognerseterveien at Gråkammen', at: [-2484, -4776] },
+  { name: 'Holmenkollbanen over Holmenkollveien at Skådalen', at: [-3159, -4353] },
+  { name: 'Holmenkollbanen over the path at Holmenkollen', at: [-3813, -5330] },
+  { name: 'Holmenkollbanen over Lillevannsveien at Voksenkollen', at: [-4151, -5438] },
+  { name: 'Holmenkollbanen over the footway at Skogen', at: [-4506, -6369] },
+  { name: 'Holmenkollbanen over the track at Voksenlia', at: [-4046, -7037] },
+  { name: 'Holmenkollbanen over Øvreseterveien by Frognerseteren', at: [-3131, -6784] },
+  { name: 'Lambertseterbanen over the path at Ryen', at: [4131, 3060] },
+  { name: 'Lambertseterbanen over the footway at Brattlikollen', at: [4070, 3519] },
+  { name: 'Lambertseterbanen over Sandstuveien at Brattlikollen', at: [4057, 3577] },
+  { name: 'Lambertseterbanen over the cycleway at Karlsrud', at: [4172, 3844] },
+  { name: 'Lambertseterbanen over Raschs vei at Karlsrud', at: [4352, 4323] },
+  { name: 'Lambertseterbanen over the cycleway at Lambertseter', at: [4490, 4708] },
+  // End of L14.
+  // EAST: lines 2 and 3 east of Tøyen, and Lambertseterbanen out of Brynseng (OSM's bridges of the lines).
+  { name: 'Lambertseterbanen over Hovedbanen south of Brynseng', at: [4938, 1177] },
+  { name: 'Østensjøbanen and Furusetbanen over Låveveien at Hellerud', at: [5766, 927] },
+  { name: 'Lambertseterbanen and Østensjøbanen over Bekkeveien at Høyenhall', at: [5084, 1318] },
+  { name: 'Lambertseterbanen and Østensjøbanen over Østensjøveien at Høyenhall', at: [5113, 1290] },
+  { name: 'Østensjøbanen over Godliaveien at Godlia', at: [6042, 1317] },
+  { name: 'Østensjøbanen over Godliasvingen', at: [6065, 1503] },
+  { name: 'Østensjøbanen over Haakon Tveters vei at Skøyenåsen', at: [6092, 2000] },
+  { name: 'Østensjøbanen over the footway at Skøyenåsen', at: [6084, 2098] },
+  { name: 'Østensjøbanen over Haakon Tveters vei at Oppsal', at: [6155, 2668] },
+  { name: 'Østensjøbanen over General Ruges vei', at: [6369, 3960] },
+  { name: 'Østensjøbanen over the paths at Skullerud', at: [6352, 5374] },
+  { name: 'Østensjøbanen over the track south of Skullerud', at: [6279, 6330] },
+  { name: 'Østensjøbanen over Vinterveien by Mortensrud', at: [6001, 6876] },
+  { name: 'Furusetbanen over the footway at Haugerud', at: [7304, -731] },
+  { name: 'Furusetbanen over Tvetenveien at Trosterud', at: [7545, -930] },
+  { name: 'Furusetbanen over the cycleway at Furuset', at: [8845, -1819] },
+  // End of EAST.
 ] as const;
 
 /** Every sample of the metro's track: where, which way, how high its rails, and on what. */
@@ -62,6 +115,15 @@ const samples = net.edges.flatMap((e, edge) => (!e.third ? [] : e.y.map((y, k) =
   const n = e.y.length - 1, a = Math.max(0, k - 1), b = Math.min(n, k + 1), dx = e.p[b * 2] - e.p[a * 2], dz = e.p[b * 2 + 1] - e.p[a * 2 + 1], l = Math.hypot(dx, dz) || 1;
   return { edge, k, x: e.p[k * 2], z: e.p[k * 2 + 1], y, dx: dx / l, dz: dz / l, tunnel: !!e.tunnel };
 })));
+
+/** The samples in squares of 6 m, and those in the squares about a place: every one within 6 m of it to each side, and some further off. */
+const SQUARE = 6, squares = new Map<string, typeof samples>(), about = new Map<string, typeof samples>();
+for (const s of samples) { const k = `${Math.floor(s.x / SQUARE)},${Math.floor(s.z / SQUARE)}`, l = squares.get(k); if (l) l.push(s); else squares.set(k, [s]); }
+const beside = (x: number, z: number): typeof samples => {
+  const i = Math.floor(x / SQUARE), j = Math.floor(z / SQUARE), k = `${i},${j}`; let l = about.get(k);
+  if (!l) about.set(k, l = [-1, 0, 1].flatMap((a) => [-1, 0, 1].flatMap((b) => squares.get(`${i + a},${j + b}`) ?? [])));
+  return l;
+};
 
 async function land(keys: Iterable<string>): Promise<Terrain> {
   const real = globalThis.fetch;
@@ -103,7 +165,8 @@ describe("the metro's bridges", () => {
     for (const p of PLACES) {
       const [x0, z0, x1, z1] = p.site.box, inBox = (x: number, z: number): boolean => x > x0 + 1 && x < x1 - 1 && z > z0 + 1 && z < z1 - 1;
       // The deck of this bridge, but where it meets the bank, which may come up to it there.
-      const mine = (d: { x: number; z: number }): boolean => BRIDGES.every((o) => Math.hypot(o.at[0] - d.x, o.at[1] - d.z) >= Math.hypot(p.survey.at[0] - d.x, p.survey.at[1] - d.z) - 1);
+      // Measured from where each was surveyed: the list above is rounded, by up to 25 m, and took some of a bridge's own deck for another's.
+      const mine = (d: { x: number; z: number }): boolean => SURVEYS.every((o) => Math.hypot(o.at[0] - d.x, o.at[1] - d.z) >= Math.hypot(p.survey.at[0] - d.x, p.survey.at[1] - d.z) - 1);
       const span = p.deck.filter((d) => mine(d) && !p.rails.some((r) => Math.hypot(r.x - d.x, r.z - d.z) < 3));
       const middle = span.filter((d) => !p.rails.some((r) => Math.hypot(r.x - d.x, r.z - d.z) < 6));
       // Room for a lorry under the deck over a road, for somebody walking over a path; the earth under the rest of the deck a little below it.
@@ -123,7 +186,7 @@ describe("the metro's bridges", () => {
       const to = new Works(Math.round(p.survey.at[0]), Math.round(p.survey.at[1])), inner = new Mesher(0, 0);
       for (const c of p.cuts) drawCut(to, inner, c);
       const all = corners(to); if (all.length) walls++;
-      for (const [x, y, z] of all) for (const s of samples) {
+      for (const [x, y, z] of all) for (const s of beside(x, z)) {
         if (Math.abs(s.x - x) > 3 || Math.abs(s.z - z) > 3) continue;
         const along = (x - s.x) * s.dx + (z - s.z) * s.dz, across = Math.abs((x - s.x) * -s.dz + (z - s.z) * s.dx);
         if (Math.abs(along) < 1.1 && across < 2.1 && y > s.y + 0.1 && y < s.y + 4.2) near.push(`${x.toFixed(1)},${y.toFixed(1)},${z.toFixed(1)} by edge ${s.edge}`);
@@ -149,7 +212,7 @@ describe("the metro's bridges", () => {
     for (const b of list) {
       const to = new Works(Math.round(b.x), Math.round(b.z));
       if (drawAbutment(to, b, ground)) drawn++;
-      for (const [x, y, z] of corners(to)) for (const s of samples) {
+      for (const [x, y, z] of corners(to)) for (const s of beside(x, z)) {
         if (Math.abs(s.x - x) > 6 || Math.abs(s.z - z) > 6) continue;
         const along = (x - s.x) * s.dx + (z - s.z) * s.dz, across = Math.abs((x - s.x) * -s.dz + (z - s.z) * s.dx);
         if (Math.abs(along) < 0.6 && across < 2.1 && y > s.y + 0.1 && y < s.y + 4.2) near.push(`${x.toFixed(1)},${y.toFixed(1)},${z.toFixed(1)} by edge ${s.edge}`);
@@ -215,6 +278,73 @@ const ROADS_OVER = [
   { name: 'Linderudveien', at: [6238, -2541] },
   { name: 'Aasta Hansteens vei', at: [10642, -4811] },
   { name: 'Dronning Margretes vei over the track at Hasle', at: [4008, -792] },
+  // WEST: over Kolsåsbanen and Røabanen past Røa (GRADES.roads in tools/metro.mjs).
+  { name: 'Høgåsveien over the track at Hauger', at: [-12152, 842] },
+  { name: 'Levretoppen over the track at Gjettum', at: [-11548, 1386] },
+  { name: 'Vallerveien over the track at Gjettum', at: [-10759, 1036] },
+  { name: 'The cycleway and footway over the track at Avløs', at: [-10156, 682] },
+  { name: 'The cycleway and footway over the track at Haslum', at: [-8750, 235] },
+  { name: 'Bærumsveien over the track at Gjønnes', at: [-8170, 443] },
+  { name: 'Bekkestua bru over the track at Bekkestua', at: [-7716, 139] },
+  { name: 'The cycleway and footway over the track at Bekkestua', at: [-7772, 162] },
+  { name: 'The cycleway and footway over the track at Gjønnes', at: [-8330, 340] },
+  { name: 'The cycleway and footway over the track at Ringstabekk', at: [-6807, -171] },
+  { name: 'Ringstabekkveien over the track at Ringstabekk', at: [-7048, -190] },
+  { name: 'The cycleway and footway over the track at Jar', at: [-6180, -767] },
+  { name: 'Bærumsveien over the track at Bjørnsletta', at: [-5512, -857] },
+  { name: 'The cycleway and footway over the track at Åsjordet', at: [-4567, -1151] },
+  { name: 'The cycleway and footway over the track at Montebello', at: [-3399, -1869] },
+  { name: 'Snaret over the track at Eiksmarka', at: [-5866, -3178] },
+  // End of WEST.
+  // L14: over Holmenkollbanen and Lambertseterbanen (GRADES.roads in tools/metro.mjs).
+  { name: 'Heftyebakken over Holmenkollbanen', at: [-2258, -4849] },
+  { name: 'Lillevannsveien over Holmenkollbanen at Holmenkollen', at: [-3570, -4616] },
+  { name: 'Tomm Murstadbakken over Holmenkollbanen', at: [-3579, -6885] },
+  { name: 'The cycleway over Lambertseterbanen at Høyenhall', at: [5066, 1833] },
+  { name: 'Traktorveien over Lambertseterbanen', at: [4918, 2063] },
+  { name: 'The cycleway over Lambertseterbanen north of Manglerud', at: [4716, 2311] },
+  { name: 'The cycleway beside Plogveien at Manglerud, north', at: [4702, 2325] },
+  { name: 'Plogveien over Lambertseterbanen at Manglerud', at: [4698, 2329] },
+  { name: 'The cycleway beside Plogveien at Manglerud, south', at: [4693, 2334] },
+  { name: 'Sognsveien over the track at Ullevål stadion', at: [268, -3192] },
+  { name: 'The cycleway over Lambertseterbanen east of Ryen', at: [4344, 2529] },
+  { name: 'The cycleway beside Europaveien at Ryen', at: [4296, 2544] },
+  { name: 'Europaveien over Lambertseterbanen at Ryen, east', at: [4289, 2546] },
+  { name: 'Europaveien over Lambertseterbanen at Ryen, west', at: [4279, 2549] },
+  { name: 'The cycleway beside Enebakkveien at Ryen', at: [4228, 2565] },
+  { name: 'Enebakkveien over Lambertseterbanen at Ryen', at: [4222, 2567] },
+  { name: 'The service road over Lambertseterbanen at Ryen', at: [4164, 2598] },
+  { name: 'The cycleway over Lambertseterbanen north of Lambertseter', at: [4580, 4946] },
+  { name: 'The cycleway beside Lambertseterveien, north', at: [4603, 5010] },
+  { name: 'Lambertseterveien over Lambertseterbanen', at: [4605, 5015] },
+  { name: 'The cycleway beside Lambertseterveien, south', at: [4607, 5022] },
+  { name: 'The cycleway over Lambertseterbanen south of Lambertseter', at: [4616, 5047] },
+  { name: 'The cycleway Hellinga over Lambertseterbanen', at: [4697, 5369] },
+  // End of L14.
+  // EAST: over lines 2 and 3 east of Tøyen (GRADES.roads in tools/metro.mjs).
+  { name: 'The cycleway over the track at Ensjø', at: [3289, 495] },
+  { name: 'The cycleway over the tracks at Brynseng, west', at: [4752, 1038] },
+  { name: 'The cycleway over the tracks at Brynseng, east', at: [4763, 1040] },
+  { name: 'Stordamveien over the track at Hellerud', at: [6146, 813] },
+  { name: 'The cycleway beside Stordamveien, south', at: [6151, 808] },
+  { name: 'The cycleway beside Stordamveien, north', at: [6142, 819] },
+  { name: 'Haugerudhagan over the track at Haugerud', at: [6820, 31] },
+  { name: 'The cycleway beside Haugerudhagan, west', at: [6816, 36] },
+  { name: 'The cycleway beside Haugerudhagan, east', at: [6824, 28] },
+  { name: 'The cycleway over the track at Trosterud', at: [7107, -456] },
+  { name: 'The cycleway over the track north of Trosterud', at: [7101, -445] },
+  { name: 'Utmarkveien over the track at Oppsal', at: [6535, 3829] },
+  { name: 'The cycleway beside Utmarkveien, west', at: [6529, 3831] },
+  { name: 'The cycleway beside Utmarkveien, east', at: [6540, 3827] },
+  { name: 'The cycleway over the track east of Utmarkveien', at: [6558, 3820] },
+  { name: 'The cycleway over the track west of Ulsrud', at: [6639, 3788] },
+  { name: 'Ulsrudveien over the track at Ulsrud', at: [6785, 3210] },
+  { name: 'The cycleway beside Ulsrudveien, south', at: [6787, 3214] },
+  { name: 'The cycleway beside Ulsrudveien, north', at: [6782, 3205] },
+  { name: 'Skullerudveien over the track at Skullerud', at: [6305, 5580] },
+  { name: 'The cycleway beside Skullerudveien, north', at: [6306, 5573] },
+  { name: 'The cycleway beside Skullerudveien, south', at: [6303, 5586] },
+  // End of EAST.
 ] as const;
 /** The paths under the open track in short tunnels. */
 const PATHS_UNDER = [
@@ -227,6 +357,27 @@ const PATHS_UNDER = [
   // Røabanen on Kartverket's ground runs on a bank at Borgen and Holmen (tools/roabanen.mjs).
   { name: 'The footway under Røabanen at Borgen', at: [-1709, -1773] },
   { name: 'The footway under Røabanen at Holmen', at: [-3452, -3108] },
+  // WEST: under Kolsåsbanen and Røabanen past Røa (tools/metrobridges.mjs).
+  { name: 'The cycleway under Kolsåsbanen at Hauger', at: [-12390, 733] },
+  { name: 'The footway under Kolsåsbanen at Gjettum', at: [-11109, 1142] },
+  { name: 'The footway under Kolsåsbanen at Haslum', at: [-9501, 265] },
+  { name: 'The cycleway under Kolsåsbanen at Gjønnes', at: [-8585, 232] },
+  { name: 'The footway under Kolsåsbanen at Haslum', at: [-9246, 395] },
+  { name: 'The cycleway under Kolsåsbanen at Ringstabekk', at: [-6591, -253] },
+  { name: 'The footway under Kolsåsbanen at Bjørnsletta', at: [-5300, -843] },
+  { name: 'The footway under Kolsåsbanen at Jar', at: [-5716, -903] },
+  { name: 'The footway under Kolsåsbanen at Bjørnsletta', at: [-5134, -955] },
+  { name: 'The footway under Kolsåsbanen at Ullernåsen', at: [-4037, -1439] },
+  { name: 'The footway under Kolsåsbanen at Montebello', at: [-3483, -1775] },
+  { name: 'The cycleway under Røabanen at Lijordet', at: [-6206, -2599] },
+  // End of WEST.
+  // L14: under Holmenkollbanen (tools/metrobridges.mjs).
+  { name: 'The cycleway under Holmenkollbanen at Gaustad', at: [-997, -3046] },
+  { name: 'The footway under Holmenkollbanen at Holmenkollen', at: [-3671, -4672] },
+  // End of L14.
+  // EAST: under Østensjøbanen (tools/metrobridges.mjs).
+  { name: 'The footway under Østensjøbanen at Godlia', at: [6041, 1310] },
+  // End of EAST.
 ] as const;
 const keysOf = (box: readonly number[]): string[] => [chunkOf(box[0], box[1]), chunkOf(box[2], box[1]), chunkOf(box[0], box[3]), chunkOf(box[2], box[3])];
 
@@ -253,24 +404,71 @@ describe('roads over the open track', () => {
   it('meet the land at their ends without a step, and the track lies on the floor of its cutting under them, between walls clear of the trains', async () => {
     const terrain = await land(new Set(OVER_PLACES.flatMap((p) => keysOf(p.site.box))));
     const ground = (x: number, z: number): number => landAt(x, z, terrain.drawn(x, z) ?? 0);
-    const steps: string[] = [], off: string[] = [], near: string[] = [];
+    const steps: string[] = [], off: string[] = [], near: string[] = [], onto = new Set<string>();
     for (const p of OVER_PLACES) {
       const d = p.deck, name = p.road.over.name;
-      for (const s of [0, d.length]) for (const o of [-0.6, 0, 0.6]) { const q = d.at(s), x = q.x - q.dz * o * q.l, z = q.z + q.dx * o * q.r, g = ground(x + q.dx * (s ? 0.5 : -0.5), z + q.dz * (s ? 0.5 : -0.5)); if (Math.abs(g - q.y) > 0.2) steps.push(`${name} at ${s ? 'its end' : 'its start'}: ${(g - q.y).toFixed(2)} m`); }
+      for (const s of [0, d.length]) for (const o of [-0.6, 0, 0.6]) {
+        const q = d.at(s), x = q.x - q.dz * o * q.l + q.dx * (s ? 0.5 : -0.5), z = q.z + q.dx * o * q.r + q.dz * (s ? 0.5 : -0.5), end = `${name} at ${s ? 'its end' : 'its start'}`;
+        // Against the land; but a way that branches off on another's deck, with the land far under both, meets that deck there, as high as it.
+        let g = ground(x, z);
+        if (Math.abs(g - q.y) > 0.2) { const other = OVER_PLACES.map((r) => (r === p ? undefined : r.deck.find(x, z))).find((f) => f); if (other) { onto.add(end); g = other.y; } }
+        if (Math.abs(g - q.y) > 0.2) steps.push(`${end}: ${(g - q.y).toFixed(2)} m`);
+      }
       if (!p.cut) continue;
       const box = p.site.box, inBox = (x: number, z: number): boolean => x > box[0] + 12 && x < box[2] - 12 && z > box[1] + 12 && z < box[3] - 12;
       for (const s of samples) if (!s.tunnel && inBox(s.x, s.z) && p.cut.deck.find(s.x, s.z) && Math.abs(ground(s.x, s.z) - s.y) > 0.25) off.push(`${name}: rails at ${s.x.toFixed(0)},${s.z.toFixed(0)} ${(ground(s.x, s.z) - s.y).toFixed(2)} m off the floor`);
       const to = new Works(Math.round(p.road.over.at[0]), Math.round(p.road.over.at[1]));
       drawCut(to, new Mesher(0, 0), p.cut); drawDeck(to, d, ground);
-      for (const [x, y, z] of corners(to)) for (const s of samples) {
+      for (const [x, y, z] of corners(to)) for (const s of beside(x, z)) {
         if (Math.abs(s.x - x) > 3 || Math.abs(s.z - z) > 3) continue;
         const along = (x - s.x) * s.dx + (z - s.z) * s.dz, across = Math.abs((x - s.x) * -s.dz + (z - s.z) * s.dx);
         if (Math.abs(along) < 1.1 && across < 2.1 && y > s.y + 0.1 && y < s.y + 4.2) near.push(`${name}: ${x.toFixed(1)},${y.toFixed(1)},${z.toFixed(1)} by edge ${s.edge}`);
       }
     }
+    expect([...onto].sort()).toEqual(['The cycleway over the tracks at Brynseng, east at its start']);
     expect(steps).toEqual([]);
     expect(off).toEqual([]);
     expect([...new Set(near)]).toEqual([]);
+  });
+});
+
+// Two crossings in a row over the island platform: the land of the first once lay under the footbridge's deck without its cutting, 5 m over both tracks.
+describe('the tracks at Bekkestua', () => {
+  it('leave no land over the rails at Bekkestua, where the bridge and the footbridge stand close together over an island platform', async () => {
+    const at = OVER_PLACES.filter((p) => p.road.over.at[0] < -7600 && p.road.over.at[0] > -7850); expect(at.length).toBe(2);
+    const box = at.map((p) => p.site.box).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] as const);
+    const terrain = await land(new Set(keysOf(box))), high: string[] = [], seen = new Set<number>(); let looked = 0;
+    net.edges.forEach((e, i) => {
+      if (!e.metro && !e.third || e.tunnel || e.bridge) return;
+      for (let k = 1; k < e.y.length; k++) for (let t = 0; t < 1; t += 0.25) {
+        const ux = e.p[2 * k] - e.p[2 * k - 2], uz = e.p[2 * k + 1] - e.p[2 * k - 1], l = Math.hypot(ux, uz) || 1, y = e.y[k - 1] + (e.y[k] - e.y[k - 1]) * t;
+        for (const side of [-0.72, 0, 0.72]) {
+          const x = e.p[2 * k - 2] + ux * t - (uz / l) * side, z = e.p[2 * k - 1] + uz * t + (ux / l) * side; if (x < box[0] || x > box[2] || z < box[1] || z > box[3]) continue;
+          looked++; seen.add(i); const up = landAt(x, z, terrain.drawn(x, z) ?? 0) - y; if (up > 0.055) high.push(`edge ${i} at ${x.toFixed(0)},${z.toFixed(0)}: ${up.toFixed(2)} m over it`); // the top of a rail
+        }
+      }
+    });
+    expect(seen.size).toBeGreaterThanOrEqual(2); expect(looked).toBeGreaterThan(1500);
+    expect([...new Set(high)]).toEqual([]);
+  });
+  it('nor over those of the trams\' own tracks there and at Jar, all the way to the buffers', async () => {
+    const own = net.edges.flatMap((e, i) => (e.metro && !e.third && !e.tunnel && Math.max(...e.p.filter((_, k) => k % 2 === 0)) < -6150 ? [i] : [])); expect(own.length).toBeGreaterThanOrEqual(7);
+    const keys = new Set(own.flatMap((i) => { const { p } = net.edges[i], xs = p.filter((_, k) => k % 2 === 0), zs = p.filter((_, k) => k % 2 === 1); return keysOf([Math.min(...xs) - 10, Math.min(...zs) - 10, Math.max(...xs) + 10, Math.max(...zs) + 10]); }));
+    const terrain = await land(keys), high: string[] = [], low: string[] = [];
+    const bank = new Bank(net); digging((x, z) => bank.floor(x, z)); // as world.ts has it: the trams' track at Bekkestua lies on one
+    for (const i of own) {
+      const e = net.edges[i];
+      for (let k = 1; k < e.y.length; k++) for (let t = 0; t < 1; t += 0.25) {
+        const ux = e.p[2 * k] - e.p[2 * k - 2], uz = e.p[2 * k + 1] - e.p[2 * k - 1], l = Math.hypot(ux, uz) || 1, y = e.y[k - 1] + (e.y[k] - e.y[k - 1]) * t;
+        for (const side of [-0.72, 0, 0.72]) {
+          const x = e.p[2 * k - 2] + ux * t - (uz / l) * side, z = e.p[2 * k - 1] + uz * t + (ux / l) * side, up = landAt(x, z, terrain.drawn(x, z) ?? 0) - y;
+          if (up > 0.055) high.push(`edge ${i} at ${x.toFixed(0)},${z.toFixed(0)}: ${up.toFixed(2)} m over it`);
+          if (up < -0.35) low.push(`edge ${i} at ${x.toFixed(0)},${z.toFixed(0)}: ${(-up).toFixed(2)} m under it`);
+        }
+      }
+    }
+    digging(() => undefined);
+    expect([...new Set(high)]).toEqual([]); expect([...new Set(low)]).toEqual([]);
   });
 });
 
@@ -301,6 +499,60 @@ describe('paths under the open track', () => {
         expect(ground(q.x, q.z) - q.y, `${name}: land over the roof at ${q.s.toFixed(0)} m`).toBeGreaterThan(cut.plan.clear + 0.1);
       }
     }
+  });
+});
+
+describe('tracks side by side at different heights', () => {
+  it('lie on Kartverket\'s ground at Frøen and by Hasle, over each other where they cross, between walls clear of the trains', async () => {
+    expect(LEVEL_PLACES.map((p) => p.level.name)).toEqual(['Majorstuen to Frøen', 'Hasle to Økern', 'Stovner']);
+    // Where the tracks cross, with room for a train under the deck; and the rails some metres apart in height, as Kartverket has them.
+    // The rails of the highest or the lowest track within 6 m of a place: the edges are numbered afresh whenever a line is added to the map.
+    const at = (high: boolean, x: number, z: number): number => {
+      const l = samples.filter((s) => Math.hypot(s.x - x, s.z - z) < 6), edges = [...new Set(l.map((s) => s.edge))];
+      const y = edges.map((e) => l.filter((s) => s.edge === e).reduce((m, s) => (Math.hypot(s.x - x, s.z - z) < Math.hypot(m.x - x, m.z - z) ? s : m)).y);
+      expect(y.length, `track at ${x},${z}`).toBeGreaterThan(0);
+      return high ? Math.max(...y) : Math.min(...y);
+    };
+    // Holmenkollbanen's bridges over Sognsvannsbanen by Frøen, and Røabanen's over Sognsvannsbanen and the Ring by Majorstuen.
+    for (const [x, z] of [[-1053, -1806], [-1057, -1816], [-1030, -1643], [-1037, -1646]] as const) expect(at(true, x, z) - at(false, x, z), `over at ${x},${z}`).toBeGreaterThan(5.55);
+    expect(at(true, -1040, -1770) - at(false, -1052, -1770)).toBeGreaterThan(3); // Holmenkollbanen on its bank over Sognsvannsbanen by Frøen
+    expect(at(true, 4024, -811) - at(false, 4026, -822)).toBeGreaterThan(2.5); // Lørenbanen out of its tunnel under Grorudbanen by Hasle
+    expect(Math.abs(at(false, 4123, -953) - 82)).toBeLessThan(0.5); // and the rails at the portal at Økern as low as they really are, under the road
+    let walls = 0, floors = 0;
+    const off: string[] = [], near: string[] = [], over: string[] = [];
+    for (const p of LEVEL_PLACES) {
+      const b = p.site.box, terrain = await land(new Set([b[0], b[2]].flatMap((x) => [b[1], b[3]].map((z) => chunkOf(x, z))))), ground = (x: number, z: number): number => landAt(x, z, terrain.drawn(x, z) ?? 0);
+      // The rails on the floor of their cutting.
+      for (const s of samples) {
+        if (s.tunnel || net.edges[s.edge].bridge || !p.cuts.some((c) => c.deck.find(s.x, s.z))) continue;
+        floors++; if (Math.abs(ground(s.x, s.z) - s.y) > 0.25) off.push(`${p.level.name}: rails at ${s.x.toFixed(0)},${s.z.toFixed(0)} ${(ground(s.x, s.z) - s.y).toFixed(2)} m off the floor`);
+      }
+      // No wall where a train goes.
+      const to = new Works(Math.round((b[0] + b[2]) / 2), Math.round((b[1] + b[3]) / 2));
+      for (const c of p.cuts) drawCut(to, new Mesher(0, 0), c);
+      walls += to.stone.pos.length / 9;
+      for (const [x, y, z] of corners(to)) for (const s of beside(x, z)) {
+        if (s.tunnel || Math.abs(s.x - x) > 3 || Math.abs(s.z - z) > 3) continue; // a train in a tunnel is in its tube
+        const along = (x - s.x) * s.dx + (z - s.z) * s.dz, across = Math.abs((x - s.x) * -s.dz + (z - s.z) * s.dx);
+        // Between tracks at about one height their floors meet in a strip, as low as a cable trough beside the track.
+        if (!(Math.abs(along) < 1.1 && across < 2.1 && y > s.y + 0.45 && y < s.y + 4.2)) continue;
+        // Where two tracks run too close for a wall that clears both (4.4 m) at heights further apart, as just past the switch west of
+        // Majorstuen, whose heights its scenery keeps, the low step between their floors cannot be so far from both: there only.
+        const tight = samples.some((o) => o.edge !== s.edge && !o.tunnel && !net.edges[o.edge].bridge && Math.hypot(o.x - s.x, o.z - s.z) < 4.5 && Math.hypot(o.x - s.x, o.z - s.z) > 0.5 && Math.abs(o.y - s.y) > 0.45);
+        if (tight && x > -1012 && x < -995 && z > -1608 && z < -1590) continue;
+        near.push(`${p.level.name}: ${x.toFixed(1)},${y.toFixed(1)},${z.toFixed(1)} by edge ${s.edge}`);
+      }
+      // Nor land drawn over any rails on the ground in it, by it or by any other place whose box reaches in (ground.ts draws each whole).
+      for (const s of samples) {
+        if (s.tunnel || net.edges[s.edge].bridge || s.x < b[0] + 15 || s.x > b[2] - 15 || s.z < b[1] + 15 || s.z > b[3] - 15) continue;
+        for (const o of SITES) if (o.has(s.x, s.z)) { const y = o.floor(s.x, s.z)?.y ?? o.surface(s.x, s.z, terrain.drawn(s.x, s.z) ?? 0); if (y > s.y + 0.3) over.push(`${p.level.name}: land ${(y - s.y).toFixed(2)} m over the rails of edge ${s.edge} at ${s.x.toFixed(0)},${s.z.toFixed(0)}`); }
+      }
+    }
+    expect(over).toEqual([]);
+    expect(floors).toBeGreaterThan(400);
+    expect(walls).toBeGreaterThan(500);
+    expect(off).toEqual([]);
+    expect([...new Set(near)]).toEqual([]);
   });
 });
 

@@ -23,16 +23,34 @@ export const LAID = new Set([
   'Hasle', 'Økern', 'Risløkka', 'Vollebekk', 'Linderud', 'Veitvet', 'Rødtvet', 'Kalbakken', 'Ammerud', 'Grorud', 'Romsås', 'Rommen', 'Stovner', 'Vestli',
   // Line 2 west on Røabanen as far as Ekraveien (OSM's route relations; no.wikipedia, "Røabanen"). Kolsåsbanen parts from it at Smestad.
   'Borgen', 'Smestad', 'Makrellbekken', 'Holmen', 'Hovseter', 'Røa', 'Ekraveien',
+  // West (December 2026): line 2 on to Østerås, and line 3's Kolsåsbanen from Smestad to Kolsås (OSM's route relations 2636244 and
+  // 2635251; no.wikipedia, "Røabanen" and "Kolsåsbanen"), Jar with it.
+  'Eiksmarka', 'Lijordet', 'Østerås',
+  'Montebello', 'Ullernåsen', 'Åsjordet', 'Bjørnsletta', 'Jar', 'Ringstabekk', 'Bekkestua', 'Gjønnes', 'Haslum', 'Avløs', 'Gjettum', 'Hauger', 'Kolsås',
+  // EAST: lines 2 and 3 east of Tøyen (OSM's route relations 452520, 2636244, 453207, 2635251). The common track by Ensjø and Helsfyr to
+  // Brynseng, where Lambertseterbanen (lines 1 and 4) parts from it, with its own tracks through the station; Furusetbanen from Hellerud to
+  // Ellingsrudåsen (line 2) and Østensjøbanen to Mortensrud (line 3). On Kartverket's ground: tools/eastmetro.mjs.
+  'Ensjø', 'Helsfyr', 'Brynseng', 'Hellerud', 'Tveita', 'Haugerud', 'Trosterud', 'Lindeberg', 'Furuset', 'Ellingsrudåsen',
+  'Godlia', 'Skøyenåsen', 'Oppsal', 'Ulsrud', 'Bøler', 'Bogerud', 'Skullerud', 'Mortensrud',
+  // End of EAST.
+  // Line 1 / L14: Holmenkollbanen from Frøen up to Frognerseteren (OSM's route relations 451860, 2890636, 6099199 and 6099200). On
+  // Kartverket's ground: tools/lines14.mjs.
+  'Steinerud', 'Vinderen', 'Gaustad', 'Ris', 'Slemdal', 'Gråkammen', 'Gulleråsen', 'Vettakollen', 'Skådalen', 'Midtstuen', 'Besserud',
+  'Holmenkollen', 'Voksenlia', 'Skogen', 'Lillevann', 'Voksenkollen', 'Frognerseteren',
+  // Lines 1 and 4 / L14: Lambertseterbanen from Brynseng (EAST's) to Bergkrystallen (421527, 2826133).
+  'Høyenhall', 'Manglerud', 'Ryen', 'Brattlikollen', 'Karlsrud', 'Lambertseter', 'Munkelia', 'Bergkrystallen',
+  // End of line 1 / L14.
 ]);
 const station = (name) => name.replace(/ (T-bane|stasjon|\([A-Z]\))$/, '');
 const isPlatform = (t) => (t?.railway === 'platform' || t?.public_transport === 'platform') && t.subway === 'yes';
 
 /**
  * The metro's ways, cut where the map data ends: above ground only as far as Kartverket's heights reach (`covered`), as the land there would be
- * guessed; in the tunnels as far as the ways are mapped. The yards and sidings stay out, and so does Kolsåsbanen beyond Jar (JAR in railway.mjs).
+ * guessed; in the tunnels as far as the ways are mapped. The yards and sidings stay out.
  * Ways are tagged x:metro and x:third (a third rail, no wire); pieces of a cut way get ids of their own, as the graph knows a way by its id.
  */
 export function metroWays(index, geo, covered, skip) {
+  routeStops(index, geo);
   nameStops(index, geo);
   const ways = [...index.values()].filter((w) => w.type === 'way' && w.tags?.railway === 'subway' && !/^(yard|siding)$/.test(w.tags.service) && !skip.has(w.id));
   const pieces = [];
@@ -48,7 +66,7 @@ export function metroWays(index, geo, covered, skip) {
   for (const w of pieces) for (const n of w.nodes) users.set(n, [...(users.get(n) ?? []), w]);
   const keep = new Set(pieces.filter((w) => w.tags.name === SEED)), queue = [...keep];
   while (queue.length) for (const n of queue.pop().nodes) for (const w of users.get(n)) if (!keep.has(w)) { keep.add(w); queue.push(w); }
-  return trim([...keep], index, geo);
+  return joinTrams(trim([...keep], index, geo), index, skip);
 }
 
 /**
@@ -117,6 +135,14 @@ function trim(ways, index, geo) {
 }
 
 /**
+ * Tracks by the buffers that trains both come in and leave on, by OSM way. At Sognsvann line 5 has platform 1 to itself both ways (OSM's
+ * route relations 453461 and 2640903: in over the crossover before the station, out along the same track): it is 111 m long, for six cars.
+ * Platform 2, straight on along the inward track, is only 75 m, with points behind it.
+ */
+const BOTH_WAYS = new Set(['102905937']);
+const bothWays = (e) => !!e.third && e.segs.every((s) => BOTH_WAYS.has(String(s.way.id).split(/[/.]/)[0]));
+
+/**
  * The normal direction of the metro's edges where OSM gives none: trains keep to the right, so a track with its neighbour on the left is run
  * forwards. What is still open after that takes it from the track it runs straight on into. Crossovers and connectors are run both ways.
  */
@@ -175,6 +201,7 @@ export function metroDirections(edges) {
     const way = Math.sign(run.reduce((v, [j, s]) => v + edges[j].length * edges[j].way * s, 0));
     if (way) for (const [j, s] of run) if (edges[j].way === -way * s) edges[j].way = way * s;
   }
+  for (const i of own) if (bothWays(edges[i])) edges[i].way = 0;
 }
 
 /** Where a platform reaches along a run, as placeStop in railway.mjs finds it. */
@@ -217,6 +244,9 @@ export function metroStops(index, geo, edges, first) {
       const best = run.links.map((_, k) => ({ lo: Math.max(a, run.offs[k]), hi: Math.min(b, run.offs[k + 1]) })).sort((p, q) => q.hi - q.lo - (p.hi - p.lo))[0];
       if (best.hi - best.lo > stop.to - stop.from) stop = { ...placeStop(run, (best.lo + best.hi) / 2, undefined, (best.hi - best.lo) / 2), side: stop.side, outline };
     }
+    // Points to the trams' own track right after a platform (Jar): the marker a little back, to leave the signal its 10 m (src/sim/metroblocks.ts).
+    const { length, next } = edges[stop.edge], left = stop.dir === 1 ? length - stop.s : stop.s;
+    if (left < 10 && next[stop.dir === 1 ? 'b' : 'a'].some((l) => !edges[l.edge].third)) stop.s = Math.round((stop.s - (10.1 - left) * stop.dir) * 10) / 10;
     if (stops.some((q) => q.edge === stop.edge && q.dir === stop.dir && q.name === name)) return;
     if (stop.to - stop.from < 40) notes.push(`metro: ${name} on edge ${stop.edge} has only ${(stop.to - stop.from).toFixed(0)} m of platform on its edge`);
     const shelter = !edges[stop.edge].tunnel && outline ? platforms.find((q) => q.p === outline)?.e.tags.shelter === 'yes' || undefined : undefined;
@@ -225,7 +255,7 @@ export function metroStops(index, geo, edges, first) {
   const nearest = (at, most) => platforms.map((q) => ({ ...q, d: apart(at, q.p) })).filter((q) => q.d < most).sort((a, b) => a.d - b.d)[0];
   // Tracks 3 and 4 at Stortinget are on the turning loop, which no train in service runs through: no stop there.
   const loop = new Set([...index.values()].flatMap((w) => (w.type === 'way' && w.tags?.railway === 'subway' && w.tags.service === 'crossover' ? w.nodes : [])));
-  const spots = new Map();
+  const spots = new Map(), inward = [];
   edges.forEach((e, i) => {
     if (!e.third) return;
     e.ids.forEach((id) => {
@@ -233,7 +263,14 @@ export function metroStops(index, geo, edges, first) {
       if (t?.public_transport !== 'stop_position' || t.subway !== 'yes' || !t.name || loop.has(id) || !LAID.has(station(t.name))) return;
       const at = geo.pos(id);
       spots.set(station(t.name), at);
-      for (const dir of e.way ? [e.way] : [1, -1]) put(i, dir, at, station(t.name), nearest(at, 12)?.p);
+      const outline = nearest(at, 12)?.p;
+      if (bothWays(e) && outline) { // by the buffers: the way out now, the way in last of all, so that no other stop's number moves
+        const out = e.next.b.length ? 1 : -1, middle = [0, 1].map((k) => outline.reduce((sum, p) => sum + p[k] / outline.length, 0));
+        put(i, out, middle, station(t.name), outline);
+        inward.push(() => put(i, -out, middle, station(t.name), outline));
+        return;
+      }
+      for (const dir of e.way ? [e.way] : [1, -1]) put(i, dir, at, station(t.name), outline);
     });
   });
   // A station whose stop position is mapped on one track only (Røa) gets a stop on the track beside it too, for the trains the other way.
@@ -241,7 +278,18 @@ export function metroStops(index, geo, edges, first) {
     const own = stops.filter((q) => q.name === name);
     if (own.length !== 1) continue;
     const beside = edges.flatMap((e, i) => (e.third && e.way && i !== own[0].edge ? [{ i, d: apart(at, e.xz) }] : [])).filter((q) => q.d > 2.5 && q.d < 9).sort((a, b) => a.d - b.d)[0];
-    if (beside) put(beside.i, edges[beside.i].way, at, name, nearest(at, 12)?.p);
+    if (!beside) continue;
+    // STOPS: that track has a platform of its own to the right of it, further along at some stations of Holmenkollbanen (Gulleråsen, Skådalen):
+    // the nearest that no stop has yet, on the track it lies by. Only where there is none do both tracks share the one.
+    const middle = (p) => p.reduce((a, q) => [a[0] + q[0] / p.length, a[1] + q[1] / p.length], [0, 0]);
+    const right = (e, c) => { let best = { d: Infinity, on: false }; for (let k = 1; k < e.xz.length; k++) { const a = e.xz[k - 1], b = e.xz[k], d = apart(c, [a, b]); if (d < best.d) best = { d, on: ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * e.way > 0 }; } return best; };
+    // Trains out no longer call at Gulleråsen, but the platform is still there: it is mapped as disused.
+    const closed = [...index.values()].filter((e) => e.type === 'way' && e.tags?.railway === 'disused' && e.tags.public_transport === 'platform').map((e) => ({ e, p: geo.line(e) })).filter((q) => q.p.length > 1);
+    const mine = [...platforms, ...closed].filter((q) => q.e.tags.tram !== 'yes' && apart(at, q.p) < 130 && !stops.some((o) => o.outline === q.p) && (!q.e.tags.name || station(q.e.tags.name) === name)).flatMap((q) => {
+      const c = middle(q.p), near = edges.flatMap((e, i) => (e.third && e.way && !e.tunnel ? [{ i, ...right(e, c) }] : [])).sort((a, b) => a.d - b.d)[0];
+      return near && near.d < 6 && near.on && near.i !== own[0].edge ? [{ ...q, c, i: near.i, far: apart(at, q.p) }] : [];
+    }).sort((a, b) => a.far - b.far)[0];
+    if (mine) put(mine.i, edges[mine.i].way, mine.c, name, mine.p); else put(beside.i, edges[beside.i].way, at, name, nearest(at, 12)?.p);
   }
   // Platforms with a name and no stop position near them: the stop is on the track next to each.
   const placed = new Set(stops.map((q) => q.name));
@@ -254,6 +302,7 @@ export function metroStops(index, geo, edges, first) {
     const e = edges[near.i];
     for (const dir of e.way ? [e.way] : [1, -1]) put(near.i, dir, c, name, p);
   }
+  for (const stop of inward) stop();
   for (const s of stops) if (s.outline) s.outline = s.outline.flatMap(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]);
   return { stops, notes };
 }
@@ -403,20 +452,22 @@ export function beneath(edges, reach = 20) {
 
 /**
  * Where one of the metro's tracks crosses over another in the open, and where a road crosses it on a bridge. The heights as solved would
- * leave them on the level, as track.mjs pulls tracks that lie close together to one height. At Frøen Holmenkollbanen's inward track goes
- * over both of Sognsvannsbanen's on a bridge, and west of Majorstuen Røabanen's goes over them and the Ring's: there the upper track is
- * raised and the lower lowered, by `up` and the rest of what is missing of `gap` between their rails (the deck 0.9 m under the upper ones,
- * DECK in src/world/tracks.ts, and 4.5 m for the train). Under a road's bridge the rails lie at least `room` under the underside of its deck,
- * `top` being its surface over the track and `thick` the deck (`grade` and `reach` as for the others, if not GRADES'). Each change holds for `reach` metres along the track either way, and fades
- * out as a cosine so that it adds no more than `grade` (`low` for the lower track) to the gradient. It never reaches the track the scenery
- * draws, whose heights are its own. Kartverket's dtm1 has the rails under those roads 1 to 2.5 m lower than the 50 m grid would lay them.
- * The two crossings of track over track are not drawn apart yet (`over` is empty): between Frøen and Majorstuen six tracks lie side by side,
- * and with 5.6 m between the upper and the lower ones the land between them needs walls for some 200 m, which the scenery does not have.
- * Their entries would be { name, at, up, grade, low }: at Frøen [-1055, -1810], 1.8, 0.025, 0.035; west of Majorstuen [-1032, -1643], 3, 0.045, 0.05.
+ * leave them on the level, as track.mjs pulls tracks that lie close together to one height. At Frøen Holmenkollbanen's outward track goes
+ * over both of Sognsvannsbanen's on a bridge, and west of Majorstuen Røabanen's outward track goes over Sognsvannsbanen's and the inward
+ * track of both lines (LEVELS lays them all on Kartverket's ground first). Where less than `gap` lies between their rails (the deck 0.9 m
+ * under the upper ones, DECK in src/world/tracks.ts, and 4.5 m for the train), the upper track is raised by as much as `up` and the lower
+ * lowered by the rest: the real bridge west of Majorstuen has some 4.6 m, and its approaches already climb at 6 %. Under a road's bridge
+ * the rails lie at least `room` under the underside of its deck, `top` being its surface over the track and `thick` the deck. Each change
+ * holds for `reach` metres along the track either way (GRADES' if not given), and fades out as a cosine so that it adds no more than `grade`
+ * (`low` for the lower track) to the gradient. It never reaches the track the scenery draws, whose heights are its own. Kartverket's dtm1
+ * has the rails under those roads 1 to 2.5 m lower than the 50 m grid would lay them.
  */
 export const GRADES = {
   gap: 5.6, room: 4.6, reach: 18, grade: 0.025,
-  over: [],
+  over: [
+    { name: 'Holmenkollbanen over Sognsvannsbanen at Frøen', at: [-1055, -1810], up: 0, grade: 0.02, low: 0.035, reach: 12 },
+    { name: 'Røabanen over Sognsvannsbanen and Holmenkollbanen west of Majorstuen', at: [-1032, -1643], up: 0, grade: 0.02, low: 0.035, reach: 12 },
+  ],
   roads: [
     { name: 'Slemdalsveien at Frøen', at: [-1036, -1954], top: 62, thick: 0.5, grade: 0.02, reach: 12 }, // a thin slab, and a short dip, so that the street beside it does not drop like a stair
     { name: 'Risløkkveien', at: [4600, -1136], top: 101.9, thick: 0.7 },
@@ -424,15 +475,251 @@ export const GRADES = {
     { name: 'The cycleway at Vollebekk', at: [5962, -2315], top: 138.3, thick: 0.5 },
     { name: 'Linderudveien', at: [6238, -2541], top: 148.4, thick: 0.7 },
     { name: 'Aasta Hansteens vei', at: [10642, -4811], top: 173.2, thick: 0.7 },
+    // West: the roads and paths over Kolsåsbanen and Røabanen past Røa on bridges of their own (OSM bridge=yes), `top` from Kartverket's dom1
+    // over the track (tools/kolsas.mjs). Jar bru is the structures' own (src/world/structures/west). Where the track climbs under one, the dip
+    // under it is short and adds less to the gradient, under a thin deck.
+    { name: 'Høgåsveien over the track at Hauger', at: [-12152, 842], top: 63.8, thick: 0.7 }, // way 301824503, rails 58.2 m
+    { name: 'Levretoppen over the track at Gjettum', at: [-11548, 1386], top: 90.1, thick: 0.5, grade: 0.015, reach: 8 }, // way 301824523, rails 85 m
+    { name: 'Vallerveien over the track at Gjettum', at: [-10759, 1036], top: 91.9, thick: 0.7 }, // way 109965989, rails 86.1 m
+    { name: 'The cycleway and footway over the track at Avløs', at: [-10156, 682], top: 83, thick: 0.5 }, // way 306379261, rails 77.8 m
+    { name: 'The cycleway and footway over the track at Haslum', at: [-8750, 235], top: 66.3, thick: 0.5 }, // way 109965972, rails 59.7 m
+    { name: 'Bærumsveien over the track at Gjønnes', at: [-8170, 443], top: 62.4, thick: 0.7 }, // way 27311454, rails 55.5 m
+    { name: 'Bekkestua bru over the track at Bekkestua', at: [-7716, 139], top: 68.7, thick: 0.7 }, // way 34886277, rails 62 m
+    // (The cycleway beside Bekkestua bru, way 212414106, is the bridge's own sidewalk.)
+    { name: 'The cycleway and footway over the track at Bekkestua', at: [-7772, 162], top: 66.5, thick: 0.5 }, // way 212414108, rails 61 m; its floor in dom1 (the roof over its stairs to the platform is 70.5)
+    { name: 'The cycleway and footway over the track at Gjønnes', at: [-8330, 340], top: 57.8, thick: 0.5 }, // way 220641790, rails 52.6 m
+    { name: 'The cycleway and footway over the track at Ringstabekk', at: [-6807, -171], top: 70, thick: 0.5 }, // way 156494641, rails 63.3 m
+    { name: 'Ringstabekkveien over the track at Ringstabekk', at: [-7048, -190], top: 72.2, thick: 0.7 }, // way 283182587, rails 65.4 m
+    { name: 'The cycleway and footway over the track at Jar', at: [-6180, -767], top: 75.9, thick: 0.5 }, // way 112089063, rails 69 m
+    { name: 'Bærumsveien over the track at Bjørnsletta', at: [-5512, -857], top: 66.45, thick: 0.5, grade: 0.015, reach: 8, west: 40 }, // way 150418061, rails 61.3 m; CLEAN2: 61.42 m under its north-east edge, where dom1 is 66.4-66.5 m
+    { name: 'The cycleway and footway over the track at Åsjordet', at: [-4567, -1151], top: 93.1, thick: 0.5 }, // way 35598528, rails 87.9 m
+    { name: 'The cycleway and footway over the track at Montebello', at: [-3399, -1869], top: 96.4, thick: 0.5 }, // way 109810744, rails 91 m
+    { name: 'Snaret over the track at Eiksmarka', at: [-5866, -3178], top: 139.3, thick: 0.7 }, // way 116769447, rails 133.4 m
+    // End of west.
+    // EAST: over lines 2 and 3 east of Tøyen, the tops from Kartverket's dom1 over the tracks (tools/eastmetro.mjs lays the rails on dtm1).
+    // Two have dom1 off a tree or a ramp: west of Ulsrud the top is 6 m over the rails.
+    { name: 'The cycleway over the track at Ensjø', at: [3289, 495], top: 58.3, thick: 0.5 }, // way 682535586, rails 52.5 m
+    { name: 'The cycleway over the tracks at Brynseng, west', at: [4752, 1038], top: 90.2, thick: 0.5 }, // way 113281406, rails 84.9 m
+    { name: 'The cycleway over the tracks at Brynseng, east', at: [4763, 1040], top: 90.15, thick: 0.5 }, // way 155228111, rails 85 m
+    { name: 'Stordamveien over the track at Hellerud', at: [6146, 813], top: 136.9, thick: 0.7 }, // way 242249937, rails 130.9 m
+    { name: 'The cycleway beside Stordamveien, south', at: [6151, 808], top: 137, thick: 0.5 }, // way 537844243, rails 131.1 m
+    { name: 'The cycleway beside Stordamveien, north', at: [6142, 819], top: 136.9, thick: 0.5 }, // way 537844245, rails 130.7 m
+    { name: 'Haugerudhagan over the track at Haugerud', at: [6820, 31], top: 160, thick: 0.7 }, // way 145715110, rails 154.3 m
+    { name: 'The cycleway beside Haugerudhagan, west', at: [6816, 36], top: 159.7, thick: 0.5 }, // way 339796606, rails 154.2 m
+    { name: 'The cycleway beside Haugerudhagan, east', at: [6824, 28], top: 160.3, thick: 0.5 }, // way 339796631, rails 154.4 m
+    { name: 'The cycleway over the track at Trosterud', at: [7107, -456], top: 169.9, thick: 0.5 }, // way 31313772, rails 163.6 m
+    { name: 'The cycleway over the track north of Trosterud', at: [7101, -445], top: 170.1, thick: 0.5 }, // way 622732617, rails 163.7 m; dom1 has its roof, 3 m up
+    { name: 'Utmarkveien over the track at Oppsal', at: [6535, 3829], top: 156.9, thick: 0.7 }, // way 68192377, rails 150.7 m
+    { name: 'The cycleway beside Utmarkveien, west', at: [6529, 3831], top: 157.05, thick: 0.5 }, // way 133895153, rails 150.7 m
+    { name: 'The cycleway beside Utmarkveien, east', at: [6540, 3827], top: 157, thick: 0.5 }, // way 133895155, rails 150.75 m
+    { name: 'The cycleway over the track east of Utmarkveien', at: [6558, 3820], top: 158.8, thick: 0.5 }, // way 334490952, rails 150.7 m
+    { name: 'The cycleway over the track west of Ulsrud', at: [6639, 3788], top: 156.7, thick: 0.5 }, // way 440239345, rails 150.7 m
+    { name: 'Ulsrudveien over the track at Ulsrud', at: [6785, 3210], top: 163.05, thick: 0.7 }, // way 120233902, rails 157 m
+    { name: 'The cycleway beside Ulsrudveien, south', at: [6787, 3214], top: 163.25, thick: 0.5 }, // way 120233910, rails 157 m
+    { name: 'The cycleway beside Ulsrudveien, north', at: [6782, 3205], top: 163.3, thick: 0.5 }, // way 120233915, rails 157 m
+    { name: 'Skullerudveien over the track at Skullerud', at: [6305, 5580], top: 137, thick: 0.7 }, // way 123383713, rails 130.9 m
+    { name: 'The cycleway beside Skullerudveien, north', at: [6306, 5573], top: 137.1, thick: 0.5 }, // way 438837393, rails 130.7 m
+    { name: 'The cycleway beside Skullerudveien, south', at: [6303, 5586], top: 137.1, thick: 0.5 }, // way 439069161, rails 131.05 m
+    // End of EAST.
+    // Line 5: Sognsveien over the south end of the platforms at Ullevål stadion, its top from dom1 (99.8 m, as far as 99.5 at the walk's side).
+    // `platforms`: its cutting goes out behind them, and ends within its own land.
+    { name: 'Sognsveien over the track at Ullevål stadion', at: [268, -3192], top: 99.8, thick: 0.5, platforms: true }, // way 102154931, rails 94.2 m
+    // L14: over Holmenkollbanen, the tops from Kartverket's dom1 over the tracks (tools/lines14.mjs lays the rails on dtm1). `far`: the
+    // road's line is carried on past short bridge ways in tools/metrobridges.mjs, so that its deck reaches the land past the cutting.
+    { name: 'Heftyebakken over Holmenkollbanen', at: [-2258, -4849], top: 220.1, thick: 0.5, far: true },
+    { name: 'Lillevannsveien over Holmenkollbanen at Holmenkollen', at: [-3570, -4616], top: 280.3, thick: 0.5, far: true },
+    { name: 'Tomm Murstadbakken over Holmenkollbanen', at: [-3579, -6885], top: 462.1, thick: 0.5, far: true },
+    // And over Lambertseterbanen. Footways and cycleways are named cycleways, as tools/metrobridges.mjs tells them so.
+    { name: 'The cycleway over Lambertseterbanen at Høyenhall', at: [5066, 1833], top: 121, thick: 0.5, far: true },
+    { name: 'Traktorveien over Lambertseterbanen', at: [4918, 2063], way: 120105881, top: 127.2, thick: 0.7, far: true },
+    { name: 'The cycleway over Lambertseterbanen north of Manglerud', at: [4716, 2311], top: 141.2, thick: 0.5, far: true },
+    { name: 'The cycleway beside Plogveien at Manglerud, north', at: [4702, 2325], top: 137.3, thick: 0.5, far: true },
+    { name: 'Plogveien over Lambertseterbanen at Manglerud', at: [4698, 2329], top: 137.2, thick: 0.7, far: true },
+    { name: 'The cycleway beside Plogveien at Manglerud, south', at: [4693, 2334], top: 137.4, thick: 0.5, far: true },
+    { name: 'The cycleway over Lambertseterbanen east of Ryen', at: [4344, 2529], top: 129, thick: 0.5, far: true },
+    { name: 'The cycleway beside Europaveien at Ryen', at: [4296, 2544], top: 130.7, thick: 0.5, far: true },
+    { name: 'Europaveien over Lambertseterbanen at Ryen, east', at: [4289, 2546], top: 130.5, thick: 0.7, far: true },
+    { name: 'Europaveien over Lambertseterbanen at Ryen, west', at: [4279, 2549], top: 130.9, thick: 0.7, far: true },
+    { name: 'The cycleway beside Enebakkveien at Ryen', at: [4228, 2565], top: 131, thick: 0.5, far: true },
+    { name: 'Enebakkveien over Lambertseterbanen at Ryen', at: [4222, 2567], top: 131.5, thick: 0.7, far: true },
+    { name: 'The service road over Lambertseterbanen at Ryen', at: [4164, 2598], top: 131.4, thick: 0.5, far: true },
+    { name: 'The cycleway over Lambertseterbanen north of Lambertseter', at: [4580, 4946], top: 161.4, thick: 0.5, far: true },
+    { name: 'The cycleway beside Lambertseterveien, north', at: [4603, 5010], top: 161.4, thick: 0.5, far: true },
+    { name: 'Lambertseterveien over Lambertseterbanen', at: [4605, 5015], top: 161.3, thick: 0.7, far: true },
+    { name: 'The cycleway beside Lambertseterveien, south', at: [4607, 5022], top: 161.4, thick: 0.5, far: true },
+    { name: 'The cycleway over Lambertseterbanen south of Lambertseter', at: [4616, 5047], top: 160.2, thick: 0.5, far: true },
+    { name: 'The cycleway Hellinga over Lambertseterbanen', at: [4697, 5369], top: 157.7, thick: 0.5, far: true },
+    // End of L14.
   ],
 };
+
+/**
+ * Places where the metro's tracks run side by side at different heights, laid at one by the 50 m grid. Between Majorstuen and Frøen
+ * Sognsvannsbanen's two lie low in a cutting with walls, Holmenkollbanen's outward track climbs on a bank to the east and over them at Frøen,
+ * its inward one climbs to the west, and Røabanen's outward track goes over them all on a bank from the junction west of Majorstuen: the map
+ * had them all at one height, up to 3.5 m too high at Frøen. From Hasle to Økern Lørenbanen comes out of its tunnel some 3 m under
+ * Grorudbanen's tracks on either side of it, and they all go into the tunnel at Økern under Hjalmar Brantings vei: the map had the rails
+ * there 6 m too low by Hasle and 3 m too high at the portal, under the road. In each the rails lie on Kartverket's ground along each track
+ * (tools/metrobridges.mjs fetches it into data/raw/metro-bridges-dtm1.json, `levels`), lifted by `lift` metres, which goes along x or z
+ * (`axis` 0 or 1) from what the map is higher at one end to what it is at the other, so that the track beyond keeps its heights. Within
+ * `rails` it counts fully, and fades out over `reach` metres beyond; at Frøen also along Røabanen's tracks north of `west.z`, from `west.x[0]`
+ * to nothing at `west.x[1]`, before the tunnel to Volvat. Where an edge goes on into a tunnel, the tunnel follows from its portal and goes
+ * back to its own heights within it. The land of `box` is fetched every 5 m for the scenery (src/world/metro/bridges/levels.ts). No grade comes out
+ * steeper than STEEPEST.
+ */
+export const LEVELS = [
+  { name: 'Majorstuen to Frøen', box: [-1130, -1875, -960, -1580], rails: [-1135, -1895, -955, -1545], reach: 30, lift: { axis: 1, at: [[-1580, 1.2], [-1890, 0]] }, west: { z: -1665, x: [-1060, -1150] } },
+  { name: 'Hasle to Økern', box: [3840, -990, 4170, -690], rails: [3855, -965, 4140, -700], reach: 30, lift: { axis: 0, at: [[3855, -0.55], [4120, 0]] } },
+  // Stovner: the track comes in through a trough with its floor at 172 to 173 m, and the platforms lie under a lid with the roundabout of
+  // Fossumveien on it at 178.6 m. `hold`: from the portal the rails climb gently through the station, as far as `to` metres, and are back at
+  // their own heights in the tunnel `back` metres on.
+  { name: 'Stovner', box: [10690, -4910, 10990, -4770], rails: [10700, -4860, 10850, -4795], reach: 40, lift: { axis: 0, at: [[10690, 0], [10990, 0]] }, hold: { grade: 0.007, to: 112, back: 150 } },
+];
+const STEEPEST = 0.065;
+const HOLD = [40, 60];
+
+/** The ground of a place every 5 m, with a point more than 1.5 m off the middle of the nine round it (a ramp down to a garage, say) brought to that. */
+export const levelGround = ({ grid, nx }) => grid.map((v, k) => {
+  const i = k % nx, j = (k - i) / nx, near = [];
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const p = i + a, q = j + b, w = grid[q * nx + p]; if (p >= 0 && p < nx && w !== undefined && q >= 0) near.push(w); }
+  near.sort((p, q) => p - q); const mid = near[Math.floor(near.length / 2)];
+  return Math.abs(v - mid) > 1.5 ? mid : v;
+});
+/** How much a place lifts the rails at x, z. */
+export const lifted = (place, x, z) => { const { axis, at: [[pa, a], [pb, b]] } = place.lift, t = Math.max(0, Math.min(1, ((axis ? z : x) - pa) / (pb - pa))); return a + (b - a) * t; };
+
+/** The rails of a place of LEVELS on Kartverket's ground, made to the solved heights of `edges` and their nodes (`nodeY`). Returns notes. */
+function levels(place, edges, nodeY, own, file) {
+  const data = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).levels?.[place.name] : undefined;
+  if (!data) return [`metro: no heights for ${place.name} yet (node tools/metrobridges.mjs)`];
+  const step = (e) => e.length / (e.xz.length - 1), cells = new Map(), key = (x, z) => `${Math.floor(x / 5)},${Math.floor(z / 5)}`;
+  // Not where the ground stands more than a metre over the track's within 15 m along it either way: a road over it, or a portal's lid.
+  for (const w of Object.values(data.ways)) {
+    if (w.bridge) continue;
+    w.line.forEach((p, m) => {
+      const near = w.line.slice(Math.max(0, m - 15), m + 16).map((q) => q[2]).sort((a, b) => a - b);
+      if (p[2] > near[Math.floor(near.length / 2)] + 1) return;
+      const k = key(p[0], p[1]); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p);
+    });
+  }
+  /** Kartverket's ground under the track nearest a place, if one lies within 1.5 m. */
+  const real = (x, z) => {
+    let best;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const p of cells.get(key(x + a * 5, z + b * 5)) ?? []) { const d = Math.hypot(p[0] - x, p[1] - z); if (d < (best?.d ?? 1.5)) best = { d, h: p[2] }; }
+    return best?.h;
+  };
+  const fade = (t) => (t <= 0 ? 1 : t >= 1 ? 0 : 0.5 * (1 + Math.cos(Math.PI * t)));
+  const [a0, b0, a1, b1] = place.rails, { reach, west } = place;
+  // How much it counts: within the box, and along Røabanen's tracks short of the tunnel; and along the track, from HOLD[0] metres beyond
+  // where the scenery draws it at Majorstuen, in full HOLD[1] metres on, so that the 10 m grid round the end of the scenery's land has one
+  // height to follow.
+  const weight = (x, z) => {
+    let w = fade(Math.max(a0 - x, x - a1, b0 - z, z - b1, 0) / reach);
+    if (west && z > west.z) w *= fade((west.x[0] - x) / (west.x[0] - west.x[1]));
+    return w;
+  };
+  // Metres along the track to the nearest of the scenery's, over the nodes from edge to edge.
+  const owned = edges.map((e) => e.xz.map(([x, z]) => own(x, z))), far = new Map(), queue = [];
+  const reachNode = (n, d) => { if (d < (far.get(n) ?? Infinity)) { far.set(n, d); queue.push(n); } };
+  edges.forEach((e, i) => { const at = owned[i].flatMap((v, m) => (v ? [m] : [])); if (at.length) { reachNode(e.a, at[0] * step(e)); reachNode(e.b, (owned[i].length - 1 - at.at(-1)) * step(e)); } });
+  while (queue.length) { const n = queue.shift(), d = far.get(n); edges.forEach((e) => { if (e.a === n) reachNode(e.b, d + e.length); if (e.b === n) reachNode(e.a, d + e.length); }); }
+  const away = (e, i) => {
+    const s = step(e), last = e.y.length - 1, at = owned[i].flatMap((v, m) => (v ? [m] : []));
+    return e.y.map((_, m) => {
+      const d = Math.min(...at.map((k) => Math.abs(k - m) * s), (far.get(e.a) ?? Infinity) + m * s, (far.get(e.b) ?? Infinity) + (last - m) * s);
+      return 1 - fade(Math.max(0, d - HOLD[0]) / HOLD[1]);
+    });
+  };
+  const notes = [], touched = new Set(), off = edges.map(() => []);
+  edges.forEach((e, i) => {
+    if (e.tunnel || e.bridge) return;
+    off[i] = away(e, i); const w = e.xz.map(([x, z], m) => weight(x, z) * off[i][m]);
+    if (w.every((v) => v < 0.005)) return;
+    const n = e.y.length, got = e.xz.map(([x, z]) => real(x, z)), known = got.flatMap((h, m) => (h === undefined ? [] : [m]));
+    if (!known.length) return;
+    // Where nothing was fetched, between what was; then the ditches and ballast evened out, a median over 17 m and a mean over 13 m.
+    const raw = got.map((h, m) => { if (h !== undefined) return h; const a = known.filter((k) => k < m).at(-1), b = known.find((k) => k > m); return a === undefined ? got[b] : b === undefined ? got[a] : got[a] + ((got[b] - got[a]) * (m - a)) / (b - a); });
+    const run = (v, r, f) => v.map((_, m) => f(v.slice(Math.max(0, m - r), Math.min(n, m + r + 1))));
+    const med = run(raw, Math.round(8 / step(e)), (l) => [...l].sort((p, q) => p - q)[Math.floor(l.length / 2)]), even = run(med, Math.round(6 / step(e)), (l) => l.reduce((p, q) => p + q, 0) / l.length);
+    e.y = e.y.map((y, m) => y + w[m] * (even[m] + lifted(place, ...e.xz[m]) - y));
+    touched.add(i);
+  });
+  // Each node where such an edge ends lies at the mean of their ends, and they go over into it within 12 m; a bridge lies straight between its ends.
+  const ends = new Map();
+  for (const i of touched) { const e = edges[i]; for (const [n, y] of [[e.a, e.y[0]], [e.b, e.y.at(-1)]]) { if (!ends.has(n)) ends.set(n, []); ends.get(n).push(y); } }
+  for (const [n, l] of ends) nodeY[n] = l.reduce((p, q) => p + q, 0) / l.length;
+  // A short piece with no ground of its own along it, under a road before a portal say, goes along with the track it comes from.
+  for (let pass = 0, more = true; more && pass < 4; pass++) {
+    more = false;
+    edges.forEach((e, i) => {
+      if (e.tunnel || e.bridge || touched.has(i) || !off[i].length || (!ends.has(e.a) && !ends.has(e.b))) return;
+      if (e.xz.every(([x, z], m) => weight(x, z) * off[i][m] < 0.005)) return;
+      const last = e.y.length - 1, da = ends.has(e.a) ? nodeY[e.a] - e.y[0] : undefined, db = ends.has(e.b) ? nodeY[e.b] - e.y[last] : undefined;
+      e.y = e.y.map((y, m) => y + (da ?? db) + ((db ?? da) - (da ?? db)) * (m / last));
+      for (const [n, y] of [[e.a, e.y[0]], [e.b, e.y[last]]]) if (!ends.has(n)) { ends.set(n, [y]); nodeY[n] = y; }
+      touched.add(i); more = true;
+    });
+  }
+  for (const i of touched) {
+    const e = edges[i], s = step(e), da = nodeY[e.a] - e.y[0], db = nodeY[e.b] - e.y.at(-1), last = e.y.length - 1;
+    e.y = e.y.map((y, m) => y + da * Math.max(0, 1 - (m * s) / 12) + db * Math.max(0, 1 - ((last - m) * s) / 12));
+    // No steeper than STEEPEST: where it would fall faster, from a bridge say, the lower is raised, and where that is held, the higher
+    // lowered; but never at its ends nor where it is the scenery's.
+    const fixed = e.y.map((_, m) => m === 0 || m === last || off[i][m] < 0.005), g = STEEPEST * s * 0.98;
+    for (let round = 0; round < 4; round++) {
+      for (let m = 1; m <= last; m++) if (!fixed[m]) e.y[m] = Math.max(e.y[m], e.y[m - 1] - g);
+      for (let m = last - 1; m >= 0; m--) if (!fixed[m]) e.y[m] = Math.max(e.y[m], e.y[m + 1] - g);
+      for (let m = 1; m <= last; m++) if (!fixed[m]) e.y[m] = Math.min(e.y[m], e.y[m - 1] + g);
+      for (let m = last - 1; m >= 0; m--) if (!fixed[m]) e.y[m] = Math.min(e.y[m], e.y[m + 1] + g);
+    }
+  }
+  // A tunnel goes on from its portal at the height the track comes to, and back to its own heights within it: where the portal was lowered
+  // over the longest length, and where raised over the shortest, that is no steeper than STEEPEST, so that the most earth lies over it; if
+  // none is, over whatever length leaves it least steep. In no less than would add 7 % to its gradient.
+  const steepest = (e, y) => { const w = Math.max(1, Math.round(10 / step(e))); let g = 0; for (let m = w; m < y.length; m++) g = Math.max(g, Math.abs(y[m] - y[m - w]) / (w * step(e))); return g; };
+  edges.forEach((e) => {
+    if (!e.tunnel) return;
+    const s = step(e), last = e.y.length - 1, da = ends.has(e.a) ? nodeY[e.a] - e.y[0] : 0, db = ends.has(e.b) ? nodeY[e.b] - e.y[last] : 0;
+    if (Math.abs(da) < 0.005 && Math.abs(db) < 0.005) return;
+    const la = (Math.abs(da) * Math.PI) / (2 * 0.07), lb = (Math.abs(db) * Math.PI) / (2 * 0.07);
+    if (la + lb > e.length) notes.push(`metro: ${place.name}, the tunnel from ${e.xz[0].map(Math.round)} is too short to go back to its heights`);
+    const made = (a, b) => e.y.map((y, m) => y + (a ? da * fade((m * s) / a) : 0) + (b ? db * fade(((last - m) * s) / b) : 0));
+    let best, kept;
+    const ka = la ? 40 : 0, kb = lb ? 40 : 0;
+    for (let i = 0; i <= ka; i++) for (let j = 0; j <= kb; j++) {
+      const room = e.length - la - lb, a = la && la + (room * i) / 40, b = lb && lb + (room * j) / 40;
+      if (a + b > Math.max(e.length, la + lb) + 1e-6) continue;
+      const y = made(a, b), g = steepest(e, y), worth = (da < 0 ? a : -a) + (db < 0 ? b : -b);
+      if (!best || g < best.g - 1e-4) best = { g, y };
+      if (g <= STEEPEST && (!kept || worth > kept.worth)) kept = { g, y, worth };
+    }
+    e.y = (kept ?? best).y;
+    if (place.hold) for (const [n, k] of [[e.a, 0], [e.b, last]]) {
+      const [x, z] = e.xz[k], { grade, to, back } = place.hold; if (!ends.has(n) || x < a0 || x > a1 || z < b0 || z > b1) continue;
+      e.y = e.y.map((y, m) => { const d = Math.abs(m - k) * s, w = fade((d - to) / back); return y + (nodeY[n] + grade * d - y) * w; });
+    }
+  });
+  edges.forEach((e, i) => {
+    if (!e.bridge || !ends.has(e.a) || !ends.has(e.b)) return;
+    const last = e.y.length - 1; e.y = e.y.map((_, m) => nodeY[e.a] + ((nodeY[e.b] - nodeY[e.a]) * m) / last); touched.add(i);
+  });
+  for (const i of touched) {
+    const e = edges[i], w = Math.max(1, Math.round(10 / step(e)));
+    let g = 0, at = 0; for (let m = w; m < e.y.length; m++) { const v = Math.abs(e.y[m] - e.y[m - w]) / (w * step(e)); if (v > g) { g = v; at = m; } }
+    e.y = e.y.map((y) => Math.round(y * 100) / 100);
+    if (g > STEEPEST) notes.push(`metro: ${place.name}, edge ${i} climbs ${(g * 100).toFixed(1)} % at ${e.xz[at].map(Math.round)}`);
+  }
+  for (const n of ends.keys()) nodeY[n] = Math.round(nodeY[n] * 100) / 100;
+  notes.push(`metro: ${place.name}, ${touched.size} edges on Kartverket's ground`);
+  return notes;
+}
 
 /**
  * The changes of GRADES, made to the solved heights of the metro's `edges` and its nodes (`nodeY`, by the edges' a and b) alike: a node lies
  * as far along the track from a crossing whichever edge it is reached by. `own` tells the track the scenery draws. Returns notes.
  */
-export function grades(edges, nodeY, own) {
-  const step = (e) => e.length / (e.xz.length - 1), notes = [];
+export function grades(edges, nodeY, own, file = 'data/raw/metro-bridges-dtm1.json') {
+  const was = edges.map((e) => [...e.y]), step = (e) => e.length / (e.xz.length - 1), notes = LEVELS.flatMap((p) => levels(p, edges, nodeY, own, file));
   const cross = (p, q, r, w) => { const ux = q[0] - p[0], uz = q[1] - p[1], vx = w[0] - r[0], vz = w[1] - r[1], den = ux * vz - uz * vx; if (Math.abs(den) < 1e-9) return; const t = ((r[0] - p[0]) * vz - (r[1] - p[1]) * vx) / den, u = ((r[0] - p[0]) * uz - (r[1] - p[1]) * ux) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [t, u] : undefined; };
   /** Where two edges cross: metres along each, and the height of the rails of each there. */
   const crossings = (e, f) => {
@@ -460,7 +747,8 @@ export function grades(edges, nodeY, own) {
         for (const c of crossings(e, f)) {
           const missing = GRADES.gap - (c.ye - c.yf);
           if (missing <= 0) continue;
-          changes.push({ i, s: c.se, by: Math.min(o.up, missing), grade: o.grade }, { i: j, s: c.sf, by: -Math.max(0, missing - o.up), grade: o.low });
+          if (o.up > 0) changes.push({ i, s: c.se, by: Math.min(o.up, missing), grade: o.grade, reach: o.reach });
+          changes.push({ i: j, s: c.sf, by: -Math.max(0, missing - o.up), grade: o.low, reach: o.reach });
           notes.push(`metro: ${o.name}, edge ${i} over edge ${j} at ${Math.round(c.x)},${Math.round(c.z)}: ${(c.ye - c.yf).toFixed(2)} m apart, the one raised ${Math.min(o.up, missing).toFixed(2)} m and the other lowered ${Math.max(0, missing - o.up).toFixed(2)} m`);
         }
       });
@@ -494,8 +782,24 @@ export function grades(edges, nodeY, own) {
     }));
     for (const [n, d] of nodes) at.set(n, Math.max(at.get(n) ?? 0, Math.abs(c.by) * fade(d, fadeOut, R)));
   }
-  edges.forEach((e, k) => { e.y = e.y.map((y, m) => Math.round((y + up[k][m] - down[k][m]) * 100) / 100); });
+  edges.forEach((e, k) => { e.y = e.y.map((y, m) => y + up[k][m] - down[k][m]); });
   for (const n of new Set([...nodeUp.keys(), ...nodeDown.keys()])) nodeY[n] = Math.round((nodeY[n] + (nodeUp.get(n) ?? 0) - (nodeDown.get(n) ?? 0)) * 100) / 100;
+  // Where the changes meet, or a bank is raised to keep it from falling too fast, the gradient would change at a stroke: it is eased there,
+  // the ends and the scenery's track kept.
+  edges.forEach((e, k) => {
+    if (e.y.every((y, m) => Math.abs(y - was[k][m]) < 0.005)) return;
+    const s = step(e), last = e.y.length - 1, keep = e.xz.map(([x, z], m) => m === 0 || m === last || own(x, z));
+    for (let pass = 0; pass < 400; pass++) {
+      let worst = 0;
+      for (let m = 1; m < last; m++) {
+        const c = e.y[m + 1] - 2 * e.y[m] + e.y[m - 1];
+        if (keep[m] || Math.abs(c) / s < 0.018) continue;
+        e.y[m] += c / 3; worst = Math.max(worst, Math.abs(c) / s);
+      }
+      if (!worst) break;
+    }
+    e.y = e.y.map((y) => Math.round(y * 100) / 100);
+  });
   return notes;
 }
 
@@ -504,11 +808,13 @@ export function grades(edges, nodeY, own) {
  * Kartverket's, as tools/metrobridges.mjs fetched it every 5 m, and comes down to the rails from as far as 45 m off, lying at their height
  * only within 3 m of them, so that the street on its way over the track never drops to them as down a stair (in the game the scenery has its
  * own land there, src/world/metro/bridges/crossings.ts). Out to ROUND[0] from the crossing it is so, by ROUND[1] as everywhere else, and over
- * the last 10 m of Kartverket's grid it goes over into the map's.
+ * the last 10 m of Kartverket's grid it goes over into the map's. In the places of LEVELS the land is Kartverket's lifted as the rails are,
+ * but the 10 m grid lies at the rails within 16 m of them, as everywhere, since it cannot stand up as a wall (src/world/metro/bridges/levels.ts
+ * has walls there, on its own 5 m grid, and the houses stand on that); it goes over into the map's over the last 40 m.
  */
 const ROUND = [35, 55], RAIL = [3, 45];
 export function roadland(heights, file = 'data/raw/metro-bridges-dtm1.json') {
-  const sites = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).sites : {};
+  const raw = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}, sites = raw.sites ?? {}, L = raw.levels ?? {};
   const grids = GRADES.roads.flatMap((r) => {
     for (const [key, v] of Object.entries(sites)) {
       if (!key.startsWith('over ') || !v.grid) continue;
@@ -517,7 +823,19 @@ export function roadland(heights, file = 'data/raw/metro-bridges-dtm1.json') {
     }
     return [];
   });
+  // In the places of LEVELS the land is Kartverket's, lifted as the rails are, going over into the map's over the last 40 m: by Frøen the
+  // street climbs some 5 m higher than the map has it.
+  const levelLand = (x, z) => {
+    for (const p of LEVELS) {
+      const [x0, z0, x1, z1] = p.box, F = L[p.name]; if (!F?.grid || F.x0 !== x0 || F.z0 !== z0 || x <= x0 || x >= x1 || z <= z0 || z >= z1) continue;
+      F.even ??= levelGround(F);
+      const n = F.nx, fx = Math.min(n - 1.001, (x - x0) / 5), fz = Math.min(F.grid.length / n - 1.001, (z - z0) / 5), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * n + i, g = F.even;
+      const e = Math.min(1, Math.min(x - x0, x1 - x, z - z0, z1 - z) / 40);
+      return { h: (g[k] * (1 - u) + g[k + 1] * u) * (1 - v) + (g[k + n] * (1 - u) + g[k + n + 1] * u) * v + lifted(p, x, z), e, w: e, rail: [16, 30] };
+    }
+  };
   const mine = (x, z) => {
+    const f = levelLand(x, z); if (f) return f;
     for (const { at, x0, z0, n, x1, z1, g } of grids) {
       const w = Math.min(1, (ROUND[1] - Math.hypot(x - at[0], z - at[1])) / (ROUND[1] - ROUND[0]));
       if (w <= 0) continue;
@@ -526,8 +844,18 @@ export function roadland(heights, file = 'data/raw/metro-bridges-dtm1.json') {
       return { h: (g[k] * (1 - u) + g[k + 1] * u) * (1 - v) + (g[k + n] * (1 - u) + g[k + n + 1] * u) * v, e: e * w, w, rail: RAIL };
     }
   };
+  /** Kartverket's land there as the game draws it in those places, all over their boxes, and how much of it counts: it goes over into the map's by their edges. */
+  const drawn = (x, z) => {
+    let best;
+    for (const { x0, z0, n, x1, z1, g } of grids) {
+      const e = Math.min(1, Math.min(x - x0, x1 - x, z - z0, z1 - z) / 10); if (e <= (best?.e ?? 0)) continue;
+      const fx = Math.min(n - 1.001, (x - x0) / 5), fz = Math.min(n - 1.001, (z - z0) / 5), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * n + i;
+      best = { h: (g[k] * (1 - u) + g[k + 1] * u) * (1 - v) + (g[k + n] * (1 - u) + g[k + n + 1] * u) * v, e };
+    }
+    return best;
+  };
   return {
-    ...heights,
+    ...heights, drawn,
     near: (x, z) => mine(x, z) ?? heights.near?.(x, z),
     at(x, z) { const h = heights.at(x, z), q = mine(x, z); return q ? h + (q.h - h) * q.e : h; },
   };
@@ -642,6 +970,17 @@ export function cutting(edges, pieces, ground, platforms, real) {
   return { pins, cut, height, notes, locate, portal, deepEnd, open, back };
 }
 
+/** Where the Ring goes down beside Sognsvannsbanen to its tunnel by Berg, and how much lower than track in the open so near it lies between walls. */
+const DIP = { box: [450, -3530, 590, -3380], near: 14, lower: 0.5 };
+/** The samples of an edge there that lie so, as pairs of first and last (`cut` in network.json). */
+export function beside(edges, i) {
+  const e = edges[i], [x0, z0, x1, z1] = DIP.box, out = [];
+  if (e.tunnel || e.bridge || !e.xz.every(([x, z]) => x > x0 && x < x1 && z > z0 && z < z1)) return out;
+  const others = edges.flatMap((f, j) => (j === i || f.tunnel ? [] : f.xz.flatMap(([x, z], k) => (x > x0 - 20 && x < x1 + 20 && z > z0 - 20 && z < z1 + 20 ? [[x, z, f.y[k]]] : []))));
+  const low = e.xz.findIndex(([x, z], k) => others.some((o) => o[2] - e.y[k] > DIP.lower && Math.hypot(o[0] - x, o[1] - z) < DIP.near)), high = e.xz.findLastIndex(([x, z], k) => others.some((o) => o[2] - e.y[k] > DIP.lower && Math.hypot(o[0] - x, o[1] - z) < DIP.near));
+  return low < 0 ? out : [low, high];
+}
+
 /** The platforms of the metro, as lines of x, z pairs. */
 export const platformLines = (index, geo) => [...index.values()].filter((e) => e.type === 'way' && isPlatform(e.tags)).map((e) => geo.line(e)).filter((p) => p.length > 1);
 
@@ -739,4 +1078,97 @@ export function bridgesOver(edges, index, geo, width, tall = () => 4) {
   for (const o of houses) notes.push(`metro: building ${o.id} over the cutting at ${Math.round(o.x)},${Math.round(o.z)}, ${o.w.toFixed(1)} m long, ${o.h} m high`);
   const flat = (o) => ({ x: r(o.x), z: r(o.z), dx: r(o.dx * 1000) / 1000, dz: r(o.dz * 1000) / 1000, w: r(o.w) });
   return { bridges: [...roads.map(flat), ...decks.map(flat), ...own.map(flat), ...houses.map((o) => ({ ...flat(o), p: o.p, h: o.h }))], notes };
+}
+
+// ---------- West (December 2026): line 2 on to Østerås, and line 3's Kolsåsbanen to Kolsås, joined to the trams' link from Øraker at Jar ----------
+
+/**
+ * Where the metro's ways meet the trams' (the link from Øraker, JAR in railway.mjs, joins both of Kolsåsbanen's tracks east of Jar), the
+ * metro's take a node of their own in the same place, numbered as the map's but negative, so that the two are solved apart as before (the
+ * metro's graph comes after the trams' and may not touch it); `joinUp` makes them one again once both are solved.
+ */
+export function joinTrams(ways, index, tram) {
+  const shared = new Set([...tram].flatMap((id) => index.get(`way/${id}`)?.nodes ?? []));
+  return ways.map((w) => (!w.nodes.some((n) => shared.has(n)) ? w : {
+    ...w,
+    nodes: w.nodes.map((n) => {
+      if (!shared.has(n)) return n;
+      if (!index.has(`node/${-n}`)) index.set(`node/${-n}`, { ...index.get(`node/${n}`), id: -n, tags: undefined });
+      return -n;
+    }),
+  }));
+}
+
+/** How far from such a join the metro's track is drawn over to the trams' node, which lies where the trams' track was solved. */
+const JOIN = 12;
+/** How far the trams' own track turns towards the metro's there, as a share of the angle between them. */
+const EASE = 0.3;
+/**
+ * The metro's nodes of `joinTrams` (negative ids in `nodeIds`) made one with the trams' nodes there: their edges end at the trams' node, the
+ * last JOIN metres drawn over to where it lies and to its height, and each way through the points is linked as track.mjs links the rest,
+ * up to 60 degrees from straight on. The metro's node is left without track. At the map's nodes in `stay`, on the trams' own tracks beside the
+ * metro's at Jar and Bekkestua, it is the trams' track that is drawn over, and the metro's lies as it was. Returns notes.
+ */
+export function joinUp(edges, nodes, nodeY, nodeIds, stay = new Set()) {
+  const notes = [], wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  nodeIds.forEach((id, g) => {
+    if (id >= 0) return;
+    const t = nodeIds.indexOf(-id);
+    if (t < 0) return;
+    const leaving = (n) => edges.flatMap((e, i) => [...(e.a === n ? [{ edge: i, dir: 1 }] : []), ...(e.b === n ? [{ edge: i, dir: -1 }] : [])]);
+    const tram = leaving(t), metro = leaving(g), firm = stay.has(-id);
+    if (firm) { nodes[t] = nodes[g]; nodeY[t] = nodeY[g]; }
+    // The place `s` metres out along the metro's track, on the side of `p`, straight on from the node.
+    const onward = (links, p, x, z, s) => {
+      const ways = links.map(({ edge, dir }) => { const q = dir === 1 ? edges[edge].xz[1] : edges[edge].xz.at(-2), l = Math.hypot(q[0] - x, q[1] - z) || 1; return [(q[0] - x) / l, (q[1] - z) / l]; });
+      const [ux, uz] = ways.reduce((a, b) => ((p[0] - x) * b[0] + (p[1] - z) * b[1] > (p[0] - x) * a[0] + (p[1] - z) * a[1] ? b : a));
+      return [x + ux * s, z + uz * s];
+    };
+    const [x, z] = nodes[t], y = nodeY[t];
+    let moved = 0, rose = 0;
+    if (firm) for (const { edge, dir } of metro) if (dir === 1) edges[edge].a = t; else edges[edge].b = t;
+    for (const { edge, dir } of firm ? tram : metro) {
+      const e = edges[edge], last = e.xz.length - 1, step = e.length / last, k0 = dir === 1 ? 0 : last, [dx, dz] = [x - e.xz[k0][0], z - e.xz[k0][1]], dy = y - e.y[k0];
+      moved = Math.max(moved, Math.hypot(dx, dz)); rose = Math.max(rose, Math.abs(dy));
+      for (let m = 0; m <= last; m++) {
+        const from = (dir === 1 ? m : last - m) * step, f = Math.max(0, 1 - from / JOIN);
+        if (!f) continue;
+        const p = [e.xz[m][0] + dx * f, e.xz[m][1] + dz * f];
+        // The trams' own track leaves the metro's more nearly along it than the map's straight pieces have it, as points do.
+        if (firm) { const [tx, tz] = onward(metro, p, x, z, from), g = EASE * f; p[0] += (tx - p[0]) * g; p[1] += (tz - p[1]) * g; }
+        e.xz[m] = p.map((v) => Math.round(v * 100) / 100);
+        e.y[m] = Math.round((e.y[m] + dy * f) * 100) / 100;
+      }
+      e.length = e.xz.slice(1).reduce((s, q, m) => s + Math.hypot(q[0] - e.xz[m][0], q[1] - e.xz[m][1]), 0);
+      if (dir === 1) e.a = t; else e.b = t;
+    }
+    // Heading from the node, 8 m out along each track.
+    const heading = ({ edge, dir }) => {
+      const p = dir === 1 ? edges[edge].xz : [...edges[edge].xz].reverse();
+      let s = 0, k = 1; for (; k < p.length - 1 && s < 8; k++) s += Math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1]);
+      return Math.atan2(p[k][1] - p[0][1], p[k][0] - p[0][0]);
+    };
+    const put = (from, to, turn) => edges[from.edge].next[from.dir === 1 ? 'a' : 'b'].push({ ...to, turn });
+    for (const i of tram) for (const j of metro) {
+      const turn = wrap(heading(j) - heading(i) - Math.PI);
+      if (Math.abs(turn) > (60 * Math.PI) / 180) continue;
+      put(i, j, turn); put(j, i, -turn);
+    }
+    for (const l of [...tram, ...metro]) { const e = edges[l.edge], end = l.dir === 1 ? 'a' : 'b'; e.next[end].sort((p, q) => p.turn - q.turn); }
+    notes.push(`metro: the trams' link meets the metro at node ${t} (${x.toFixed(0)},${z.toFixed(0)}), ${firm ? 'their' : 'its'} track drawn over by ${moved.toFixed(2)} m and ${rose.toFixed(2)} m in height`);
+  });
+  return notes;
+}
+
+/**
+ * Stop positions that the tiles have without their tags, as they are tagged only public_transport=stop_position (Kolsås, Haslum, Gjønnes,
+ * Åsjordet, Ullernåsen): their tags from the metro's route relations (data/raw/metro/lines.json), west of the junction at Smestad.
+ */
+function routeStops(index, geo, file = 'data/raw/metro/lines.json') {
+  if (!existsSync(file)) return;
+  for (const e of JSON.parse(readFileSync(file, 'utf8'))) {
+    if (e.type !== 'node' || e.tags?.public_transport !== 'stop_position' || e.tags.subway !== 'yes') continue;
+    const n = index.get(`node/${e.id}`);
+    if (n && !n.tags?.public_transport && geo.pos(e.id)[0] < CUTTING.junction[0]) n.tags = { ...n.tags, ...e.tags };
+  }
 }

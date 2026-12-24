@@ -1,6 +1,9 @@
+import type { Ahead } from './sim/ahead';
 import { moving } from './shade/lamps';
 import { suburban } from './sim/rules';
 import * as THREE from 'three';
+import { steady } from './shade/cabin';
+import { under } from './shade/under';
 import type { RailView } from './sim/types';
 import { festive, type Livery } from './livery';
 import type { Service } from './sim/service';
@@ -14,12 +17,12 @@ import { Mirrors } from './vehicle/mirrors';
 import { Pantograph } from './vehicle/pantograph';
 import { Saloon } from './vehicle/saloon';
 import { Signs } from './vehicle/signs';
-import { frames, lay, opens, type Frame } from './vehicle/plan';
+import { coupledAfter, frames, lay, opens, type Frame } from './vehicle/plan';
 import { Riders } from './vehicle/riders';
 import { slid } from './vehicle/riders/plan';
 
 /** One door leaf: where it hangs, which way it reaches from its edge, and how. Folding ones hang on the frame (0) or on the one before (1). */
-interface Leaf { section: number; x: number; z: number; dir: number; width: number; leaf: number; at: number; fold?: 0 | 1; skew?: { x: number; yaw: number; z: number } }
+interface Leaf { /** Of the plan's doors. */ door: number; section: number; x: number; z: number; dir: number; width: number; leaf: number; at: number; fold?: 0 | 1; skew?: { x: number; yaw: number; z: number } }
 
 /** A tram of some type and its cab interior. Purely visual: position comes from the simulation. */
 export class Vehicle {
@@ -36,6 +39,8 @@ export class Vehicle {
   private readonly wide: number;
   private readonly leaves: THREE.InstancedMesh[][];
   private doorGap = 0;
+  /** How far open each of the plan's doors is; `doorGap` is the most of them. */
+  private readonly gaps: number[] = [];
   private readonly lies: Frame[];
   private readonly signs: Signs;
   private readonly skeleton: THREE.Skeleton;
@@ -49,9 +54,12 @@ export class Vehicle {
   private atDesk?: Driver;
   private people?: Riders;
   private saloon?: Inside;
+  /** What the windows mirror to those inside, drawn only while somebody is there to see it. */
+  private readonly panes: { body: THREE.Group; geometry: THREE.BufferGeometry; material: THREE.Material; mesh?: THREE.Mesh }[] = [];
   private destination = { line: '', text: 'Ikke i trafikk' };
   private points: Shown['points'];
   private trip?: Trip;
+  private ahead?: Ahead;
   private stopRequest = false;
   private readonly fleet: number;
 
@@ -71,10 +79,14 @@ export class Vehicle {
       const s = this.sections[i], body = new THREE.Group();
       if (part.turned) body.rotation.y = Math.PI; // the back half is the front half turned round
       mesh(body, part.paint, material.paint, true);
-      mesh(body, part.lit, material.lit);
+      mesh(body, part.room ? steady(part.lit, part.room) : part.lit, part.room ?? material.lit);
+      if (part.panes) this.panes.push({ body, ...part.panes });
       mesh(body, part.glass, material.glass).renderOrder = 1;
       if (part.signs) mesh(body, part.signs, sign).renderOrder = 2;
-      if (i === last && !plan.oneWay) mesh(body, m.trim, material.trim).position.set(eye[0], 0, eye[1] - sections[0].centre);
+      // The cab at the back, and those in the middle where two units are coupled: each the front one's, turned round or not.
+      if ((i === last && !plan.oneWay) || coupledAfter(plan, i) || (i > 0 && coupledAfter(plan, i - 1))) mesh(body, m.trim, material.trim).position.set(eye[0], 0, eye[1] - sections[0].centre);
+      part.paint.computeBoundingBox(); const { min, max } = part.paint.boundingBox!, shade = under(max.x - min.x - 0.1, max.z - min.z, 0.6);
+      shade.position.z = (min.z + max.z) / 2; body.add(shade);
       s.add(body);
       s.rotation.order = 'YXZ';
       this.group.add(s);
@@ -95,15 +107,15 @@ export class Vehicle {
       if (kind.folds) { // two panels to a leaf, the outer one hinged to the frame, both reaching for the middle
         if (single && dir === single) continue;
         const w = single ? width : width / 2, leaf = x * dir < 0 ? 1 : 0;
-        for (const fold of [0, 1] as const) this.doors.push({ section, x, z: z + dir * width, dir: -dir, width: w, leaf, at: count[leaf]++, fold, skew: skew && { ...skew, z } });
+        for (const fold of [0, 1] as const) this.doors.push({ door: plan.doors.indexOf(door), section, x, z: z + dir * width, dir: -dir, width: w, leaf, at: count[leaf]++, fold, skew: skew && { ...skew, z } });
         continue;
       }
       if (single && dir !== single) continue;
       const leaf = x * dir > 0 ? 1 : 0; // turned round for the left side, so the leaves swap
-      this.doors.push({ section, x, z: single ? z - dir * width : z, dir, width: single ? width * 2 : width, leaf, at: count[leaf]++ });
+      this.doors.push({ door: plan.doors.indexOf(door), section, x, z: single ? z - dir * width : z, dir, width: single ? width * 2 : width, leaf, at: count[leaf]++ });
     }
     this.leaves = m.leaves.map((l, i) => [l.paint, l.glass].map((geo, k) => {
-      const o = new THREE.InstancedMesh(geo, k ? material.glass : material.paint, count[i]);
+      const o = new THREE.InstancedMesh(geo, k ? material.glass : material.leaf, count[i]);
       o.frustumCulled = false; o.castShadow = !k; o.renderOrder = k;
       this.group.add(o);
       return o;
@@ -125,11 +137,19 @@ export class Vehicle {
 
   /** The next stops and how late the tram is, for the timetable screen. Nothing when not on a line. */
   setTrip(trip?: Trip): void { this.trip = trip; }
+  /** The next stop, for the screen in the cabs that say it. */
+  setAhead(ahead?: Ahead): void { this.ahead = ahead; }
+  /** Whether the cab one drives from says it. */
+  get tells(): boolean { return !!this.desk?.tells; }
   /** Somebody walks about in or near it, and gets to see what its inside is really like. */
   furnish(on: boolean): void {
     on ||= this.rear && !!this.driver?.shunt?.group.visible; // the desk at the back stands in the saloon
     if (on) (this.saloon ??= this.kind.inside?.(this.sections) ?? new Saloon(this.sections)).show(this.destination.line, this.destination.text, this.trip);
     if (this.saloon) this.saloon.visible = on;
+    for (const p of this.panes) {
+      if (on && !p.mesh) { p.body.add((p.mesh = new THREE.Mesh(p.geometry, p.material))); p.mesh.renderOrder = 1; }
+      if (p.mesh) p.mesh.visible = on;
+    }
   }
   /** Somebody on board wants to get off. */
   setStopRequest(on: boolean): void { this.stopRequest = on; }
@@ -158,7 +178,7 @@ export class Vehicle {
   /** The passengers: who sits where, comes in and gets off. */
   get riders(): Riders { if (!this.people) this.group.add((this.people = new Riders(this.sections, Math.random, this.kind.plan)).mesh); return this.people; }
   /** They go on as long as dt does. Call after `update` and once the camera is in place. */
-  ride(service: Service, dt: number, camera: THREE.Camera, cab: boolean): void { this.riders.ride(service, dt, this.doorGap, this.side, camera, cab && !this.rear, this.rear); } // at the back the driver is among them
+  ride(service: Service, dt: number, camera: THREE.Camera, cab: boolean): void { this.riders.ride(service, dt, this.doorGap, this.side, camera, cab && !this.rear, this.rear, this.gaps); /* at the back the driver is among them */ if (this.saloon?.visible) this.saloon.tip?.(this.riders.cabin.sits); }
   /** Another tram's, seated: only when somebody is near enough to see them. */
   seat(service: Service, near: boolean): void { if (near) this.riders.sit(service); else this.people?.hide(); }
 
@@ -211,8 +231,10 @@ export class Vehicle {
     this.cab.translateX(x).translateZ(d - plan.sections[rear ? s.length - 1 : 0].centre);
     if (rear) this.cab.rotation.set(-at.rotation.x, at.rotation.y + Math.PI, 0);
 
-    const goal = tram.doorsOpen ? 1 : 0;
-    this.doorGap += Math.max(-dt / 3, Math.min(dt / 3, goal - this.doorGap)); // three seconds, as on the real tram
+    // Three seconds, as on the real tram. With a door switch each door opens only when it is wanted (sim/doors.ts).
+    const sw = tram.doorSwitch;
+    plan.doors.forEach((_, i) => { const g = this.gaps[i] ?? 0, goal = (sw ? sw.open(i, tram.doorsOpen) : tram.doorsOpen) ? 1 : 0; this.gaps[i] = g + Math.max(-dt / 3, Math.min(dt / 3, goal - g)); });
+    this.doorGap = Math.max(0, ...this.gaps);
     this.placeDoors();
 
     if (insideCab && !this.driver) {
@@ -228,7 +250,7 @@ export class Vehicle {
       this.driver.controls.group.visible = insideCab && !rear;
       if (shunt) shunt.group.visible = insideCab && rear;
       if (!insideCab) controls.tick(dt);
-      else controls.update(tram, { limit, road: !suburban(this.cab.position.x, this.cab.position.z), doorSide: this.doorSide, points: this.points, trip: this.trip, fleet: String(this.fleet), ...this.destination }, this.stopRequest, dt);
+      else controls.update(tram, { limit, road: !suburban(this.cab.position.x, this.cab.position.z), doorSide: this.doorSide, points: this.points, trip: this.trip, ahead: controls.tells ? this.ahead : undefined, fleet: String(this.fleet), ...this.destination }, this.stopRequest, dt);
       // Seen from the nose, left and right are the other way round when it goes backwards, and the brake lights are then in front.
       const turning = rear && controls.turning !== 2 ? -controls.turning : controls.turning;
       lights.set(this.beam, !rear && (tram.notch < 0 || tram.emergency || tram.farebrems || tram.v === 0), turning, insideCab);
@@ -253,7 +275,7 @@ export class Vehicle {
     for (const s of this.sections) s.updateMatrix();
     for (const d of this.doors) {
       if (d.fold !== undefined) { this.foldDoor(d); continue; }
-      const t = d.x === this.side ? this.doorGap : 0, out = Math.min(1, t * 4), along = slid(t);
+      const t = d.x === this.side ? this.gaps[d.door] ?? 0 : 0, out = Math.min(1, t * 4), along = slid(t);
       if (d.x < 0) leafAt.makeRotationY(Math.PI); else leafAt.identity();
       leafAt.scale(stretch.set(1, 1, d.width / this.wide)).setPosition(d.x * out * 0.07, 0, d.z + d.dir * along * (d.width - 0.04));
       leafAt.premultiply(this.sections[d.section].matrix);
@@ -263,7 +285,7 @@ export class Vehicle {
   }
   /** Both panels swing inwards, the second back out from the first, until they stand folded up against the frame. */
   private foldDoor(d: Leaf): void {
-    const t = d.x === this.side ? this.doorGap : 0, a = slid(t) * 1.45, { half } = this.kind.plan, w = d.width, sin = Math.sin(a), cos = Math.cos(a), inner = d.fold === 1;
+    const t = d.x === this.side ? this.gaps[d.door] ?? 0 : 0, a = slid(t) * 1.45, { half } = this.kind.plan, w = d.width, sin = Math.sin(a), cos = Math.cos(a), inner = d.fold === 1;
     // In the frame of the opening: x outwards from the side, z along it.
     const px = inner ? -w * sin : 0, pz = (inner ? d.dir * w * cos : 0) + (d.skew ? d.z - d.skew.z : d.z);
     leafAt.makeScale(1, 1, w / this.wide).premultiply(turnBy.makeTranslation(-half, 0, 0)).premultiply(turnBy.makeRotationY((inner ? d.dir : -d.dir) * a)).premultiply(turnBy.makeTranslation(px, 0, pz));

@@ -2,6 +2,7 @@ import { figure, type Face, type Opening, type Point, type Spot } from '../../la
 import { PLAIN, face, grow, walls, type Plan } from '../../jernbanetorget/kit';
 import { Model, dist, mix, ngon, spread, type P2 } from './kit';
 import { DECAL, WINDOW } from './textures';
+import { lay, placed, type Flight, type Landing, type Spot2 } from '../../steps';
 
 /**
  * Basarene, also called Kirkeristen (Christian Heinrich Grosch, 1840-58), and the tower of the fire station beside them.
@@ -208,6 +209,11 @@ function stairs(m: Model): void {
     m.quad('decal', p(l, 0), p(q, 0), p(q, 0.95), p(l, 0.95), '#ffffff', DECAL.rail);
   }
   m.panel('decal', f, c - 1.5, c + 1.5, top, top + 0.95, 1.88, '#ffffff', 1, DECAL.rail);
+  // CLEAN2: to stand on, step by step, and the landing between the flights.
+  const q = (x: number, o: number): Spot2 => { const [u, , v] = m.at(f, x, 0, o); return [u, v]; }, rise = (top - foot) / n;
+  const flights = [-1, 1].map((s): Flight => ({ foot: [q(c + s * (1.5 + n * 0.3), 0), q(c + s * (1.5 + n * 0.3), 1.75)], head: [q(c + s * 1.5, 0), q(c + s * 1.5, 1.75)], y0: foot - rise, y1: top - rise, n }));
+  const landing: Landing = { p: [q(c - 1.5, -0.3), q(c + 1.5, -0.3), q(c + 1.5, 1.9), q(c - 1.5, 1.9)].flat(), y: top };
+  const at = placed({ ...ORIGIN, turn: 0 }, flights, [landing]); lay(at.flights, at.landings);
 }
 
 /** Watch tower of the fire station (Brannvakten, 1856) by Karl Johans gate. It wraps the plain block the map has in its place. */

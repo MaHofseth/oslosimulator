@@ -122,6 +122,9 @@ describe('Majorstuen', () => {
     const y = 51.5, seen = (s: number, d: number, h = y): number => { const [x, z] = at(s, d); return hidden(x, h, z); };
     expect(hidden(-673, y, -1180)).toBe(1); expect(hidden(-639, y, -1199)).toBe(2); // from the cab at the stop, and at the corner of Slemdalsveien
     expect([seen(0, 18), seen(100, 25), seen(60, -8), seen(-30, -20), seen(-60, -20, 70)]).toEqual([0, 0, 0, 0, 0]);
+    // And never from the tunnel: whoever drives out of it has the whole station straight ahead.
+    let looks = 0; for (const e of net.edges) if (e.tunnel && e.third) for (let k = 0; k < e.y.length; k++) if (Math.hypot(e.p[k * 2] + 660, e.p[k * 2 + 1] + 1200) < 160) for (const up of [1.2, 2.9, 4.6]) { looks++; expect(hidden(e.p[k * 2], e.y[k] + up, e.p[k * 2 + 1]), `${e.p[k * 2]} ${e.p[k * 2 + 1]}`).toBe(0); }
+    expect(looks).toBeGreaterThan(400);
   });
 
   it('stands its houses on the ground with a front to a street, and makes them plain from afar', () => {

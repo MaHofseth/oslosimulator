@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import type { Weather } from '../sim/tram';
 import { airAt, CLOUDS, isSmall, Pace, RIPPLES, ROUND, WIND, within } from './air';
 import { DOME, FIELDS, patch } from './chunks';
+import { sunlight } from './cabin';
 import { atDusk, dark, darken } from './dark';
 import { SIZE, weatherMap } from './noise';
 import { Glows } from './glows';
+import { nookMap, WIDE } from './nooks';
 import { GLOW, LAMP, lamps, moving, POOL, Rows } from './lamps';
 import { ACROSS, Pools } from './pools';
 import { Posts } from './posts';
@@ -15,7 +17,7 @@ const air = new Float32Array(FIELDS * 4), map = new THREE.DataTexture(weatherMap
 map.wrapS = map.wrapT = THREE.RepeatWrapping; map.magFilter = THREE.LinearFilter; map.minFilter = THREE.LinearMipmapLinearFilter;
 map.generateMipmaps = true; map.needsUpdate = true;
 map.clone = () => map; // the same for everybody, too
-const pools = new Pools(), roofs = new Roofs(), uniforms = { air: { value: air }, airMap: { value: map }, airPools: { value: pools.target.texture }, airRoofs: { value: roofs.texture } };
+const pools = new Pools(), roofs = new Roofs(), uniforms = { air: { value: air }, airMap: { value: map }, airPools: { value: pools.target.texture }, airRoofs: { value: roofs.texture }, airNooks: { value: nookMap.texture } };
 const missed = patch(THREE.ShaderChunk as unknown as Record<string, string>);
 if (missed.length) console.warn('Air and light stay plain, as three.js has changed:', missed);
 for (const { uniforms: own } of Object.values(THREE.ShaderLib)) if ('fogColor' in own) Object.assign(own, uniforms);
@@ -42,6 +44,8 @@ export class Sky {
   private readonly stars = { value: 0 };
   private readonly pace = new Pace(); private readonly from = new THREE.Vector3();
   private weather: Weather = 'clear'; private exposure = 1;
+  /** How many times as far as at Medium the world is drawn (src/reach.ts): the fog, the haze and the sky go with it. */
+  private reach = 1;
   private readonly lamp = new THREE.Vector3(); private power = 0;
   private time = 0; private readonly drift = [0, 0];
   /** All lamps but the headlights of what the player drives: what they throw, how they look, and their posts. */
@@ -56,7 +60,7 @@ export class Sky {
       uniforms: { ...uniforms, airCloud: this.cloud, airCloudShade: this.cloudShade, airStars: this.stars },
     })) };
     this.dome = dome; dome.frustumCulled = false; dome.renderOrder = 1e3; // after all that is solid, so that only the sky that shows costs anything
-    sun.castShadow = true;
+    sun.castShadow = true; sunlight.airShadeAt.value = sun.shadow.matrix;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 10, far: 420 });
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
@@ -74,15 +78,18 @@ export class Sky {
       air[32] = this.lamp.x - eye.x; air[33] = this.lamp.y - eye.y; air[34] = this.lamp.z - eye.z; air[35] = this.power;
       air[40] = (eye.x - pools.middle.x) / ACROSS + 0.5; air[41] = (eye.z - pools.middle.z) / ACROSS + 0.5; air[42] = pools.middle.y - eye.y;
       air[44] = within(eye.x, SPAN); air[45] = within(eye.z, SPAN); air[46] = eye.y;
+      air[48] = (eye.x - nookMap.middle.x) / WIDE + 0.5; air[49] = (eye.z - nookMap.middle.z) / WIDE + 0.5; air[51] = nookMap.middle.x < Infinity ? 1 : 0;
+      sunlight.airShadeMap.value = sun.shadow.map?.depthTexture ?? null;
       air[22] = within(eye.x, RIPPLES); air[23] = within(eye.z, RIPPLES);
     };
   }
 
   /**
    * Lights another scene like a studio, whatever the weather and the time out in town. The shaders read the same numbers for
-   * both, so they are lent out for as long as that scene is being drawn. `from` is where the light comes from.
+   * both, so they are lent out for as long as that scene is being drawn. `from` is where the light comes from, and `reach` how
+   * far from the middle it throws shadows, metres.
    */
-  static studio(scene: THREE.Scene, backdrop: string): { from(x: number, y: number, z: number): void } {
+  static studio(scene: THREE.Scene, backdrop: string): { from(x: number, y: number, z: number, reach?: number): void } {
     const sun = new THREE.DirectionalLight('#fff3e2', 3), fill = new THREE.HemisphereLight('#cfe2f2', '#59656c', 1.5), way = new THREE.Vector3(), own = new Float32Array(air.length), kept = new Float32Array(air.length);
     sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
     Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 5, far: 90 });
@@ -90,10 +97,16 @@ export class Sky {
     scene.add(sun, sun.target, fill);
     const ink = (at: number, color: string) => { dye.set(color).getRGB(dye, THREE.SRGBColorSpace); own[at] = dye.r; own[at + 1] = dye.g; own[at + 2] = dye.b; };
     ink(0, '#8fb0c6'); ink(4, '#2b4657'); ink(8, '#2a2419'); ink(16, backdrop);
-    own[19] = 1; own[27] = 1.2; own[28] = 1; own[29] = 1; // sheen and rim, and not a cloud
+    own.set([0.62, 0.78, 0.92, 0, 0.9, 0.78, 0.6, 1], 52); own[19] = 1; own[27] = 1.2; own[28] = 1; own[29] = 1; // sheen and rim, and not a cloud
     scene.onBeforeRender = (renderer) => { kept.set(air); own[15] = air[15]; air.set(own); renderer.toneMappingExposure = 1; };
     scene.onAfterRender = () => air.set(kept);
-    return { from: (x, y, z) => { way.set(x, y, z).normalize().toArray(own, 12); sun.position.copy(way).multiplyScalar(45); } };
+    return {
+      from(x, y, z, reach = 21) {
+        way.set(x, y, z).normalize().toArray(own, 12); sun.position.copy(way).multiplyScalar(24 + reach);
+        const eye = sun.shadow.camera;
+        if (eye.right !== reach) { Object.assign(eye, { left: -reach, right: reach, top: reach, bottom: -reach, far: 48 + reach * 2 }); eye.updateProjectionMatrix(); }
+      },
+    };
   }
 
   /** Without cloud shadows, puddles and the reflections in rough things. */
@@ -101,6 +114,8 @@ export class Sky {
   set simple(on: boolean) { air[15] = on ? 0 : 1; }
 
   setWeather(w: Weather): void { this.weather = w; this.light(); }
+  /** `scale` as in src/reach.ts, and `dome` how far off the sky is drawn, which must be nearer than the camera's far plane. */
+  setReach(scale: number, dome: number): void { this.reach = scale; this.dome.scale.setScalar(dome / 2000); this.light(); }
   /** The time of day, from 0 by day over 0.5 in the evening to 1 at night. May change all the time. */
   setTime(to: number): void { darken(moving.dark = Math.min(1, Math.max(0, to))); this.light(); }
 
@@ -117,13 +132,17 @@ export class Sky {
     from.set(...a.from).normalize().toArray(air, 12);
     from.multiplyScalar(205); // the shadows' camera sees from 10 to 420 m
     put(0, a.haze); put(4, a.zenith); put(8, a.glow); put(16, a.ground);
-    air[7] = a.mist; air[11] = a.shade; air[19] = a.sheen; air[25] = a.wet; air[27] = a.rim;
+    air[7] = a.mist / this.reach; air[11] = a.shade; air[19] = a.sheen; air[25] = a.wet; air[27] = a.rim;
     air.set([a.clear, a.soft, a.clouds, dark.value], 28);
     asShown(this.cloud.value, a.cloud); asShown(this.cloudShade.value, a.cloudShade);
     this.stars.value = a.stars; this.exposure = a.exposure;
-    Object.assign(this.fog, { near: a.fog[0], far: a.fog[1] }).color.set(a.haze);
+    Object.assign(this.fog, { near: a.fog[0] * this.reach, far: a.fog[1] * this.reach }).color.set(a.haze);
+    sun.shadow.radius = this.weather === 'clear' ? 1 : 5; // no edges under a grey sky
     sun.intensity = a.sun; sun.color.set(a.sunlight);
     fill.intensity = a.fill; fill.color.set(a.above); fill.groundColor.set(a.below);
+    // Inside vehicles: little of the sky is left at night, and the moon does not show against the lamps.
+    const day = 1 - 0.85 * dark.value, late = Math.max(0, 1 - Math.max(0, dark.value - 0.5) * 4), k = a.sun * 0.44 * late;
+    air.set([fill.color.r * a.fill * day, fill.color.g * a.fill * day, fill.color.b * a.fill * day, 0, sun.color.r * k, sun.color.g * k, sun.color.b * k, k > 0.002 ? 1 : 0], 52);
   }
 
   /**
@@ -136,7 +155,7 @@ export class Sky {
     air[24] = this.time; air[26] = inside;
     if (!this.simple && this.pace.tick(took)) this.simple = true;
     this.dome.position.copy(camera);
-    this.lamplight(camera);
+    this.lamplight(camera); nookMap.update(camera.x, camera.z);
     if (this.weather !== 'clear') roofs.update(camera.x, camera.z);
     air[47] = this.weather === 'clear' || !roofs.any ? 0 : this.weather === 'rain' ? 1 : 2;
     // Snap the shadow area to whole metres so shadow edges do not shimmer as it follows the tram.

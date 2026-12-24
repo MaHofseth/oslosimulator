@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { afar } from '../reach';
 import type { NetworkData } from '../map';
 import type { Weather } from '../sim/tram';
 import { Atlas, MINUTE_STEP, MINUTES } from './stops/atlas';
 import { buildPlatform, Builder, Faces, type Area } from './stops/build';
 import { around } from './stops/ekeberg';
-import { layout, surface, type Item, type Platform } from './stops/layout';
+import { layout, main, surface, type Item, type Platform } from './stops/layout';
 import { Crowd, Folk, wardrobe } from './stops/people';
 import { opens, SL18, type Plan } from '../vehicle/plan';
 import type { Alighted, Riders } from '../vehicle/riders';
@@ -76,7 +77,7 @@ export class Stops {
     const groups = new Map<string, Platform[]>();
     for (const p of this.platforms) {
       if (p.site.own) { this.later.push(p); continue; } // the scenery has built this one, where it models a metro station by hand
-      const m = middle(p), key = `${Math.floor(m.x / AREA)}_${Math.floor(m.z / AREA)}`;
+      const m = middle(p.twin ? this.platforms.find((q) => q !== p && q.site.edge === p.site.edge)! : p), key = `${Math.floor(m.x / AREA)}_${Math.floor(m.z / AREA)}`;
       groups.set(key, [...(groups.get(key) ?? []), p]);
     }
     const byId: Place[] = [], built: { area: Area; group: THREE.Group }[] = [];
@@ -141,7 +142,7 @@ export class Stops {
     if (jumped) this.overshoot = 0;
     this.last.copy(camera);
 
-    for (const b of this.blocks) { const away = b.sphere.center.distanceTo(camera) - b.sphere.radius; b.group.visible = away < SIGHT[this.weather]; b.crowd.away = away; }
+    for (const b of this.blocks) { const away = b.sphere.center.distanceTo(camera) - b.sphere.radius; b.group.visible = away < afar(SIGHT[this.weather]); b.crowd.away = away; }
 
     this.walking.begin();
     for (const p of this.places) {
@@ -165,7 +166,7 @@ export class Stops {
             let go = queue.length - Math.max(0, boarding.left - LEAD);
             for (const w of queue.sort((a, b) => this.toDoor(p, a) - this.toDoor(p, b))) {
               if (!go) break;
-              if (this.since[w.door] < APART || (boarding.left > 2 && car.busy(w.door))) continue;
+              if (this.since[w.door] < APART || (boarding.left > 2 && car.busy(w.door)) || !car.open(w.door)) continue;
               this.since[w.door] = 0; go--;
               this.send(p, w, 'board');
             }
@@ -232,7 +233,7 @@ export class Stops {
     for (let i = 0; i < p.here.length && more > 0; i++) {
       if (p.here[i] || p.walkers.some((w) => w.slot === i)) continue;
       more--; p.shown++;
-      const run = p.p.runs[0], s = run?.[Math.min(1, run.length - 1)], slot = p.p.slots[i];
+      const run = main(p.p), s = run?.[Math.min(1, run.length - 1)], slot = p.p.slots[i];
       if (!s) { p.here[i] = 1; p.area.stale = true; continue; }
       const r = (s.e + 0.6 + s.w) / 2 + ((i % 5) - 2) * 0.12, back = -1 - (i % 4) * 0.9;
       const w: Walker = { slot: i, x: s.x + s.nx * r + s.tx * back, z: s.z + s.nz * r + s.tz * back, y: s.y, yaw: Math.atan2(-s.tx, -s.tz), stride: 0.01 + i, gx: slot.x, gz: slot.z, goal: 'place', door: 0, way: 1, street: true };
@@ -253,6 +254,8 @@ export class Stops {
     const open = this.doors.map((_, i) => i).filter((i) => opens(this.plan.doors[i], p.p.site.side));
     let doors = open.filter((i) => surface(p.p, at(i)).w > 0);
     if (!doors.length) doors = [at(0) < 0 ? open[0] : open[open.length - 1]]; // it has stopped beside the platform
+    const asked = doors.filter((i) => this.car?.called(i) ?? true);
+    if (asked.length) doors = asked; // with a door switch, to the doors that will open
     const q = (w: Walker) => p.p.slots[w.slot].q;
     for (const w of [...p.walkers].sort((a, b) => p.p.slots[a.slot].r - p.p.slots[b.slot].r)) {
       w.door = doors.reduce((a, b) => (Math.abs(at(b) - q(w)) + queue[b] * 0.4 < Math.abs(at(a) - q(w)) + queue[a] * 0.4 ? b : a));
@@ -317,14 +320,15 @@ export class Stops {
   private walk(p: Place, dt: number): void {
     const { car } = this;
     p.walkers = p.walkers.filter((w) => {
-      if (w.goal === 'board' && car && !car.passable) this.send(p, w, 'place'); // the doors are closing
+      if (w.goal === 'board' && car && !car.open(w.door)) this.send(p, w, 'place'); // the doors are closing
+      if ((w.goal === 'door' || w.goal === 'board') && car) car.hold(w.door); // and press the button at it
       const [tx, tz] = p.house ? past(p.house, w) : [w.gx, w.gz], dx = tx - w.x, dz = tz - w.z, left = Math.hypot(dx, dz), step = WALK * (w.goal === 'board' ? 1.3 : 1) * dt, slot = p.p.slots[w.slot];
       let face = w.yaw, moving = left > 0.03;
       if (moving) {
         const k = Math.min(1, step / left);
         w.x += dx * k; w.z += dz * k;
         if (w.street) {
-          const s = p.p.runs[0][Math.min(1, p.p.runs[0].length - 1)], q = s.q + (w.x - s.x) * s.tx + (w.z - s.z) * s.tz;
+          const run = main(p.p)!, s = run[Math.min(1, run.length - 1)], q = s.q + (w.x - s.x) * s.tx + (w.z - s.z) * s.tz;
           w.y += (this.tread(p.p, q, w.x, w.z) - w.y) * Math.min(1, dt * 9); w.street = q < s.q + 2;
         } else { // platforms slope: what counts is where they are, and not where they stood or will stand
           const s = point(p.p, slot.q), o = (w.x - slot.x) * s.tx + (w.z - slot.z) * s.tz, own = Math.hypot(w.x - slot.x, w.z - slot.z) < 1.5 ? slot.y - s.y : 0;

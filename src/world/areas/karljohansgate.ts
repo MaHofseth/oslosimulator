@@ -1,4 +1,5 @@
 import { rooms } from '../../shade/rooms';
+import { afar } from '../../reach';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
@@ -75,7 +76,7 @@ export class KarlJohansGate implements Area {
     }; yield;
     const stone = slabs(); yield; const sett = setts(); yield;
     const lie = (map: THREE.Texture): THREE.MeshStandardMaterial => make({ map, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }), slab = lie(stone), wear = slab.clone(), ground = paving(terrain); yield;
-    this.floors = ([['street', slab, true], ['park', wear, false], ['road', lie(sett), false]] as const).map(([key, m, snow]) => { const mesh = new THREE.Mesh(ground[key], m); mesh.receiveShadow = true; this.add(mesh, SIGHT.clear); return { mesh, snow }; });
+    this.floors = ([['street', slab, true], ['park', wear, false], ['road', lie(sett), false]] as const).map(([key, m, snow]) => { const mesh = new THREE.Mesh(ground[key], m); mesh.receiveShadow = true; this.add(mesh, afar(SIGHT.clear)); return { mesh, snow }; });
     yield;
     const outlines = this.houses.map((q) => q.outline);
     for (let i = 1; i < CUTS.length; i++) {
@@ -135,11 +136,11 @@ export class KarlJohansGate implements Area {
 
   update(camera: THREE.Vector3, dt = 0, passing?: readonly Passing[]): void {
     const away = Math.max(0, Math.hypot(camera.x - 745, camera.z - 604) - 520); // from either end of the street
-    if (away > SIGHT[this.weather] + 120) { this.group.visible = false; return; }
+    if (away > afar(SIGHT[this.weather]) + 120) { this.group.visible = false; return; }
     this.group.visible = true;
     if (!this.started) void this.start();
     if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
-    for (const p of this.parts) p.group.visible = p.when.includes(this.weather) && camera.distanceTo(p.sphere.center) < Math.min(p.sight, SIGHT[this.weather]) + p.sphere.radius;
+    for (const p of this.parts) p.group.visible = p.when.includes(this.weather) && camera.distanceTo(p.sphere.center) < Math.min(p.sight, afar(SIGHT[this.weather])) + p.sphere.radius;
     for (const f of this.floors) f.mesh.visible &&= this.weather !== 'snow' || f.snow;
     if (this.strollers && away < 1) this.strollers.update(camera, dt, passing); else if (this.strollers) this.strollers.mesh.visible = false;
   }

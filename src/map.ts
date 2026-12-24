@@ -8,7 +8,7 @@ export interface NetworkData {
   /** Distance between consecutive edge samples is length / (samples - 1), close to 2 m. */
   edges: EdgeData[];
   /** Graph nodes: junctions, line ends and places where two edges meet. */
-  nodes: { x: number; y: number; z: number }[];
+  nodes: { x: number; y: number; z: number; /** The track ends here at buffers, as the map has them. */ buffers?: boolean }[];
   stops: StopSite[];
   lines: LineData[];
   depots: DepotData[];
@@ -45,14 +45,18 @@ export interface EdgeData {
   depot?: DepotId;
   tunnel?: boolean;
   bridge?: boolean;
-  /** Metro track, off the street: the metro's own (`third`), and Kolsåsbanen to Jar with the link to it from Øraker, where the game hangs the trams' wire. */
+  /** Track off the street under the metro's signals: the metro's own (`third`), and the trams' own beyond Øraker (JAR in tools/railway.mjs), with a wire and no third rail. */
   metro?: boolean;
-  /** The metro's own track (tools/metro.mjs): a third rail and no wire. Trams on their lines never come here. */
+  /** The metro's own track (tools/metro.mjs), with a third rail. Of the trams' lines only 13 comes here, between Øraker and Bekkestua. */
   third?: boolean;
+  /** Over the metro's own track: the trams' wire besides the third rail. */
+  wire?: boolean;
   /** Samples, as pairs of first and last, where the scenery draws this track itself (see tools/metro.mjs). */
   own?: number[];
   /** Samples, as pairs of first and last, where the track lies in a cutting between walls (CUTTING in tools/metro.mjs, world/metro/cutting.ts). */
   cut?: number[];
+  /** Samples, as pairs of first and last, where the trams' own track lies on a bank, higher than the metro's beside it (tools/bekkestua.mjs, world/metro/bank.ts). */
+  bank?: number[];
   /** A crossover between two tracks in a cutting: the walls are theirs. */
   between?: boolean;
   /**
@@ -118,13 +122,21 @@ export interface ChunkData {
     g?: 1 | 2; gc?: string;
     /** Metres the roof rises over the eaves at `h`, sloping on all sides or (`rs`) with a ridge along the house (1) or across it (2), and its colour. */
     r?: number; rs?: 1 | 2; rc?: string;
+    /** What the house is for, and in tens what is known of its roof: USE and FORM in src/world/houses/roofplan.ts. Without it as size and place suggest. */
+    y?: number;
     /** Balconies at every nth bay, their colour, and the compass bearing of the walls that have them. */
     b?: [number, string, number?];
     /** What stands on the roof: 1 dome, 2 spire, 3 box such as a chimney, 4 gable with steps; then place, width, height, colour, the compass bearing it faces, and metres from the eaves up to its foot. */
     t?: [number, number, number, number, number, string, number?, number?][];
+    /** What there is at street level, bay by bay: PIECE in src/world/houses/streetfront.ts, both ends with the street to the left of the way from the first to the second, the colour, the wares, the name, and the colour of an awning. */
+    s?: [number, number, number, number, number, string, number?, number?, string?][];
+    /** Walls towards a yard, plainer than the front: counted along `p`, turned round if it runs the other way (as in buildings.ts). */
+    w?: number[];
   }[];
   /** Roads, areas and water that touch the chunk (repeated in every chunk they touch). x = zebra crossing. */
-  roads: { t: 'r' | 'f' | 'x'; w: number; p: number[]; /** One way, in the order of the points. */ o?: 1; /** A crossing without stripes. */ u?: 1; /** A street with kerbs all the same, though it is narrower than 5.5 m. */ k?: 1; /** Where the lanes are if not as usual: metres to the right of the middle for those who drive along the points, and for those who come towards them. */ l?: number[][]; /** Of stone setts. */ q?: 1 }[];
+  roads: { t: 'r' | 'f' | 'x'; w: number; p: number[]; /** One way, in the order of the points. */ o?: 1; /** A crossing without stripes. */ u?: 1; /** A street with kerbs all the same, though it is narrower than 5.5 m. */ k?: 1; /** Where the lanes are if not as usual: metres to the right of the middle for those who drive along the points, and for those who come towards them. */ l?: number[][]; /** Of stone setts. */ q?: 1;
+    /** A car road's own heights (tools/roadbed.mjs): pairs of decimetres along `p` from its first point and centimetres up, linear between them. */
+    h?: number[] }[];
   /** Streets in a cutting or a tunnel below those of `roads`: for traffic only, as their cutting is drawn by hand. */
   low?: { t: 'r'; w: number; p: number[]; o?: 1 }[];
   /** Paint on the streets, as far as the lanes are mapped. Each piece is in the one chunk its middle lies in. */
@@ -142,8 +154,8 @@ export interface ChunkData {
     /** Between two parked cars: a place on the side of the traffic, the way along the street with the kerb to its right, and metres to the kerb. */
     bays?: number[];
   };
-  /** w water, g grass or park, f forest, s sports or play, p paved. */
-  areas: { t: 'w' | 'g' | 'f' | 's' | 'p'; p: number[]; o: number[][] }[];
+  /** w water, g grass or park, f forest, s sports or play, p paved, a a tilled field, m a meadow. */
+  areas: { t: 'w' | 'g' | 'f' | 's' | 'p' | 'a' | 'm'; p: number[]; o: number[][] }[];
   /** Sea polygons clipped to the chunk. */
   sea: number[][];
   trees: number[];
@@ -151,6 +163,14 @@ export interface ChunkData {
   garden?: number[];
   /** 1: the trees of the woods within 60 m of the tracks are in `garden`, too. */
   groves?: 1;
-  /** Hedges between a street and the gardens beside it, so many metres high; or (`k`) 1 a wall, 2 a picket fence, 3 a fence of boards, and what colour it has. */
-  hedges?: { p: number[]; h: number; k?: 1 | 2 | 3; c?: string }[];
+  /**
+   * Trees and bushes beside the metro as Kartverket's laser saw them (tools/greenery.mjs, read by src/world/greenery.ts). First one bit for each square
+   * of 25 m where they are known, row by row, six to a letter of base64; then four letters a tree: place south and east in 256ths of the chunk, 1 for a
+   * conifer, and how high in half metres (8, 8, 1 and 7 bits). Where they are known none are made up.
+   */
+  canopy?: string;
+  /** Streams as wide as `w`, which are painted on the land. */
+  streams?: { w: number; p: number[] }[];
+  /** Hedges between a street and the gardens beside it, so many metres high; or (`k`) 1 a wall, 2 a picket fence, 3 a fence of boards, 4 wire mesh on posts, and what colour it has. */
+  hedges?: { p: number[]; h: number; k?: 1 | 2 | 3 | 4; c?: string }[];
 }

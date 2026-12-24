@@ -1,3 +1,4 @@
+import { afar } from '../../reach';
 /**
  * The metro's bridges and its short tunnels under houses, beyond what tracks.ts draws for every bridge and tunnel (the deck with its
  * parapets and piers, the tube and its portal faces): the abutments at the ends of each bridge, with wing walls along the track, and the
@@ -6,6 +7,7 @@
  * is in tests/metrostructures.test.ts. No graphics but the Mesher's.
  */
 import * as THREE from 'three';
+import { insides } from '../../shade/dark';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
@@ -14,9 +16,12 @@ import { DeckLook, Works, drawDeck, geometry } from '../decks/model';
 import { inside } from '../index2d';
 import { land } from '../land';
 import { Mesher, rgb, type RGB, type Vec } from '../mesh';
+import { lend } from '../street/bed';
 import { Terrain } from '../terrain';
 import { OVER_PLACES, UNDER_PLACES } from './bridges/crossings';
+import { STAIR_DECKS } from '../decks';
 import { PLACES, TAKEN } from './bridges/land';
+import { LEVEL_PLACES } from './bridges/levels';
 import { LIDS, type Lid } from './lids';
 
 /** Under a bridge's rails to the underside of its deck, as tracks.ts draws it; and its parapets, a little higher. */
@@ -27,6 +32,8 @@ const CEILING = 6.3, LID = 6.9, TUBE = 3.0;
 const FLOOR = LID + 0.15;
 /** An abutment reaches so far to either side of its track, so far back under the deck, and its wing walls so far back along the track. */
 const SIDE = 2.5, WING = 5, THICK = 0.45;
+/** Nor nearer the middle of another track than this. */
+const CLEAR = 2.15;
 /** The ends of the two tracks' bridges nearer than this, and lined up, have one abutment. */
 const PAIR = 9;
 /** A storey, and the width of a bay of windows, as buildings.ts has them. */
@@ -39,13 +46,13 @@ const OFFICES = ['#b9b6b0', '#c9c7c2', '#9fa3a6', '#a67a63', '#d4d0c8', '#8f9599
 const VILLAS = ['#eceae4', '#e6e2d8', '#f0ede6', '#d9b968', '#e2cf9a', '#8c3f33', '#9d4a3a', '#7d8a86', '#c9c3b4', '#b9a27c', '#5f6f66', '#dfdcd3'];
 
 /** The end of a bridge, or of the two side by side: where the deck begins, the way into the span, how far it reaches to either side of (x, z), and the rails. */
-export interface Abutment { x: number; z: number; y: number; dx: number; dz: number; left: number; right: number; edges: number[] }
+export interface Abutment { x: number; z: number; y: number; dx: number; dz: number; left: number; right: number; edges: number[]; /** Whether it has a wing wall on its left and right (both). */ wings?: [boolean, boolean] }
 
 /** A track sample of the metro: where, which way, how high its rails, and whether in a tunnel. */
 interface Sample { x: number; z: number; y: number; dx: number; dz: number; tunnel: boolean }
 
 /** The ends of the metro's bridges that meet track on the ground, those of two tracks side by side taken together. The scenery's own (Forskningsparken) are left to it. */
-export function abutments(net: Pick<NetworkData, 'edges'>): Abutment[] {
+export function abutments(net: Pick<NetworkData, 'edges'> & Partial<Pick<NetworkData, 'stops'>>): Abutment[] {
   const ends: { x: number; z: number; y: number; dx: number; dz: number; edge: number }[] = [];
   net.edges.forEach((e, edge) => {
     if (!e.third || !e.bridge || e.own) return;
@@ -56,7 +63,8 @@ export function abutments(net: Pick<NetworkData, 'edges'>): Abutment[] {
       ends.push({ x: e.p[k * 2], z: e.p[k * 2 + 1], y: e.y[k], dx: dx / l, dz: dz / l, edge });
     }
   });
-  const out: Abutment[] = [], used = new Set<number>();
+  const out: Abutment[] = [], used = new Set<number>(), track: { x: number; z: number; edge: number }[] = [];
+  net.edges.forEach((e, edge) => { if (e.third && !e.tunnel) for (let k = 0; k < e.y.length; k++) track.push({ x: e.p[k * 2], z: e.p[k * 2 + 1], edge }); });
   ends.forEach((a, i) => {
     if (used.has(i)) return;
     used.add(i);
@@ -65,7 +73,30 @@ export function abutments(net: Pick<NetworkData, 'edges'>): Abutment[] {
     // Across the first, to its right: where each lies, and along it, where the deck begins.
     const across = group.map((q) => (q.x - a.x) * -a.dz + (q.z - a.z) * a.dx), along = group.map((q) => (q.x - a.x) * a.dx + (q.z - a.z) * a.dz);
     const lo = Math.min(...across), hi = Math.max(...across), mid = (lo + hi) / 2, back = Math.max(...along); // under both decks
-    out.push({ x: a.x - a.dz * mid + a.dx * back, z: a.z + a.dx * mid + a.dz * back, y: Math.max(...group.map((q) => q.y)), dx: a.dx, dz: a.dz, left: (hi - lo) / 2 + SIDE, right: (hi - lo) / 2 + SIDE, edges: group.map((q) => q.edge) });
+    const b: Abutment = { x: a.x - a.dz * mid + a.dx * back, z: a.z + a.dx * mid + a.dz * back, y: Math.max(...group.map((q) => q.y)), dx: a.dx, dz: a.dz, left: (hi - lo) / 2 + SIDE, right: (hi - lo) / 2 + SIDE, edges: group.map((q) => q.edge) };
+    // No nearer another track beside it, where it runs under the deck or close by below it (at Frøen), than a train needs.
+    for (const s of track) {
+      if (b.edges.includes(s.edge) || Math.abs(s.x - b.x) > 14 || Math.abs(s.z - b.z) > 14) continue;
+      const along = (s.x - b.x) * b.dx + (s.z - b.z) * b.dz, across = (s.x - b.x) * -b.dz + (s.z - b.z) * b.dx;
+      if (along < -WING - 0.8 || along > 0.8 || Math.abs(across) < (hi - lo) / 2 + 1) continue; // its own tracks, going on off the bridge
+      if (across > 0) b.right = Math.min(b.right, across - CLEAR - THICK); else b.left = Math.min(b.left, -across - CLEAR - THICK);
+    }
+    // Where that leaves no room for a wing wall clear of its own track, it has none: the wall of the lower track's cutting goes on under it.
+    const own = (hi - lo) / 2;
+    if (b.left < own + CLEAR) { b.left = Math.max(0.3, b.left + THICK); b.wings = [false, b.wings?.[1] ?? true]; }
+    if (b.right < own + CLEAR) { b.right = Math.max(0.3, b.right + THICK); b.wings = [b.wings?.[0] ?? true, false]; }
+    // And none on the side where a platform lies along the track: it would stand on it (stops/).
+    for (const p of net.stops ?? []) {
+      const e = net.edges[p.edge]; if (!e.third || e.tunnel) continue;
+      const n = e.y.length - 1;
+      for (let k = Math.ceil((p.from / e.length) * n); k <= Math.min(n, (p.to / e.length) * n); k++) {
+        const i = Math.max(0, k - 1), j = Math.min(n, k + 1), tx = e.p[j * 2] - e.p[i * 2], tz = e.p[j * 2 + 1] - e.p[i * 2 + 1], l = Math.hypot(tx, tz) || 1, r = 2.5 * p.side * p.dir;
+        const x = e.p[k * 2] - (tz / l) * r - b.x, z = e.p[k * 2 + 1] + (tx / l) * r - b.z, along = x * b.dx + z * b.dz, across = x * -b.dz + z * b.dx;
+        if (along < -WING - 1 || along > 1 || Math.abs(across) > own + 5 || Math.abs(across) < own + 0.5) continue;
+        b.wings = across > 0 ? [b.wings?.[0] ?? true, false] : [false, b.wings?.[1] ?? true];
+      }
+    }
+    out.push(b);
   });
   return out;
 }
@@ -131,6 +162,7 @@ export function drawAbutment(to: Works, b: Abutment, ground: (x: number, z: numb
     face(to.stone, at(s0, 0, y0), at(s1, 0, y1), at(s1, 0, top), at(s0, 0, top), CONCRETE, front);
   }
   for (const side of [-1, 1] as const) {
+    if (b.wings && !b.wings[side < 0 ? 0 : 1]) continue;
     const o = side < 0 ? -b.left : b.right, out: [number, number, number] = [-b.dz * side, 0, b.dx * side], inward: [number, number, number] = [b.dz * side, 0, -b.dx * side];
     const hi = (along: number): number => b.y + PARAPET - (Math.max(0, -along) / WING) * (PARAPET - 0.35);
     const lo = (along: number, w: number): number => Math.min(land(w, along), along > -0.01 ? top : hi(along)) - 0.5;
@@ -223,13 +255,14 @@ export class MetroStructures implements Area {
   readonly solids: THREE.Object3D[];
   private readonly look = new DeckLook();
   /** The insides of the tunnels, lit by their own lamps (cuts/model.ts). */
-  private readonly inside = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private readonly inside = insides();
   private readonly terrain: Terrain;
   private readonly sites: Site[];
   private sight = SIGHT.clear;
 
   constructor(private readonly net: NetworkData) {
     this.terrain = new Terrain(net, import.meta.env.BASE_URL);
+    lend((key) => this.terrain.cells.get(key)?.data?.roads); // these are drawn before the world has the roads beside them, which lift the land by the walls
     // The abutments a chunk at a time, the houses one by one.
     const chunks = new Map<string, Abutment[]>();
     for (const b of abutments(net)) { const k = `${Math.floor(b.x / net.chunkSize)}_${Math.floor(b.z / net.chunkSize)}`; chunks.set(k, [...(chunks.get(k) ?? []), b]); }
@@ -243,11 +276,18 @@ export class MetroStructures implements Area {
         const b = p.site.box;
         return { x: (b[0] + b[2]) / 2, z: (b[1] + b[3]) / 2, r: (b[2] - b[0]) / 2, draw: (to, _ground, inner) => { for (const c of p.cuts) { drawCut(to, inner, c); lampsIn(to, c); } } }; // their walls are the cuttings' (car/around.ts)
       }),
+      // The walls between the tracks where they lie at different heights.
+      ...LEVEL_PLACES.map((p): Site => {
+        const b = p.site.box;
+        return { x: (b[0] + b[2]) / 2, z: (b[1] + b[3]) / 2, r: Math.max(b[2] - b[0], b[3] - b[1]) / 2, draw: (to, _ground, inner) => { for (const c of p.cuts) drawCut(to, inner, c); } };
+      }),
       // The roads over the track, with the walls of its cutting under them, and the paths under it in their tunnels.
       ...OVER_PLACES.map((p): Site => {
         const b = p.site.box;
         return { x: (b[0] + b[2]) / 2, z: (b[1] + b[3]) / 2, r: Math.max(b[2] - b[0], b[3] - b[1]) / 2, draw: (to, ground, inner) => { if (p.cut) drawCut(to, inner, p.cut); drawDeck(to, p.deck, ground); } };
       }),
+      // The stairs and the footbridge at Bekkestua.
+      ...STAIR_DECKS.map((d): Site => { const b = d.box; return { x: (b[0] + b[2]) / 2, z: (b[1] + b[3]) / 2, r: Math.max(b[2] - b[0], b[3] - b[1]) / 2, draw: (to, ground) => drawDeck(to, d, ground) }; }),
       ...UNDER_PLACES.filter((p) => !TAKEN.has(p)).map((p): Site => {
         const b = p.site.box;
         return { x: (b[0] + b[2]) / 2, z: (b[1] + b[3]) / 2, r: Math.max(b[2] - b[0], b[3] - b[1]) / 2, draw: (to, _ground, inner) => { drawCut(to, inner, p.cut); lampsIn(to, p.cut); } };
@@ -265,8 +305,8 @@ export class MetroStructures implements Area {
   update(camera: THREE.Vector3): void {
     for (const s of this.sites) {
       const d = Math.hypot(camera.x - s.x, camera.z - s.z) - s.r;
-      if (s.made) s.made.visible = d < this.sight;
-      else if (d < MAKE && !s.making) void this.make(s);
+      if (s.made) s.made.visible = d < afar(this.sight);
+      else if (d < afar(MAKE) && !s.making) void this.make(s);
     }
   }
 
@@ -279,7 +319,7 @@ export class MetroStructures implements Area {
     const to = new Works(Math.round(s.x), Math.round(s.z)), inner = new Mesher(to.x0, to.z0);
     s.draw(to, (x, z) => land(x, z, this.terrain.drawn(x, z) ?? 0), inner);
     const g = new THREE.Group(), meshes = this.look.meshes(to), stone = meshes.find((m) => m.material === this.look.mats.stone), dark = inner.part();
-    g.add(...meshes);
+    if (meshes.length) g.add(...meshes); // a site may have nothing to show
     if (dark) { const m = new THREE.Mesh(geometry(dark), this.inside); m.position.set(to.x0, 0, to.z0); m.receiveShadow = true; m.updateMatrix(); m.matrixAutoUpdate = false; g.add(m); }
     g.updateMatrix(); g.matrixAutoUpdate = false;
     this.group.add(g);

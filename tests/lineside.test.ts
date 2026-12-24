@@ -24,8 +24,8 @@ describe.skipIf(!hasMap)('beside the track', () => {
     const others = [...placePointSignals(network), ...placeLineSignals(network)].flatMap((s) => [s.x, s.z]), platforms = layout(network.data), tracks = new Tracks(network.data, others, platformPoints(platforms)), bad: string[] = [];
     // Every post finds its place in the same method.
     type Spot = { p: Parameters<typeof beside>[0]; side: number } | undefined;
-    const open = tracks as unknown as { spot(...a: unknown[]): Spot }, spot = open.spot.bind(tracks), found: [number, number][] = [];
-    open.spot = (...a) => { const at = spot(...a); if (at) { const [x, , z] = beside(at.p, at.side); found.push([x, z]); } return at; };
+    const open = tracks as unknown as { spot(...a: unknown[]): Spot }, spot = open.spot.bind(tracks), found: [number, number, number][] = [];
+    open.spot = (...a) => { const at = spot(...a); if (at) { const [x, y, z] = beside(at.p, at.side); found.push([x, y, z]); } return at; };
     let signals = 0;
     for (const key of network.data.chunks) {
       const [i, j] = key.split('_').map(Number), index = new Index2d(JSON.parse(readFileSync(`public/map/chunks/${key}.json`, 'utf8')));
@@ -38,10 +38,21 @@ describe.skipIf(!hasMap)('beside the track', () => {
       }
       for (const part of [built.rails, built.props, built.wires, built.points?.open] as (Part | undefined)[]) if (part?.pos.some((v) => !Number.isFinite(v))) bad.push(`${key} has broken geometry`);
     }
-    for (const { site, runs } of platforms) for (const { x, z, tx, tz, nx, nz, e, w } of runs.flat()) for (const [px, pz] of found) {
-      const dx = px - x, dz = pz - z, out = dx * nx + dz * nz;
-      if (Math.abs(dx * tx + dz * tz) < 0.8 && out > e && out < w) bad.push(`a post at ${px.toFixed(0)}, ${pz.toFixed(0)} stands on the platform of ${site.name}`);
-    }
+    // A post stands on a platform where it is inside its outline and level with it. One more than 3 m above or below the surface
+    // is somewhere else: in the metro's tunnel under Stortorvet, say, 16 m down.
+    const standsOn = (px: number, py: number, pz: number) => {
+      for (const { site, runs } of platforms) for (const { x, y, z, tx, tz, nx, nz, e, w, h } of runs.flat()) {
+        const dx = px - x, dz = pz - z, out = dx * nx + dz * nz;
+        if (Math.abs(dx * tx + dz * tz) < 0.8 && out > e && out < w && Math.abs(py - (y + h)) <= 3) return site.name;
+      }
+      return undefined;
+    };
+    for (const [px, py, pz] of found) { const on = standsOn(px, py, pz); if (on) bad.push(`a post at ${px.toFixed(0)}, ${pz.toFixed(0)} stands on the platform of ${on}`); }
+    // The same place at the platform's own level still counts.
+    const stortorvet = platforms.find((p) => p.site.name === 'Stortorvet' && p.runs.flat().some((r) => Math.hypot(r.x - 960, r.z - 615) < 15))!.runs.flat().sort((a, b) => Math.hypot(a.x - 960, a.z - 615) - Math.hypot(b.x - 960, b.z - 615))[0];
+    const middle = (stortorvet.e + stortorvet.w) / 2;
+    expect(standsOn(stortorvet.x + stortorvet.nx * middle, stortorvet.y + stortorvet.h, stortorvet.z + stortorvet.nz * middle)).toBe('Stortorvet');
+    expect(standsOn(stortorvet.x + stortorvet.nx * middle, stortorvet.y + stortorvet.h - 16, stortorvet.z + stortorvet.nz * middle)).toBeUndefined();
     expect(found.length).toBeGreaterThan(2000);
     expect(bad).toEqual([]);
     expect(signals).toBe(network.data.signals.length);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
 import { DECKS, type Deck } from '../decks';
@@ -48,9 +49,9 @@ export class Akerselva implements Area {
 
   update(camera: THREE.Vector3): void {
     const away = Math.min(...BENDS.filter((_, i) => i % 10 === 0).map((q) => Math.hypot(q.x - camera.x, q.z - camera.z)));
-    if (away < NEAR) { this.work ??= this.make(); this.work.next(); }
-    this.group.visible = away < SIGHT[this.weather];
-    for (const p of this.pieces) p.group.visible = Math.hypot(p.x - camera.x, p.z - camera.z) - p.r < SIGHT[this.weather];
+    if (away < afar(NEAR)) { this.work ??= this.make(); this.work.next(); }
+    this.group.visible = away < afar(SIGHT[this.weather]);
+    for (const p of this.pieces) p.group.visible = Math.hypot(p.x - camera.x, p.z - camera.z) - p.r < afar(SIGHT[this.weather]);
   }
 }
 

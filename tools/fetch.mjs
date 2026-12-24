@@ -12,7 +12,7 @@ const OVERPASS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'ht
 const ROUTES = [1071153, 1071169, 2921481, 2921903, 2921904, 3201249, 3218722, 3218723, 3221098, 3221099, 3259479, 3449391];
 const REACH = 150; // metres either side of the track
 /** The metro lines laid so far (docs/metro-plan.md): their route relations are the source of `osm metro` and `elevation metro`. */
-const METRO_LINES = ['2', '5'];
+const METRO_LINES = ['1', '2', '3', '4', '5'];
 const source = process.argv[3] === 'metro' ? 'metro' : 'tram', dry = process.argv.includes('--dry');
 
 const exists = (f) => access(f).then(() => true, () => false);

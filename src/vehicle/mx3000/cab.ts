@@ -85,5 +85,5 @@ export function cabShell(p: DeskPlan): Mesher {
   for (const x of [-0.27, 0.27]) pad(0.05, 0.14, 0.42, 0.02, x, 1.52, 0.22, c.seat);
   to.add(new THREE.CylinderGeometry(0.07, 0.11, 1.45 - F, 10), C.rubber, at(0, (1.45 + F) / 2, 0.22)).add(new THREE.CylinderGeometry(0.24, 0.26, 0.03, 12), C.rubber, at(0, F + 0.015, 0.22));
   // Nothing square may stick out through the sides where the body narrows towards the front.
-  return to.bend((v) => { const over = past(p, v); if (over > 0.004) v.x -= Math.sign(v.x + eye[0]) * (over + 0.03); }).shade(light);
+  return to.bend((v) => { const over = past(p, v); if (over > 0.004) v.x -= Math.sign(v.x + eye[0]) * (over + 0.03); }).fine(0.4, 0.05).shade(light);
 }

@@ -1,7 +1,9 @@
 /** The shapes of an older tram's cab: the shell that every such tram has, and the finer parts for the one being driven. In the cab's frame. */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { Rig, type Part } from '../cab/model';
+import { Rig, near, type Part, type Solid } from '../cab/model';
+import { glassOf as flat, type Glass } from '../../shade/cab';
+import { indoors } from '../../shade/dark';
 import { uv, type Rect } from '../cab/layout';
 import type { GlassPlan } from '../cab/glass';
 import { Mesher, at, cell, loft } from '../mesh';
@@ -14,9 +16,32 @@ export function past(p: DeskPlan, v: THREE.Vector3): number {
   const x = v.x + p.eye[0], d = v.z + p.eye[1];
   return d < 0.25 ? 0 : Math.abs(x) - Math.abs(p.nose.skin(p.nose.round(Math.min(d, p.back)), v.y).x);
 }
-/** Less light near the floor, and more on what faces up. */
-const light = (floor: number) => (p: THREE.Vector3, n: THREE.Vector3): number => (0.45 + 0.55 * THREE.MathUtils.smoothstep(p.y, floor - 0.1, 1.55)) * (0.82 + 0.18 * n.y);
-const solid = (f: Plate) => ({ back: f.m.clone().multiply(at(0, 0, -0.06)).invert(), half: V(f.w / 2, f.h / 2, 0.055) });
+/** The panes of a cab, for the light in it. */
+export const windows = (p: DeskPlan): Glass[] => p.panes.flatMap(({ s, y }) => flat((a, b) => within(p, a, b), s, y));
+/** A material for its shell and desk: `share` of the sun, `sky` of the sky. */
+export const inCab = <M extends THREE.Material>(m: M, p: DeskPlan, share: number, sky?: number): M => indoors(m, share, sky, windows(p));
+const solid = (f: Plate): Solid => ({ back: f.m.clone().multiply(at(0, 0, -0.06)).invert(), half: V(f.w / 2, f.h / 2, 0.055) });
+/**
+ * How much of the light gets to a place in the cab: less near the floor and close to the panels, more on what faces up, and least under the
+ * desk, where few of the lines to the windscreen are free.
+ */
+function light(p: DeskPlan): (at: THREE.Vector3, n: THREE.Vector3) => number {
+  const block = (w: number, h: number, d: number, x: number, y: number, z: number): Solid => ({ back: at(x, y, z).invert(), half: V(w / 2, h / 2, d / 2) });
+  // The panels, what they stand on, the seat, and the desk itself: solid from the ledge to the floor.
+  const solids = [...Object.values(p.faces).map(solid), ...p.stands.map(([w, h, d, , x, y, z]) => block(w, h, d, x, y, z)), block(0.5, 0.2, 0.5, 0.02, 1.42, 0.18), block(1.9, p.ledge - p.floor, 0.4, -p.eye[0], (p.ledge + p.floor) / 2, -0.82)];
+  const inner = solids.map(({ back, half }) => ({ back, half: half.clone().subScalar(0.012) })), [{ s, y }] = p.panes, eyes = [-0.75, -0.25, 0.25, 0.75].flatMap((a) => [0.25, 0.8].map((b) => within(p, a * s[1], y[0] + b * (y[1] - y[0]))));
+  const from = V(), a = V(), b = V();
+  const free = (to: THREE.Vector3): boolean => !inner.some(({ back, half }) => {
+    a.copy(from).applyMatrix4(back); b.copy(to).applyMatrix4(back).sub(a); let t0 = 0, t1 = 1;
+    for (const k of ['x', 'y', 'z'] as const) { if (Math.abs(b[k]) < 1e-9) { if (Math.abs(a[k]) > half[k]) return false; continue; } const u = (-half[k] - a[k]) / b[k], v = (half[k] - a[k]) / b[k]; t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v)); if (t0 > t1) return false; }
+    return true;
+  });
+  return (q, n) => {
+    from.copy(q).addScaledVector(n, 0.02); let seen = 1;
+    if (q.y < p.ledge + 0.5) { seen = 0; for (const e of eyes) if (free(e)) seen += 1 / eyes.length; }
+    return (0.5 + 0.5 * THREE.MathUtils.smoothstep(q.y, p.floor - 0.1, 1.55)) * (0.82 + 0.18 * n.y) * (0.55 + 0.45 * seen) * near(solids, q, n, 0.22, 0.62);
+  };
+}
 /** Distance along a ray in the cab to the first solid thing, or Infinity. */
 export function blocked(p: DeskPlan, ray: THREE.Ray): number {
   let near = Infinity; const hit = V();
@@ -66,7 +91,7 @@ export function shell(p: DeskPlan): Mesher {
   if (c.stripe) { pad(0.27, 0.12, 0.49, 0.02, 1.447, 0.165, c.stripe); pad(0.25, 0.61, 0.12, 0.02, 1.78, 0.462, c.stripe, 0.12); }
   to.add(new RoundedBoxGeometry(0.42, 0.07, 0.4, 2, 0.02), RUBBER, at(0.02, 1.35, 0.18)).add(new THREE.CylinderGeometry(0.1, 0.18, 1.34 - p.floor, 12), RUBBER, at(0.02, (1.34 + p.floor) / 2, 0.2));
   // The body narrows towards the front, and what is square in here must not stick out through it.
-  return to.bend((v) => { const over = past(p, v); if (over > 0.004) v.x -= Math.sign(v.x + eye[0]) * (over + 0.03); }).shade(light(p.floor));
+  return to.bend((v) => { const over = past(p, v); if (over > 0.004) v.x -= Math.sign(v.x + eye[0]) * (over + 0.03); }).fine(0.32, 0.035).shade(light(p));
 }
 
 /** The panels in their frames, what they stand on, and the added screen's case. */
@@ -164,7 +189,7 @@ export function detail(p: DeskPlan) {
   part('lamp', new THREE.Matrix4(), () => knobs.box(0.3, 0.014, 0.1, '#f4f6f4', 0, p.ceiling - 0.01, -0.05));
   const right = p.right - p.eye[0], wide = within(p, p.nose.reach[p.nose.reach.length - 1], 1.6).x - 0.05, back = p.back - p.eye[1];
   if (!p.bare) knobs.box(wide - right, 0.03, back + 0.9, c.floor, (wide + right) / 2, p.floor - 0.32, (back - 0.9) / 2).box(wide - right, p.ceiling - p.floor + 0.3, 0.03, '#59656e', (wide + right) / 2, (p.ceiling + p.floor - 0.3) / 2, back);
-  knobs.shade(p.shade ?? ((v, n) => Math.max(0.55, light(p.floor)(v, n))));
+  const lit = light(p); knobs.shade(p.shade ?? ((v, n) => Math.max(0.5, lit(v, n))));
   return { knobs: new Rig(knobs.build(), parts), caps: new Rig(caps.build(), capParts), faces: faces.build(), live: live.build(), slow: slow.build(), mirror: mirror.build(), triangles: knobs.triangles + caps.triangles + faces.triangles };
 }
 const RUN = Array.from({ length: 13 }, (_, i) => -0.97 + (1.94 * i) / 12);

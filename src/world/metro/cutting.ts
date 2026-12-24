@@ -13,6 +13,8 @@ export const WALL = 2.5;
 const SHARED = 14;
 /** The floor under the top of the rails, below the ballast that tracks.ts lays. */
 const FLOOR = 0.06;
+/** How far under the rails it is closed at its ends: past the floor of a tunnel that goes on there. */
+const DEEP = 0.8;
 /** How thick the walls are, how far they stand up out of the land, and the fence on top. */
 const THICK = 0.3, UP = 0.3, FENCE = 1.2;
 /** The underside of a bridge under the road on it, and its parapets over the road. */
@@ -64,7 +66,7 @@ export class Cutting {
       if (near >= SHARED) for (const p of outlines) for (const across of crossing(p, q)) if (across * side > 0) reach = Math.max(reach, Math.abs(across) + 0.3);
       if (side < 0) { q.l = reach; q.wl = near >= SHARED; } else { q.r = reach; q.wr = near >= SHARED; }
     }
-    for (const list of this.sections.values()) for (const run of runs(list)) smooth(run);
+    for (const list of this.sections.values()) for (const run of runs(list)) { open(run, net.edges[run[0].edge].y.length - 1); smooth(run); }
   }
 
   private *around(x: number, z: number, r = 1): Generator<Section> {
@@ -94,8 +96,12 @@ export class Cutting {
   }
 
   /** Pairs of cross-sections that make up a chunk's share: each lies in the chunk of the middle of the pair, `stride` samples apart but closer by the bridges. */
-  private pieces(key: string, size: number, stride = 2): [Section, Section][] {
-    const out: [Section, Section][] = [];
+  private pieces(key: string, size: number, stride = 2): [Section, Section][] { return this.pairs(size, stride).get(key) ?? []; }
+  private readonly paired = new Map<number, Map<string, [Section, Section][]>>();
+  /** All of those, by chunk. */
+  private pairs(size: number, stride: number): Map<string, [Section, Section][]> {
+    const known = this.paired.get(size * 8 + stride); if (known) return known;
+    const out = new Map<string, [Section, Section][]>(); this.paired.set(size * 8 + stride, out);
     for (const list of this.sections.values()) {
       let last: Section | undefined;
       for (let i = 0; i < list.length; i++) {
@@ -105,16 +111,21 @@ export class Cutting {
         const end = i === list.length - 1 || list[i + 1].k !== q.k + 1, near = this.bridges.some((b) => Math.hypot(q.x - b.x, q.z - b.z) < b.w + 12);
         if (q.k - last.k < stride && !end && !near) continue;
         const mx = (last.x + q.x) / 2, mz = (last.z + q.z) / 2;
-        if (`${Math.floor(mx / size)}_${Math.floor(mz / size)}` === key) out.push([last, q]);
+        const key = `${Math.floor(mx / size)}_${Math.floor(mz / size)}`, l = out.get(key); if (l) l.push([last, q]); else out.set(key, [[last, q]]);
         last = q;
       }
     }
     return out;
   }
 
-  /** Outlines of the land to cut away over the cuttings in a chunk, as x, z pairs: the bridges keep theirs (`kept`). */
+  /** Outlines of the land to cut away over the cuttings in a chunk, as x, z pairs: the bridges keep theirs (`kept`). Those that reach in over its border from the next count too, or a strip of land would be left over the rails there. */
   holes(key: string, size: number): number[][] {
-    return this.pieces(key, size).map(([a, b]) => [at(a, -a.l), at(a, a.r), at(b, b.r), at(b, -b.l)].flatMap(([x, , z]) => [x, z]));
+    const [i, j] = key.split('_').map(Number), out: number[][] = [];
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [p, q] of this.pieces(`${i + a}_${j + b}`, size)) {
+      const l = [at(p, -p.l), at(p, p.r), at(q, q.r), at(q, -q.l)], xs = l.map((c) => c[0]), zs = l.map((c) => c[2]);
+      if (Math.max(...xs) > i * size && Math.min(...xs) < (i + 1) * size && Math.max(...zs) > j * size && Math.min(...zs) < (j + 1) * size) out.push(l.flatMap(([x, , z]) => [x, z]));
+    }
+    return out;
   }
 
   /** The bridges over the cuttings in a chunk, as outlines of land to keep. */
@@ -148,6 +159,18 @@ export class Cutting {
         }
         const [x, y, z] = at(a, w(a) + o, top(a));
         out.post(x, y, z, 0.03, FENCE, STEEL, 3);
+      }
+      // At either end it is closed under its floor and beside it to the back of its walls: a tunnel that goes on there lies a little lower and
+      // is a little wider, and from inside one would see the sky past them (Berg).
+      const list = this.sections.get(a.edge)!;
+      for (const [q, way] of [[a, -1], [b, 1]] as const) {
+        const i = list.indexOf(q); if (list[i + way]?.k === q.k + way) continue;
+        const out0: Vec = [q.dx * way, 0, q.dz * way];
+        face(out, at(q, -q.l - THICK, -FLOOR), at(q, q.r + THICK, -FLOOR), at(q, q.r + THICK, -DEEP), at(q, -q.l - THICK, -DEEP), DARK, out0);
+        for (const side of [-1, 1] as const) if (side < 0 ? q.wl : q.wr) {
+          const w = side < 0 ? -q.l : q.r, [x, , z] = at(q, w + side * (THICK + 0.1)), up = Math.max(0.6, land(x, z) - q.y + UP);
+          face(out, at(q, w, -FLOOR), at(q, w + side * THICK, -FLOOR), at(q, w + side * THICK, up), at(q, w, up), CONCRETE, out0);
+        }
       }
     }
     for (const b of this.bridges) if (`${Math.floor(b.x / size)}_${Math.floor(b.z / size)}` === key) this.bridge(out, b, land);
@@ -186,6 +209,13 @@ function runs(list: Section[]): Section[][] {
   const out: Section[][] = [];
   for (const q of list) if (out.length && out.at(-1)!.at(-1)!.k === q.k - 1) out.at(-1)!.push(q); else out.push([q]);
   return out;
+}
+/** Where the cutting of the next track ends a sample or two before a track's own, no stub of a wall stands between the two there (Berg). */
+function open(run: Section[], n: number): void {
+  for (const [side, wall] of [['l', 'wl'], ['r', 'wr']] as const) for (const list of [run, [...run].reverse()]) {
+    const k = list.findIndex((q) => !q[wall]); if (k < 1 || k > 3 || list[0].k === 0 || list[0].k === n) continue; // at a tunnel's mouth it stays
+    for (let i = 0; i < k; i++) { list[i][side] = list[k][side]; list[i][wall] = false; }
+  }
 }
 /**
  * Walls without kinks: where a platform widens the cutting, its wall steps out no faster than TAPER, is held out over the jogs in the

@@ -7,8 +7,11 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
+    "test:quick": "nice -n 15 vitest run --exclude tests/sidewalks.test.ts --exclude tests/street.test.ts --exclude tests/oslos.test.ts --exclude tests/walker.test.ts --exclude tests/storo.test.ts --exclude tests/fleet.test.ts",
+    "test:full": "nice -n 15 vitest run",
     "map:fetch": "node tools/fetch.mjs routes && node tools/fetch.mjs osm && node tools/fetch.mjs areas && node tools/fetch.mjs elevation",
     "map:build": "node tools/build-map.mjs",
+    "map:verify": "node tools/verify-map.mjs",
     "map:backdrop": "node tools/backdrop.mjs",
     "timetable": "node tools/timetable.mjs",
     "voice": "node tools/voice.mjs"

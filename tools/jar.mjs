@@ -118,3 +118,53 @@ export function jarland(heights) {
   const near = (x, z) => { if (hidden(x, z)) return undefined; const n = heights.near?.(x, z); if (n && n.w >= 1) return n; const m = fine.near(x, z); return m && m.w > (n?.w ?? 0) ? { ...m, rail: [BANK[0], BANK[0] + BANK[1]], own: true } : n; };
   return { ...heights, near, at(x, z) { const h = heights.at(x, z), n = near(x, z); return n?.own ? h + (n.h - h) * n.w : h; } };
 }
+
+/**
+ * How the track to Jar dives under Kolsåsbanen in the Øraker tunnel: [metres from the points at Øraker, height]. The mouths lie as Kartverket's
+ * floor has them, but the near one half a metre higher, as the track can only leave line 13's height once it is clear of it. Between them no
+ * survey sees the rails: they dip far enough for the tube to pass under the ballast of the metro's tracks (118 m along, rails at 58.4 to 58.8 m).
+ */
+const DIVE = [[57, 54], [110, 52.2], [140, 52.2], [206, 52.95]];
+/** Where the dive leaves the height of line 13 beside it, and where it is back on the track as solved. */
+const DOWN = 20.5, BACK = 272;
+/** Where the track lies between walls, before the tunnel and after it, in the same metres: the 10 m grid cannot have it and the tracks beside it both. */
+const WALLED = [[23, 57.5], [203, 256]];
+/**
+ * Lays the trams' track of the Øraker tunnel at those heights, once the rest is solved, and marks its walled stretches (`cut`, as Røabanen's
+ * in tools/metro.mjs). `nodeY` are the heights of the nodes. Returns a note.
+ */
+export function dive(edges, nodeY) {
+  if (!raw) return 'Øraker tunnel: no survey';
+  const l = raw.tracks[1], along = (x, z) => { // metres along, between the survey's points; undefined off the track or well past the dive
+    let d = 3, s;
+    for (let i = 1; i < l.length && l[i][2] < BACK + 40; i++) {
+      const [a, b] = [l[i - 1], l[i]], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))), r = Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz);
+      if (r < d) { d = r; s = a[2] + t * (b[2] - a[2]); }
+    }
+    return s;
+  };
+  const mine = edges.flatMap((e) => (e.metro && !e.third && along(...e.xz[Math.floor(e.xz.length / 2)]) !== undefined ? [{ e, s: e.xz.map(([x, z]) => along(x, z)) }] : []));
+  const solved = mine.flatMap(({ e, s }) => s.flatMap((v, k) => (v === undefined ? [] : [[v, e.y[k]]]))).sort((a, b) => a[0] - b[0]);
+  const between = (list, s) => { const i = Math.max(1, Math.min(list.length - 1, list.findIndex((p) => p[0] >= s))), [a, b] = [list[i - 1], list[i]]; return a[1] + ((b[1] - a[1]) * Math.max(0, Math.min(1, (s - a[0]) / (b[0] - a[0] || 1)))); };
+  const was = (s) => between(solved, s), floor = l.map((p) => [p[2], p[3]]), end = DIVE.at(-1)[0];
+  const want = (s) => {
+    if (s <= DOWN || s >= BACK) return was(s);
+    if (s <= end) return between([[DOWN, was(DOWN)], ...DIVE], s);
+    const f = Math.min(1, Math.max(0, (s - end - 4) / 6)), g = Math.max(0, (s - (BACK - 30)) / 30), real = DIVE.at(-1)[1] * (1 - f) + between(floor, s) * f;
+    return real * (1 - g) + was(s) * g;
+  };
+  const R = 7, even = (s) => { let sum = 0, n = 0; for (let o = -R; o <= R + 1e-6; o += 0.5) { sum += want(s + o); n++; } return sum / n; };
+  let most = 0, steep = 0;
+  for (const { e, s } of mine) {
+    const step = e.length / (e.xz.length - 1), walls = [];
+    s.forEach((v, k) => {
+      if (v === undefined || v < DOWN - R || v > BACK + R) return;
+      const y = Math.round(even(v) * 100) / 100; most = Math.max(most, e.y[k] - y); e.y[k] = y;
+      if (!e.tunnel && WALLED.some(([a, b]) => v >= a && v <= b)) { if (walls.length && walls.at(-1) === k - 1) walls[walls.length - 1] = k; else walls.push(k, k); }
+    });
+    for (let k = 1; k < e.y.length; k++) steep = Math.max(steep, Math.abs(e.y[k] - e.y[k - 1]) / step);
+    nodeY[e.a] = e.y[0]; nodeY[e.b] = e.y.at(-1);
+    if (walls.length) e.cut = walls;
+  }
+  return `Øraker tunnel: ${most.toFixed(1)} m lower at most, no steeper than ${(steep * 100).toFixed(1)} %`;
+}

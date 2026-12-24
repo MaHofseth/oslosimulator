@@ -121,6 +121,24 @@ describe('the types of tram', () => {
     if (!plan.oneWay) expect(ways.other.every((o) => o >= 0)).toBe(true);
   });
 
+  it('SL79 has single seats on the left behind the cab, and open floor with seats that tip up across from its middle doors', () => {
+    const { plan } = KINDS.sl79, back = (s: (typeof plan.seats)[number]) => plan.sections[s.section].centre + s.z, rows = (side: number, a: number, b: number) => { const m = new Map<number, (typeof plan.seats)[number][]>(); for (const s of plan.seats) if (s.x * side > 0 && !s.tip && back(s) > a && back(s) < b) m.set(s.z, [...(m.get(s.z) ?? []), s]); return [...m.values()]; };
+    const [, second, third] = plan.doors;
+    // Up to the second door: one seat a row on the left, two on the right, and all look ahead.
+    const left = rows(-1, plan.cab, second.d - 1), right = rows(1, plan.cab - 1, second.d - 1);
+    expect(left.length).toBeGreaterThanOrEqual(3); expect(left.every((r) => r.length === 1 && r[0].facing < 0)).toBe(true);
+    expect(right).toHaveLength(4); expect(right.every((r) => r.length === 2 && r[0].facing < 0)).toBe(true);
+    // Behind it always two, but for the bench at the very back.
+    expect([...rows(-1, second.d + 1, 20.5), ...rows(1, second.d + 1, 20.5)].every((r) => r.length === 2)).toBe(true);
+    for (const d of [second, third]) {
+      const tips = plan.seats.filter((s) => s.tip && Math.abs(back(s) - d.d) < 1.2); expect(tips).toHaveLength(4); expect(tips.every((s) => s.x < -0.9)).toBe(true);
+      expect(rows(-1, d.d - 0.8, d.d + 0.8)).toEqual([]);
+    }
+    // Whoever sits on one looks across the car, with their back to the window, and gets there from the aisle.
+    const ways = waysOf(plan); plan.seats.forEach((s, i) => { const p = ways.places[i]; if (s.tip) { expect(p.yaw).toBeCloseTo(-Math.PI / 2, 9); expect(p.across).toBeGreaterThan(p.x + 0.3); expect(p.z).toBeCloseTo(back(s), 9); } else expect(p.across).toBeUndefined(); });
+    const cabin = new Cabin(() => 0.5, ways); cabin.fill(ways.seated); expect(cabin.riders).toHaveLength(ways.seated); expect(plan.seats.every((_, i) => cabin.sits(i))).toBe(true);
+  });
+
   it('SL79 has its doors on the right only, and the SL95 the same on both sides when it is turned round', () => {
     expect(KINDS.sl79.plan.doors.filter((d) => opens(d, -1))).toEqual([]);
     expect(KINDS.sl79.plan.doors.filter((d) => opens(d, 1))).toHaveLength(4);
@@ -145,7 +163,14 @@ describe('the types of tram', () => {
 
   it('sound different from each other, and hum louder at work', () => {
     const said = ALL.map((k) => voiceOf(k.drive)); expect(new Set(said).size).toBe(4);
-    for (const v of said) { expect(v.level[1]).toBeGreaterThan(v.level[0]); for (let s = 0; s < 25; s += 0.5) { const [f, g] = v.whine?.(s, 1) ?? [400, 0]; expect(f).toBeGreaterThan(50); expect(f).toBeLessThan(2500); expect(g).toBeLessThan(0.05); } }
+    expect(new Set(said.map((v) => v.roll.name)).size).toBe(4); // each with a recording of its own
+    const loud = (v: typeof said[number], s: number, work: number) => v.tones(s, work).reduce((n, [, l]) => n + l, 0);
+    for (const v of said) {
+      for (let s = 0; s < 25; s += 0.5) for (const w of [-1, 0, 1]) for (const [f, g] of v.tones(s, w)) { expect(f).toBeGreaterThanOrEqual(0); expect(f).toBeLessThan(8000); expect(g).toBeGreaterThanOrEqual(0); expect(g).toBeLessThan(0.05); }
+      for (let s = 0.5; s < 25; s += 0.5) { const [f] = [...v.tones(s, 1)].sort((a, b) => b[1] - a[1])[0]; expect(f).toBeGreaterThan(50); expect(f).toBeLessThan(2500); } // the strongest
+      for (const s of [2, 8, 14]) { expect(loud(v, s, 1)).toBeGreaterThan(loud(v, s, 0) * 1.4); expect(loud(v, s, -1)).toBeGreaterThan(loud(v, s, 0) * 1.4); }
+      expect(loud(v, 0, 0)).toBe(0);
+    }
   });
 
   it('ring, beep and stop each in their own way, the SL18 as measured from its family', () => {
@@ -175,8 +200,9 @@ describe.skipIf(!hasMap)('doors at the platforms', () => {
   it.each(each(OLD))('%s stands with every door at the platform at every stop where the SL18 does', (_, { plan }) => {
     const tram = layout(net).filter((q) => !net.edges[q.site.edge].third); // the metro's island platforms are on the left, where the old trams have no doors
     const short = (p: typeof plan) => tram.flatMap((platform) => { const { s, from, to, dir } = platform.site; return p.doors.filter((d) => opens(d, platform.site.side)).filter((d) => { const at = s - dir * d.d; return at - d.leaf < from - 0.01 || at + d.leaf > to + 0.01; }).map((d) => `${platform.site.name} ${platform.site.id}: ${d.d}`); });
-    const none = (p: typeof plan) => tram.filter((q) => !p.doors.some((d) => opens(d, q.site.side))).length;
-    expect(none(plan)).toBe(0); expect(short(plan).length).toBeLessThanOrEqual(short(SL18).length);
+    const none = tram.filter((q) => !plan.doors.some((d) => opens(d, q.site.side))).map((q) => `${q.site.name} ${net.edges[q.site.edge].next[q.site.dir === 1 ? 'a' : 'b'].length}`);
+    // On the way out from the two tracks that end at buffers, the platform is on the left; the menu lets an SL79 begin at the next stop (menu.test.ts).
+    expect(none).toEqual(plan.oneWay ? ['Bekkestua 0', 'Bekkestua 0'] : []); expect(short(plan).length).toBeLessThanOrEqual(short(SL18).length);
   });
 });
 

@@ -25,7 +25,7 @@ export const WALKS: readonly (readonly Spot[])[] = [
 ];
 /** How far to each side of those lines people walk. */
 export const ROOM = [0.7, 0.7, 4] as const;
-/** The way down to the T-bane, in the front of the station house towards the square: the stairs (way 333872004) begin at its corner and go west under it. */
-export const ENTRANCE = { corner: [1864.7, 647.8] as Spot, along: [1870.2, 631.3] as Spot, at: 2.6, wide: 3.4 } as const;
+/** The way down to the T-bane, in the front of the station house towards the square (undergrounds/gronland/): the stairs (way 333872004) go west under it. The stalls keep clear of it. */
+export const ENTRANCE = { corner: [1861, 658.8] as Spot, along: [1870.2, 631.3] as Spot, at: 11.6, wide: 4.4 } as const;
 /** The river through Vaterlandsparken, where a railing runs along it: the water's edge between these heights of z. */
 export const RIVER = { x: [1630, 1700], z: [575, 700] } as const;

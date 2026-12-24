@@ -21,7 +21,7 @@ beforeAll(() => { for (const [k, d] of data) { const [i, j] = k.split('_').map(N
 
 describe('bicycles about town', () => {
   it('stand in many places, and most of them are not city bikes in a rack', () => {
-    expect(racks.length).toBeGreaterThan(60); expect(bikes.filter((b) => !b.city).length).toBeGreaterThan(600); expect(bikes.filter((b) => trams.has(`${Math.floor(b.x / size)}_${Math.floor(b.z / size)}`)).length).toBeLessThan(8000);
+    expect(racks.length).toBeGreaterThan(60); expect(bikes.filter((b) => !b.city).length).toBeGreaterThan(600); expect(bikes.filter((b) => trams.has(`${Math.floor(b.x / size)}_${Math.floor(b.z / size)}`)).length).toBeLessThan(8500); // 8000 until Kolsåsbanen came (WEST)
     expect(Math.max(...stops.map((s) => bikes.filter((b) => Math.hypot(b.x - s.x, b.z - s.z) < 170).length))).toBeLessThan(70); // of those drawn at a time
   });
   it('are clear of rails, platforms, streets and houses', () => {

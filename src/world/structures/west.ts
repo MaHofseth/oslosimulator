@@ -1,8 +1,10 @@
+import { afar } from '../../reach';
 /**
  * The small bridges and underpasses of the tram lines in the west and north (plan.ts, land.ts): the walls of each cutting and the mouths of
  * its tunnel, the decks of the streets and paths over them, and Hoffselva's water. The tram's own decks are drawn with the track.
  */
 import * as THREE from 'three';
+import { insides } from '../../shade/dark';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
 import { riverMaterial, tintRiver } from '../areas/akerselva/water';
@@ -38,13 +40,13 @@ class Place implements Area {
     this.look = new DeckLook(); this.setWeather(this.weather); yield;
     for (const m of this.look.meshes(works)) { this.group.add(m); yield; }
     const add = (part: ReturnType<Mesher['part']>, mat: THREE.Material): void => { if (!part) return; const m = new THREE.Mesh(geometry(part), mat); m.position.set(this.at[0], 0, this.at[1]); m.receiveShadow = true; m.updateMatrix(); m.matrixAutoUpdate = false; this.group.add(m); };
-    add(inner.part(), new THREE.MeshBasicMaterial({ vertexColors: true }));
+    add(inner.part(), insides());
     add(wet.part(), this.water);
   }
   setWeather(w: Weather): void { this.weather = w; this.look?.setWeather(w); tintRiver(this.water, w); }
   update(camera: THREE.Vector3): void {
-    const away = Math.hypot(camera.x - this.at[0], camera.z - this.at[1]); if (away < NEAR) { this.work ??= this.make(); this.work.next(); }
-    this.group.visible = away < SIGHT[this.weather];
+    const away = Math.hypot(camera.x - this.at[0], camera.z - this.at[1]); if (away < afar(NEAR)) { this.work ??= this.make(); this.work.next(); }
+    this.group.visible = away < afar(SIGHT[this.weather]);
   }
 }
 

@@ -7,7 +7,7 @@ import type { Built, Model } from '../kinds';
 import type { Lamps } from '../lights';
 import { Mesher, at } from '../mesh';
 import { SIGN } from '../signs';
-import { bellows, bogie, decal, dot, face, finish, floor, leaf, model, parts, poles, seat, stick, wall, weathered, widthAt, type Parts, type Skin } from '../old/body';
+import { bellows, bogie, decal, dot, face, finish, saloonOf, floor, leaf, model, parts, poles, seat, stick, wall, weathered, widthAt, type Inside, type Parts, type Skin } from '../old/body';
 import { shell } from '../old/shell';
 import { DESK } from './desk';
 import { BESIDE, CAB, CORNER, HEAD, MIRROR, NAVY, NOSE, PANE, PANEL, ROWS, SCREEN, SILL } from './nose';
@@ -125,10 +125,13 @@ export const LAMPS: Lamps = {
 };
 export const flash = (): THREE.Matrix4[] => [-0.36, 0.36].map((s) => NOSE.frame(s, 1.13, 0.04));
 
+/** For the light in its saloon. The room begins behind the nose, as one gets on beside the driver. */
+const LEAF = { pane: [0.62, 2.42], rim: 0.1 } as const;
+export const ROOM: Inside = { ceiling: CEILING, wall: HALF - 0.05, lamp: 0.62, door: LEAF, entry: 0.35 };
 let made: Model | undefined;
 export function build(): Model {
   if (made) return made;
-  const ends = finish(section(0), (z) => z < CAB - SECTIONS[0].centre, weathered), rear: Built = { ...ends, turned: true };
-  const door = { sill: SILL + 0.01, head: HEAD - 0.01, pane: [0.62, 2.42] as const, rim: 0.1, hex: C.door, edge: C.rubber, inner: C.door, knob: '#e8c22a' };
-  return made = model([ends, finish(section(1), undefined, weathered), rear], bellows(SL95, ROWS, CEILING, { fold: C.fold, groove: C.groove, floor: C.floor }), [leaf(-1, ROWS, HALF, door), leaf(1, ROWS, HALF, door)], shell(DESK), weathered);
+  const ends = finish(section(0), (z) => z < CAB - SECTIONS[0].centre, weathered, saloonOf(SL95, 0, ROOM)), rear: Built = { ...ends, turned: true };
+  const door = { sill: SILL + 0.01, head: HEAD - 0.01, ...LEAF, hex: C.door, edge: C.rubber, inner: C.door, knob: '#e8c22a' };
+  return made = model([ends, finish(section(1), undefined, weathered, saloonOf(SL95, 1, ROOM)), rear], bellows(SL95, ROWS, CEILING, { fold: C.fold, groove: C.groove, floor: C.floor }), [leaf(-1, ROWS, HALF, door), leaf(1, ROWS, HALF, door)], shell(DESK), weathered, DESK);
 }

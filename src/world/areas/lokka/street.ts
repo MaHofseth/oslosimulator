@@ -40,7 +40,7 @@ export function dressTables(o: Sets, list: readonly Table[], y: Height): void {
 }
 
 /** A bicycle against its rack, seen from both sides. */
-function bicycle(b: Works, x: number, z: number, g: number, turn: number, css: string): void {
+export function bicycle(b: Works, x: number, z: number, g: number, turn: number, css: string): void {
   const c = Math.cos(turn), s = Math.sin(turn), at = (a: number, h: number): Point => [x + c * a, g + h, -(z + s * a)], f: Face = { u: x - c * 0.85, v: -z + s * 0.85, du: c, dv: -s, len: 1.7 };
   for (const a of [0.34, 1.38]) b.panel('decal', f, a - 0.34, a + 0.34, g, g + 0.68, 0, '#ffffff', 1, DECAL.wheel);
   for (const [p, q] of [[[-0.51, 0.34], [-0.15, 0.3]], [[-0.15, 0.3], [-0.28, 0.85]], [[-0.28, 0.78], [0.36, 0.82]], [[-0.15, 0.3], [0.36, 0.74]], [[0.53, 0.34], [0.34, 0.98]], [[-0.51, 0.34], [-0.28, 0.78]]] as [Spot, Spot][]) b.tube([{ p: at(...p), r: 0.018 }, { p: at(...q), r: 0.018 }], css, 4);

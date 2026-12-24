@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { foliage } from '../materials';
+import { afar } from '../../reach';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
@@ -24,7 +26,7 @@ export class Eufemia implements Area {
 
   private start(): void {
     this.started = true; this.paint();
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+    const mat = foliage(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true })), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
     const all = Array.from({ length: COLUMNS.length / 2 }, (_, i) => [COLUMNS[i * 2], COLUMNS[i * 2 + 1]] as const), ys = railHeights(this.net, all), taken = new Set<number>();
     for (const l of RESERVE) {
       const xs = l.filter((_, i) => i % 3 === 0), zs = l.filter((_, i) => i % 3 === 1), x0 = xs[0], z0 = zs[0];
@@ -49,8 +51,8 @@ export class Eufemia implements Area {
   }
   setWeather(w: Weather): void { this.weather = w; if (this.started) this.paint(); }
   update(camera: THREE.Vector3): void {
-    const { x, z } = camera, far = x < 1280 - SIGHT || x > 1890 + SIGHT || z < 990 - SIGHT || z > 1300 + SIGHT; this.group.visible = !far; if (far) return;
+    const { x, z } = camera, far = x < 1280 - afar(SIGHT) || x > 1890 + afar(SIGHT) || z < 990 - afar(SIGHT) || z > 1300 + afar(SIGHT); this.group.visible = !far; if (far) return;
     if (!this.started) this.start();
-    for (const r of this.rows) r.mesh.visible = Math.hypot(r.x - x, r.z - z) < r.r + SIGHT;
+    for (const r of this.rows) r.mesh.visible = Math.hypot(r.x - x, r.z - z) < r.r + afar(SIGHT);
   }
 }

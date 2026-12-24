@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../../reach';
 import type { NetworkData } from '../../../map';
 import type { Weather } from '../../../sim/tram';
 import { Terrain } from '../../terrain';
@@ -95,8 +96,8 @@ export class Basin {
   update(camera: THREE.Vector3, dt: number): void {
     waves.value = (waves.value + dt) % 3600;
     const away = Math.max(0, Math.hypot(camera.x - MIDDLE.x, camera.z - MIDDLE.z) - REACH);
-    if (away > SIGHT[this.weather] + 120) { this.group.visible = false; return; }
-    this.group.visible = away < SIGHT[this.weather];
+    if (away > afar(SIGHT[this.weather]) + 120) { this.group.visible = false; return; }
+    this.group.visible = away < afar(SIGHT[this.weather]);
     if (!this.started) void this.start();
     if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
     this.boats.update(camera, dt);

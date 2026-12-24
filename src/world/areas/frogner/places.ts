@@ -1,14 +1,13 @@
-import { lamps } from '../../../shade/lamps';
 import { walls } from '../../jernbanetorget/kit';
 import { figure, noise, type Builder, type Face, type Point } from '../../landmarks/builder';
 import { PLAIN, type Works } from '../karljohan/kit';
 import { corners, type Height } from '../karljohansgate/houses';
 import { GLASS } from '../karljohansgate/textures';
-import { away, park, type Piece } from './line';
+import { away, type Piece } from './line';
 import { DECAL, SIGN, type Name } from './textures';
 
 type Rails = readonly Piece[];
-const GRANITE = '#b9b6ae', BRONZE = '#7b8478', IRON = '#2a2d2f';
+const GRANITE = '#b9b6ae', BRONZE = '#7b8478';
 
 const word = (b: Works, f: Face, name: Name, y: number, high: number, css: string, out: number): void => { const { cell, wide } = SIGN[name], half = (high * wide) / 2; b.panel('decal', f, f.len / 2 - half, f.len / 2 + half, y, y + high, out, css, 1, cell); };
 
@@ -78,50 +77,4 @@ function coat(b: Builder, [u, y, v]: Point, h: number): void {
   b.egg([u + 0.1, q(0.93), v], [0.14 * r, 0.17 * r, 0.14 * r], BRONZE, 0, 8);
   for (const s of [-1, 1]) b.tube([{ p: [u, q(0.78), v + s * 0.28 * r], r: 0.11 * r }, { p: [u + 0.08, q(0.58), v + s * 0.4 * r], r: 0.1 * r }, { p: [u + 0.22 * r, q(0.44), v + s * 0.34 * r], r: 0.08 * r }], BRONZE, 6);
   b.post(u + 0.26 * r, v - 0.34 * r, y, q(0.46), 0.03, BRONZE, 4);
-}
-
-/** The park behind the main gate: beds along the lawn, the bridge with its lamps and dark statues, and the beds of roses beyond it. `u` and `v` are along the axis. */
-export const BRIDGE = { v0: 203, v1: 303, left: -9.6, right: 5.6 };
-export function axis(b: Works, things: Works, y: Height): void {
-  const spot = (u: number, v: number): [number, number] => { const [x, z] = park(u, v); return [x, -z]; };
-  const at = (u: number, v: number, h: number): Point => { const [x, z] = park(u, v); return [x, y(x, z) + h, -z]; };
-  // Roses along the lawn. OpenStreetMap has the right-hand bed; the left one is taken to mirror it.
-  const bed = (u0: number, u1: number, v0: number, v1: number): void => { for (let v = v0, step = 4; v < v1 - 0.1; v += step) { const e = Math.min(v1, v + step); b.quad('decal', at(u0, v, 0.14), at(u1, v, 0.14), at(u1, e, 0.14), at(u0, e, 0.14), '#ffffff', [DECAL.roses[0], DECAL.roses[1], DECAL.roses[2], DECAL.roses[3]]); } };
-  bed(13.2, 15.6, 47, 169); bed(-19.6, -17.2, 47, 169);
-  for (const [u0, u1] of [[-30, -15], [10, 26]]) for (const [v0, v1] of [[334, 346], [350, 362], [365, 377], [381, 394]]) for (let v = v0 + 0.5; v < v1 - 1; v += 3) bed(u0 + 1, u1 - 1, v, v + 1.7);
-  // Parapets of granite, following the roadway, with the arches' walls down to the water.
-  const { v0, v1, left, right } = BRIDGE, posts = 10, step = (v1 - v0) / posts;
-  for (const [side, u] of [[-1, left], [1, right]] as const) {
-    const a = u - side * 0.45, c = u + side * 0.45;
-    for (let i = 0; i < 20; i++) {
-      const p = v0 + (i * (v1 - v0)) / 20, q = v0 + ((i + 1) * (v1 - v0)) / 20, h = 1.05, P = (w: number, v: number, t: number): Point => at(w, v, t), road = (w: number, v: number, t: number): Point => { const s = at(a, v, t), [x, z] = park(w, v); return [x, s[1], -z]; };
-      const [near, far] = side > 0 ? [p, q] : [q, p];
-      b.quad('stone', P(a, near, -0.3), P(a, far, -0.3), P(a, far, h), P(a, near, h), GRANITE, [0, 0, 1.3, 0.3], 0.92); // towards the roadway
-      b.quad('stone', road(c, far, -5), road(c, near, -5), road(c, near, h), road(c, far, h), GRANITE, [0, 0, 1.3, 1.5], 0.85);
-      b.quad('top', road(a, near, h), road(a, far, h), road(c, far, h), road(c, near, h), '#c4c1b9', PLAIN);
-    }
-    for (let i = 0; i <= posts; i++) {
-      const v = v0 + i * step, [x, w] = spot(u, v), g = at(a, v, 0)[1]; // a lamp on every post, and three statues between two of them
-      lamp(things, x, w, g); if (i === posts) break;
-      for (const k of [0.25, 0.5, 0.75]) { const [sx, sw] = spot(u, v + k * step); b.box('stone', [sx - 0.5, sw - 0.5, sx + 0.5, sw + 0.5], g - 1, at(a, v + k * step, 0)[1] + 1.35, GRANITE, 0.96); shapeOf(things, sx, at(a, v + k * step, 0)[1] + 1.35, sw, i * 3 + k * 4 + side * 40); }
-    }
-    for (let i = 0; i < 5; i++) { const p = v0 + i * 20, e = [spot(a, p), spot(c, p), spot(c, p + 20), spot(a, p + 20)]; b.prism(side > 0 ? e : [...e].reverse(), at(u, p + 10, 0)[1] - 3, at(u, p + 10, 0)[1] + 1.4); }
-  }
-}
-
-/** Square granite pillar with a tall iron lantern. */
-function lamp(b: Works, x: number, w: number, g: number): void {
-  lamps.add(x, g + 3.1, -w, { power: 0.7 });
-  b.box('stone', [x - 0.6, w - 0.6, x + 0.6, w + 0.6], g - 1, g + 2.1, GRANITE); b.box('stone', [x - 0.72, w - 0.72, x + 0.72, w + 0.72], g + 2.1, g + 2.3, '#c4c1b9');
-  for (const [du, dv] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) b.panel('decal', { u: x - du * 0.42 + dv * 0.42, v: w - dv * 0.42 - du * 0.42, du, dv, len: 0.84 }, 0, 0.84, g + 2.3, g + 3.9, 0, '#ffffff', 1, DECAL.lamp);
-  b.box('stone', [x - 0.5, w - 0.5, x + 0.5, w + 0.5], g + 3.9, g + 4.05, IRON); b.lathe('stone', [x, w], [[0.5, g + 4.05], [0.02, g + 4.5]], IRON, 4);
-}
-/** A statue as it looks from the gate: a dark upright shape, alone or with another beside it. */
-function shapeOf(b: Works, x: number, y: number, w: number, n: number): void {
-  const two = noise(n) > 0.6, tall = 1.75 + noise(n + 0.3) * 0.35;
-  for (const s of two ? [-0.28, 0.28] : [0]) {
-    const h = tall * (two && s > 0 ? 0.86 : 1), lean = (noise(n + 0.7) - 0.5) * 0.3 - s * 0.4; b.tube([{ p: [x + s, y, w], r: 0.2 }, { p: [x + s + lean * 0.4, y + h * 0.5, w], r: 0.19 }, { p: [x + s + lean, y + h * 0.82, w], r: 0.23, r2: 0.16 }, { p: [x + s + lean, y + h * 0.88, w], r: 0.08 }], '#3f4a44', 6);
-    b.egg([x + s + lean, y + h * 0.95, w], [0.12, 0.15, 0.12], '#3f4a44', 0, 6);
-  }
-  const a = noise(n + 0.1) * 1.2; b.tube([{ p: [x, y + tall * 0.78, w], r: 0.07 }, { p: [x + 0.45, y + tall * (0.6 + a * 0.4), w + 0.1], r: 0.05 }], '#3f4a44', 4);
 }

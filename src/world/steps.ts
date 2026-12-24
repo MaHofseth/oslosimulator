@@ -26,9 +26,19 @@ const put = (o: Flight | Landing): void => {
 };
 for (const o of [...FLIGHTS, ...LANDINGS]) put(o);
 
-/** Adds flights of steps to stand on. The same flight, made again, is added once. */
-export function lay(flights: readonly Flight[]): void {
+/** Adds flights of steps to stand on, and floors (CLEAN2). The same flight or floor, made again, is added once. */
+export function lay(flights: readonly Flight[], landings: readonly Landing[] = []): void {
   for (const f of flights) { const k = corners(f).map((v) => v.toFixed(1)).join(); if (!known.has(k)) { known.add(k); put(f); } }
+  for (const l of landings) { const k = `${l.y.toFixed(2)}:${l.p.map((v) => v.toFixed(1)).join()}`; if (!known.has(k)) { known.add(k); put(l); } }
+}
+
+/** CLEAN2: flights and floors drawn in a model's own frame, where u, v stands at u, -v, as the model is placed at x, z and turned. */
+export function placed(at: { x: number; z: number; turn: number }, flights: readonly Flight[], landings: readonly Landing[] = []): { flights: Flight[]; landings: Landing[] } {
+  const c = Math.cos(at.turn), s = Math.sin(at.turn), to = ([u, v]: Spot2): Spot2 => [at.x + u * c - v * s, at.z - u * s - v * c];
+  return {
+    flights: flights.map((f) => ({ ...f, foot: [to(f.foot[0]), to(f.foot[1])], head: [to(f.head[0]), to(f.head[1])] })),
+    landings: landings.map((l) => ({ y: l.y, p: Array.from({ length: l.p.length / 2 }, (_, i) => to([l.p[i * 2], l.p[i * 2 + 1]])).flat() })),
+  };
 }
 
 /** How far up from foot to head a place lies on a flight, 0 to 1, or nothing if it is not on it. */

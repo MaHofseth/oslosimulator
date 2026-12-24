@@ -13,7 +13,7 @@ const G = 9.81, STEP = 0.25;
 export const JOINTS = [0, ...SL18.pivots, SL18.length], AXLES = SL18.axles.map(([, d]) => d);
 export const LOOSE = { accel: 8, power: 160, top: 150 / 3.6, reverse: 50 / 3.6, brake: 15, /** Sideways in a bend, m/s2: about 2.4 g. */ side: 24, radius: 10, /** Most a hinge bends. */ hinge: 0.85 };
 /** What the weather leaves of that. Enough to notice, never enough to be stuck or helpless. */
-const HOLD: Record<Weather, number> = { clear: 1, rain: 0.88, snow: 0.72 };
+export const HOLD: Record<Weather, number> = { clear: 1, rain: 0.88, snow: 0.72 };
 const HALF = 1.3, NOSE = 1.2, SHORE = 0.25; // metres: half its width, how far in from an end it touches things, and where the fjord begins
 const HOP = 0.55; // seconds in the air on leaving the rails, one section after the other
 const turned = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v: number, most: number) => Math.max(-most, Math.min(most, v));
@@ -137,7 +137,7 @@ export class Loose {
     // It sticks to the street far better than any wheels could, and the steering answers at once.
     const most = Math.min(1 / LOOSE.radius, (LOOSE.side * hold * (drifts ? 1.4 : 1)) / Math.max(1, v * v)), want = this.steer * most;
     this.bend += clamp(want - this.bend, (dt * (want * this.bend < 0 || !want ? 9 : 5)) / LOOSE.radius);
-    this.slide += (-Math.sign(this.bend) * Math.min(1, Math.abs(this.bend) / most) * (drifts ? 9 : fast > 4 ? (1 - hold) * 6 : 0) - this.slide) * Math.min(1, dt * 6);
+    this.slide += (-Math.sign(this.bend) * Math.min(1, Math.abs(this.bend) / most) * (drifts ? 9 : fast > 4 ? (1 - hold) * 2.5 : 0) - this.slide) * Math.min(1, dt * 6);
     if (this.v) this.drive(this.v * dt, dt);
   }
 

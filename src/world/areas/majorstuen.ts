@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afar } from '../../reach';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
 import { atDusk } from '../../shade/dark';
@@ -16,7 +17,7 @@ import { Works, type Material, type Plan } from './karljohan/kit';
 import { Strollers, type Passing } from './karljohansgate/crowd';
 import { corners } from './karljohansgate/houses';
 import { sets } from './karljohansgate/street';
-import { windows } from './karljohansgate/textures';
+import { SHOWN, windows } from './karljohansgate/textures';
 import { eaves, house, outline, plain, survey, type Built, type House as Any } from './lokka/houses';
 import { dressTables } from './lokka/street';
 import { LAWN, squares, station, type Height } from './majorstuen/ground';
@@ -37,7 +38,7 @@ const LAYERS: Layer[] = ['brick', 'yellow', 'stone', 'glass', 'decal', 'top'];
 /** Work for one frame in milliseconds: a little while the square is still far away, more once it is close. */
 const FAR_WORK = 5, NEAR_WORK = 45, NEAR = 420, MIDDLE = { x: -700, z: -1200, r: 190 };
 /** How much of a spot is lit in the evening, as in the centre (sentrum.ts): panes, and in the shops the goods themselves. */
-const PANE = `mix(smoothstep(.14, .34, (diffuseColor.b - diffuseColor.r) / (diffuseColor.b + .02)), dot(diffuseColor.rgb, vec3(.5)), step(.21875, 1. - vMapUv.y) * step(1. - vMapUv.y, mix(.46875, .71875, step(vMapUv.x, .5))))`;
+const PANE = `mix(smoothstep(.14, .34, (diffuseColor.b - diffuseColor.r) / (diffuseColor.b + .02)), dot(diffuseColor.rgb, vec3(.5)), ${SHOWN})`;
 const ALWAYS: readonly Weather[] = ['clear', 'rain', 'snow'];
 /** Which houses are drawn together, as one sees them from the same places. */
 const ROWS: readonly (readonly number[])[] = [[128799197, 128799175, 128799196, 128799204], [115920949, 115920947, 115920948, 115920952, 115920943, 115920944], [108956001, 108955995, 108955991], [109816448], [116049684, 116049680, 116049685, 129247488, 129247501]];
@@ -51,8 +52,8 @@ function skin(kind: Paving): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (s, r) => { make.call(m, s, r); s.fragmentShader = s.fragmentShader.replace('diffuseColor.rgb *= face;', 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.), white) * face;'); if (kind === LAWN) s.fragmentShader = s.fragmentShader.replace('* step(.5, wet);', '* 0.;'); }; // and no water stands in grass
   m.customProgramCacheKey = () => `${key} ${kind === LAWN ? 'lawn' : 'tinted'}`; return m;
 }
-/** How much of the station somebody at (x, y, z) cannot see, see `Part`: Majorstuhuset stands before it, and past its corner one sees the roofs but not down to the tracks. */
-export function hidden(x: number, y: number, z: number): 0 | 1 | 2 { const [s, d] = toStation(x, z); return y > 56 || s > -42 || d < -75 ? 0 : d < 8 ? 1 : 2; }
+/** How much of the station somebody at (x, y, z) cannot see, see `Part`: Majorstuhuset stands before it, and past its corner one sees the roofs but not down to the tracks. Down in the tunnel, under the streets, one looks out along the tracks at all of it. */
+export function hidden(x: number, y: number, z: number): 0 | 1 | 2 { const [s, d] = toStation(x, z); return y > 56 || y < 49.9 || s > -42 || d < -75 ? 0 : d < 8 ? 1 : 2; }
 /** Every house of the kit with its place on the map, landmark `mj-<id>`. */
 export function lots(net: NetworkData): Lot[] {
   const places = new Map((net.landmarks ?? []).map((l) => [l.id, l]));
@@ -197,7 +198,7 @@ export class Majorstuen implements Area {
   async finish(): Promise<void> { if (!this.started) await this.start(); if (this.work) while (this.toil(1e6)); }
 
   update(camera: THREE.Vector3, dt = 0, passing?: readonly Passing[]): void {
-    const away = Math.hypot(camera.x - MIDDLE.x, camera.z - MIDDLE.z) - MIDDLE.r, sight = SIGHT[this.weather];
+    const away = Math.hypot(camera.x - MIDDLE.x, camera.z - MIDDLE.z) - MIDDLE.r, sight = afar(SIGHT[this.weather]);
     if (away > sight + 120) { this.group.visible = false; return; }
     this.group.visible = true;
     if (!this.started) void this.start();

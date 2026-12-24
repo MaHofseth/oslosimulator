@@ -1,4 +1,5 @@
 import { frame, type Face, type Opening } from '../../landmarks/builder';
+import { over } from '../majorstuen/houses';
 import { PLAIN, walls, type Plan } from '../../jernbanetorget/kit';
 import { corners, Model, type Placed, type Site } from './model';
 import { PANE } from './textures';
@@ -13,20 +14,27 @@ const YELLOW = '#f0cf74', RED = '#e56a4e', STONE = '#8f8b84', COPPER = '#82a596'
 const WING = 16, BLOCK = 22.6, BOX = 21.15;
 const EAST: Plan = [[0.3, 0], [28.5, 0], [28.5, 17.5], [0.3, 17.6]], TALL: Plan = [[-28, -0.25], [0.3, -0.25], [0.3, 17.9], [-28, 17.9]];
 
+/** The foot of a wall from x0 to x1, `off` metres before it: in the ground, but over the metro's two tunnels under the house no lower than their roofs. */
+type Foot = (w: Face, x0: number, x1: number, off?: number) => number;
+
 export function majorstuhuset(site: Site): Placed {
-  const b = new Model(), f = frame(site.p, 142), door = [9.6, 19.2] as const;
-  for (const [i, w] of walls(EAST).entries()) wing(b, w, WING, i ? undefined : door);
+  const b = new Model(), f = frame(site.p, 142), door = [9.6, 19.2] as const, c = Math.cos(f.turn), s = Math.sin(f.turn);
+  const foot: Foot = (w, x0, x1, off = 0) => {
+    const u = w.u + w.du * x0 + w.dv * off, v = w.v + w.dv * x0 - w.du * off;
+    return Math.max(DEEP, over({ ...w, u: f.x + u * c - v * s, v: u * s + v * c - f.z, du: w.du * c - w.dv * s, dv: w.du * s + w.dv * c, len: x1 - x0 }));
+  };
+  for (const [i, w] of walls(EAST).entries()) wing(b, w, WING, foot, i ? undefined : door);
   eaves(b, EAST, WING);
   // Station entrance: an open hall three bays wide behind pillars, under a flat canopy.
   const front = walls(EAST)[0];
-  b.panel('stone', front, ...door, DEEP, at(5.9), -2.6, '#2a2725', 1, PLAIN);
+  for (let x = door[0]; x < door[1] - 0.1; x += 1.2) b.panel('stone', front, x, x + 1.2, foot(front, x, x + 1.2, -2.6), at(5.9), -2.6, '#2a2725', 1, PLAIN);
   for (let i = 0; i < 3; i++) b.panel('glass', front, door[0] + 0.5 + i * 3, door[0] + 3.1 + i * 3, at(0), at(4.6), -2.5, '#ffffff', 0.9, PANE.shop);
-  for (let i = 0; i < 4; i++) b.slab('stone', front, door[0] - 0.3 + i * 3.2, door[0] + 0.3 + i * 3.2, DEEP, at(5.9), -0.5, 0.15, STONE);
+  for (let i = 0; i < 4; i++) b.slab('stone', front, door[0] - 0.3 + i * 3.2, door[0] + 0.3 + i * 3.2, foot(front, door[0] - 0.3 + i * 3.2, door[0] + 0.3 + i * 3.2), at(5.9), -0.5, 0.15, STONE);
   b.slab('stone', front, door[0] - 0.9, door[1] + 0.9, at(5.5), at(5.95), -2.6, 2.1, '#c9c5bb');
 
   // West wing, as a front as high as the box behind it.
   const west = corners([-48, -0.2, -28, 9]);
-  walls(west).forEach((w, i) => { if (i === 0 || i === 3) wing(b, w, BOX); });
+  walls(west).forEach((w, i) => { if (i === 0 || i === 3) wing(b, w, BOX, foot); });
   eaves(b, west, BOX);
 
   // Red block: shops, six rows of seven windows with grey surrounds, and a copper mansard with dormers.
@@ -36,12 +44,12 @@ export function majorstuhuset(site: Site): Placed {
     b.wall('stone', w, 0, w.len, at(4.1), at(BLOCK), RED, open);
     for (let i = 0; i < n; i++) b.slab('stone', w, pad + (i + 0.5) * step - 1.05, pad + (i + 0.5) * step + 1.05, at(21.55), at(21.75), 0, 0.12, STONE, 1, false);
     b.slab('stone', w, 0, w.len, at(18.65), at(18.85), 0, 0.12, '#c95a42');
-    shops(b, w, 0, w.len);
+    shops(b, w, 0, w.len, foot);
     b.slab('stone', w, -0.4, w.len + 0.4, at(BLOCK), at(BLOCK + 0.45), -0.4, 0.75, STONE);
   }
-  const foot = TALL, head: Plan = [[-26.6, 1.2], [-1.1, 1.2], [-1.1, 16.5], [-26.6, 16.5]], Y0 = at(BLOCK + 0.45), Y1 = at(BLOCK + 3.5);
-  foot.forEach((p, i) => { const j = (i + 1) % 4, q = foot[j]; b.quad('stone', [p[0], Y0, p[1]], [q[0], Y0, q[1]], [head[j][0], Y1, head[j][1]], [head[i][0], Y1, head[i][1]], COPPER, PLAIN); });
-  for (const w of walls(foot)) {
+  const base = TALL, head: Plan = [[-26.6, 1.2], [-1.1, 1.2], [-1.1, 16.5], [-26.6, 16.5]], Y0 = at(BLOCK + 0.45), Y1 = at(BLOCK + 3.5);
+  base.forEach((p, i) => { const j = (i + 1) % 4, q = base[j]; b.quad('stone', [p[0], Y0, p[1]], [q[0], Y0, q[1]], [head[j][0], Y1, head[j][1]], [head[i][0], Y1, head[i][1]], COPPER, PLAIN); });
+  for (const w of walls(base)) {
     const n = Math.round(w.len / 3.9), step = (w.len - 2.8) / n;
     for (let i = 0; i < n; i++) { const x = 1.4 + (i + 0.5) * step; b.slab('stone', w, x - 0.85, x + 0.85, Y0, at(BLOCK + 2.6), -1.3, -0.1, COPPER); b.panel('glass', w, x - 0.7, x + 0.7, at(BLOCK + 0.8), at(BLOCK + 2.4), -0.06, '#ffffff', 1, PANE.dormer); }
     for (let x = 1.7; x < w.len - 1.5; x += 1.1) b.rod(b.at(w, x, Y0, 0), b.at(w, x, Y1, -1.4), 0.035, '#6f9484');
@@ -54,7 +62,7 @@ export function majorstuhuset(site: Site): Placed {
 }
 
 /** Yellow front: shops, three rows of windows and a row of small ones under the eaves, stretched to the height given. */
-function wing(b: Model, w: Face, height: number, gap?: readonly [number, number]): void {
+function wing(b: Model, w: Face, height: number, foot: Foot, gap?: readonly [number, number]): void {
   const n = Math.max(1, Math.round(w.len / 3.1)), step = w.len / n, up = (h: number) => at((h * height) / WING), open: Opening[] = [];
   for (let i = 0; i < n; i++) {
     const x = (i + 0.5) * step;
@@ -62,13 +70,15 @@ function wing(b: Model, w: Face, height: number, gap?: readonly [number, number]
     for (const d of [-0.45, 0.45]) open.push({ x: x + d, w: 0.6, y0: up(14.85), y1: up(15.35), depth: 0.15, fill: PANE.slim });
     b.slab('stone', w, x - 0.95, x + 0.95, up(8.85), up(9.05), 0, 0.12, STONE); b.slab('stone', w, x - 0.95, x + 0.95, up(11.95), up(12.15), 0, 0.12, STONE);
   }
-  if (gap) { open.push({ x: (gap[0] + gap[1]) / 2, w: gap[1] - gap[0], y0: at(4.1), y1: at(5.9), depth: 2.6 }); shops(b, w, 0, gap[0]); shops(b, w, gap[1], w.len); } else shops(b, w, 0, w.len);
+  if (gap) { open.push({ x: (gap[0] + gap[1]) / 2, w: gap[1] - gap[0], y0: at(4.1), y1: at(5.9), depth: 2.6 }); shops(b, w, 0, gap[0], foot); shops(b, w, gap[1], w.len, foot); } else shops(b, w, 0, w.len, foot);
   b.wall('stone', w, 0, w.len, at(4.1), up(WING), YELLOW, open);
   b.slab('stone', w, 0, w.len, up(14.45), up(14.65), 0, 0.14, STONE);
 }
 
-function shops(b: Model, w: Face, x0: number, x1: number): void {
-  b.panel('stone', w, x0, x1, DEEP, at(0.35), 0, '#6f6b66', 1, PLAIN);
+function shops(b: Model, w: Face, x0: number, x1: number, foot: Foot): void {
+  // The plinth goes down into the ground, piece by piece, where no tunnel is under it.
+  const n = Math.max(1, Math.ceil(x1 - x0)), cut = (k: number): number => x0 + ((x1 - x0) * k) / n;
+  for (let k = 0, from = 0; k < n; k++) { const low = foot(w, cut(k), cut(k + 1)); if (k + 1 < n && foot(w, cut(k + 1), cut(k + 2)) === low) continue; b.panel('stone', w, cut(from), cut(k + 1), low, at(0.35), 0, '#6f6b66', 1, PLAIN); from = k + 1; }
   b.bays(w, x0, x1, at(0.35), at(4.1), 3.2, PANE.shop, 0);
   b.slab('stone', w, x0, x1, at(4.0), at(4.45), 0, 0.3, '#5c5852');
 }

@@ -13,19 +13,18 @@ import type { Built, Model } from '../kinds';
 import type { Lamps } from '../lights';
 import { Mesher, at } from '../mesh';
 import { SIGN } from '../signs';
-import { bellows, decal, dot, face, finish, leaf, model, parts, poles, wall, widthAt, type Parts, type Skin } from '../old/body';
-import { SEAT_DEPTH, type Seat } from '../plan';
-import { indoors } from '../../shade/dark';
+import { bellows, decal, dot, face, finish, saloonOf, leaf, model, parts, wall, widthAt, WIDE, type Inside as Room, type Parts, type Skin } from '../old/body';
+import { inCab } from '../old/shell';
 import { sl18 } from '../sl18';
 import { cabShell } from './cab';
 import { DESK } from './desk';
 import { BAND, BESIDE, CAB_WALL, CAP, CENTRE, CHIN, DISPLAY, DOOR, HEAD, LAMP, MARKER, MASK, NOSE, PANE, ROOF, ROWS, SCREEN, SIDE, SILL, SKIRT, STRIP, WEDGE, slant } from './nose';
 import { SUN } from './layout';
-import { AXLE, BOGIES, CAB, CEILING, DOORS, FLOOR, HALF, LENGTH, MX3000, SECTIONS } from './plan';
+import { C as IN, collar, grain, LAMPS as LIGHTS, round, saloon, WALL } from './room';
+import { AXLE, BOGIES, CEILING, DOORS, HALF, LENGTH, LENGTH6, MX3000, MX6, SECTIONS } from './plan';
 
 const C = {
-  glass: '#0f1316', rubber: '#121415', doorIn: '#d9d3c2', lamp: '#e9ecec', lens: '#fbf7e6', under: '#2a2d30', wheel: '#55595c', shoe: '#6f6a5c',
-  wall: '#e9eae6', low: '#d6d8d4', ceiling: '#eef0ee', floor: '#6c7072', edge: '#e2b81c', cloth: '#3a404c', shell: '#b9bdc0',
+  glass: '#0f1316', rubber: '#121415', doorIn: '#d8cba9', lamp: '#e9ecec', lens: '#fbf7e6', under: '#2a2d30', wheel: '#55595c', shoe: '#6f6a5c',
 };
 const RUTER = {
   body: '#aaafb2', roof: '#909598', band: '#5d6368', door: '#686e73', skirt: '#4b5054', cap: '#e4e6e5', mask: '#474d53', outline: '#1d2023', housing: '#d2d6d8',
@@ -107,27 +106,15 @@ function section(i: 0 | 1, K: Coat): Parts {
       if (glass.some((g) => inside(d, g)) && inside(y, PANE)) return 'glass';
       return outside(K, y);
     },
-    lining: (_, y) => (y < FLOOR - 0.05 || y > CEILING ? undefined : y < PANE[0] ? C.low : C.wall),
+    lining: () => undefined, // the saloon has walls of its own (room.ts)
   });
   // In a curve the ends of a car swing out over a platform at the height of the trams': there the skirt draws in. Not the shoes.
   const long = (to - from) / 2;
   if (!i) end(p, at(0, 0, z(0)), K);
   p.paint.bend((v) => { if (v.y > 0.19 && v.y < CHIN) v.x = Math.sign(v.x) * Math.min(Math.abs(v.x), narrow(long - Math.abs(v.z))); });
 
-  // Inside: the floor, level through the doorways as at the metro's high platforms (steps down showed below the doors from
-  // outside); the ceiling, with a line of light along each side.
-  const start = i ? from : CAB, n = new THREE.Vector3(0, 1, 0), level = (x0: number, x1: number, a: number, b: number, y: number, hex: string) => { for (const q of [[x0, a], [x0, b], [x1, b], [x0, a], [x1, b], [x1, a]]) p.lit.vertex(new THREE.Vector3(q[0], y, z(q[1])), n, hex); };
-  level(-(HALF - 0.06), HALF - 0.06, start, to, FLOOR, C.floor);
-  p.lit.box(HALF * 2 - 0.14, 0.03, to - start, C.ceiling, 0, CEILING + 0.015, z((start + to) / 2));
-  for (const s of [1, -1]) p.lit.box(0.16, 0.03, to - start - 0.6, '#ffffff', s * 0.7, CEILING - 0.015, z((start + to) / 2)).box(0.04, 0.2, to - start - 0.4, '#d2d5d3', s * 0.95, CEILING - 0.1, z((start + to) / 2));
-  for (const s of MX3000.seats) if (s.section === i && Math.abs(s.x) > 0.9) pair(p.lit, s);
-  poles(p.lit, MX3000, i, CEILING);
-  for (const { d, leaf } of doors) for (const s of [1, -1]) {
-    // A glass screen at the end of the seats by each door, and a yellow line along the threshold.
-    for (const e of [-1, 1]) p.lit.box(0.95, 0.85, 0.025, '#aeb7bb', s * 0.98, FLOOR + 0.75, z(d + e * (leaf + 0.16)));
-    p.lit.box(0.06, 0.012, leaf * 2, C.edge, s * (HALF - 0.05), FLOOR + 0.006, z(d)).box(0.14, 0.08, leaf * 2 + 0.1, C.low, s * (HALF - 0.1), HEAD + 0.03, z(d));
-  }
-  if (!i) p.lit.box(HALF * 2 - 0.1, CEILING - FLOOR, 0.05, C.wall, 0, (CEILING + FLOOR) / 2, z(CAB)).box(0.66, 1.95, 0.012, '#8d9295', 0, FLOOR + 0.98, z(CAB) + 0.03); // the back of the cab, and its door
+  // Inside: see room.ts. The floor is level through the doorways as at the metro's high platforms (steps down showed below the doors from outside).
+  saloon(p, i);
 
   // Underneath: bogies with their shoes, and boxes of gear between them. On the roof, the covers of the air conditioning.
   for (const b of BOGIES) if (b > from && b < to) bogie(p.paint, z(b), Math.sign(centre - b), K.frame);
@@ -137,12 +124,6 @@ function section(i: 0 | 1, K: Coat): Parts {
   // The side displays, by the first door of an end car.
   if (!i) for (const s of [1, -1]) p.signs.face(0.95, 0.158, at(s * (HALF * widthAt(ROWS, 3.17) + 0.012), 3.17, z(s > 0 ? 6.1 : 5.9), 0, (s * Math.PI) / 2), SIGN.side);
   return p;
-}
-
-/** Two seats side by side as one, hung on the wall: a cushion, a back and the grey shell behind it. Cheaper than two of the old trams'. */
-function pair(lit: Mesher, { x, z, facing }: Seat): void {
-  const mid = Math.sign(x) * 0.86, lean = -facing * 0.12, back = z - facing * 0.22;
-  lit.box(0.94, 0.08, SEAT_DEPTH, C.cloth, mid, FLOOR + 0.45, z).box(0.93, 0.6, 0.06, C.cloth, mid, FLOOR + 0.78, back + facing * 0.012, lean).box(0.94, 0.62, 0.03, C.shell, mid, FLOOR + 0.78, back - facing * 0.026, lean);
 }
 
 /** Wheels, frame and springs of a bogie, and a shoe on either side for the third rail, on the end of the bogie `inwards` of it. */
@@ -174,18 +155,41 @@ export const flash = (): THREE.Matrix4[] => [-1, 1].map((e) => NOSE.frame(e * LA
 
 /** The cab's shell, with less of the sun than the rest. Its colour is the SL18's trim's, which the cab light turns up. */
 let shellMaterial: THREE.MeshStandardMaterial | undefined;
-const inCab = () => (shellMaterial ??= indoors(Object.assign(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), { color: sl18().material.trim.color }), SUN));
+const cabMaterial = () => (shellMaterial ??= inCab(Object.assign(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), { color: sl18().material.trim.color }), DESK, SUN));
+/** For the light in its saloon. */
+const LEAF = { pane: [1.76, 2.9], rim: 0.18 } as const;
+export const ROOM: Room = { ceiling: CEILING, wall: WALL, lamp: (LIGHTS[0] + LIGHTS[1]) / 2, door: LEAF, grain };
+/** The inside of a leaf: black rubber round its pane, with round corners, and on one of the two the round button by the middle. */
+function within(l: ReturnType<typeof leaf>, dir: 1 | -1): ReturnType<typeof leaf> {
+  const a = dir > 0 ? LEAF.rim : LEAF.rim - WIDE, b = a + WIDE - 2 * LEAF.rim, loop = (by: number, r: number) => round(a - by, b + by, LEAF.pane[0] - by, LEAF.pane[1] + by, r), x = HALF - 0.036;
+  collar(l.paint, 1, [[x, loop(-0.022, 0.11)], [x, loop(0.02, 0.13)]], C.rubber); collar(l.paint, 1, [[x, loop(0.02, 0.13)], [x, loop(0.024, 0.01)]], C.doorIn);
+  if (dir > 0) for (const [r, out, hex] of [[0.03, 0.012, C.rubber], [0.024, 0.018, IN.pole]] as const) l.paint.add(new THREE.CylinderGeometry(r, r, out, 14), hex, at(x - out / 2, 2.18, 0.085, 0, 0, Math.PI / 2));
+  return l;
+}
 const made = new Map<Coat, Model>();
 function paint(K: Coat): Model {
   let m = made.get(K);
   if (m) return m;
-  const ends = finish(section(0, K), (z) => z < CAB_WALL - SECTIONS[0].centre), rear: Built = { ...ends, turned: true };
+  const ends = finish(section(0, K), (z) => z < CAB_WALL - SECTIONS[0].centre, undefined, saloonOf(MX3000, 0, ROOM)), rear: Built = { ...ends, turned: true };
   // Doors with a tall narrow window in each leaf, in the grey of the band.
-  const door = { sill: SILL + 0.01, head: HEAD - 0.01, pane: [1.72, 2.9] as const, rim: 0.25, hex: K.door, edge: C.rubber, inner: C.doorIn };
+  const door = { sill: SILL + 0.01, head: HEAD - 0.01, ...LEAF, hex: K.door, edge: C.rubber, inner: C.doorIn };
   // Wide gangways between the cars, in the body's own grey.
-  const folds = bellows(MX3000, SIDE.filter(([y]) => y > SKIRT - 0.05), CEILING, { fold: K.fold, groove: K.groove, floor: C.floor }, 7);
-  m = model([ends, finish(section(1, K)), rear], folds, [leaf(-1, ROWS, HALF, door), leaf(1, ROWS, HALF, door)], cabShell(DESK));
-  made.set(K, m = { ...m, material: { ...m.material, trim: inCab() } });
+  const folds = bellows(MX3000, SIDE.filter(([y]) => y > SKIRT - 0.05), CEILING, { fold: K.fold, groove: K.groove, floor: IN.floor }, 7);
+  m = model([ends, finish(section(1, K), undefined, undefined, saloonOf(MX3000, 1, ROOM)), rear], folds, [within(leaf(-1, ROWS, HALF, door), -1), within(leaf(1, ROWS, HALF, door), 1)], cabShell(DESK));
+  made.set(K, m = { ...m, material: { ...m.material, trim: cabMaterial() } });
   return m;
 }
 export const build = (): Model => paint(RUTER);
+
+/** Two units coupled: the same three cars twice, cab to cab in the middle, and the gangways only within each unit. */
+const coupled = new Map<Coat, Model>();
+export function build6(): Model {
+  let m = coupled.get(RUTER);
+  if (m) return m;
+  const one = paint(RUTER), folds = bellows(MX6, SIDE.filter(([y]) => y > SKIRT - 0.05), CEILING, { fold: RUTER.fold, groove: RUTER.groove, floor: IN.floor }, 7);
+  coupled.set(RUTER, m = { ...one, parts: [...one.parts, ...one.parts], bellows: folds });
+  return m;
+}
+/** The six cars' lamps: those at the back are on the last car of the second unit. */
+const REAR6 = at(0, 0, LENGTH6, 0, Math.PI);
+export const LAMPS6: Lamps = { ...LAMPS, brake: [[5, (m) => wedges(m, REAR6, '#ff2a1c', 0.016, true)]] };

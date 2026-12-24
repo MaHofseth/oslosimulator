@@ -5,7 +5,8 @@ import { Works } from '../src/world/areas/karljohan/kit';
 import { corners, inside } from '../src/world/areas/karljohansgate/houses';
 import { HOMES, Town, eaves, home } from '../src/world/areas/frogner/houses';
 import { away, park, rails } from '../src/world/areas/frogner/line';
-import { BRIDGE, SOLLI, SPECIAL, jets, mast } from '../src/world/areas/frogner/places';
+import { BRIDGE } from '../src/world/areas/frognerparken/plan';
+import { SOLLI, SPECIAL, jets, mast } from '../src/world/areas/frogner/places';
 import { NAMES, SIGN } from '../src/world/areas/frogner/textures';
 
 const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8')), tracks = rails(net);

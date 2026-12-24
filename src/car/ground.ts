@@ -32,6 +32,7 @@ export class CityGround implements Ground {
       if (i.kind === 'display' || i.kind === 'portal' || i.kind === 'marker') continue;
       const at = (r: number, q: number) => [i.x + i.nx * r + i.tx * q, i.z + i.nz * r + i.tz * q] as const, long = i.along / 2;
       if (i.walls) for (const [a, b, c, d] of i.walls) this.walls.add(KERBS + i.kind, ...at(a, b), ...at(c, d), i.y, i.y + 2.2); // a house one can walk into
+      else if (i.style === 'open') continue; // a roof on posts
       else if (i.kind === 'shelter') this.walls.add(KERBS + i.kind, ...at(i.wall ?? i.r, -long), ...at(i.wall ?? i.r, long), i.y, i.y + 2.2);
       else this.walls.add(KERBS + i.kind, ...at(i.r, -long), ...at(i.r, long), i.y, i.y + 2);
     }

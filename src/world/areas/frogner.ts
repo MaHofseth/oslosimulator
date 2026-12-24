@@ -1,4 +1,5 @@
 import { rooms } from '../../shade/rooms';
+import { afar } from '../../reach';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { NetworkData } from '../../map';
@@ -9,10 +10,10 @@ import { Terrain } from '../terrain';
 import type { KarlJohan } from './karljohan';
 import { Works, type Material, type Plan } from './karljohan/kit';
 import { corners } from './karljohansgate/houses';
-import { glass } from './karljohansgate/textures';
+import { windows } from './karljohansgate/textures';
 import { HOMES, Town, eaves, home, type Home, type Near } from './frogner/houses';
-import { away, park, rails } from './frogner/line';
-import { SOLLI, SPECIAL, axis, solli } from './frogner/places';
+import { away, rails } from './frogner/line';
+import { SOLLI, SPECIAL, solli } from './frogner/places';
 import { decals } from './frogner/textures';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, SMALL = 280, FINE = 110;
@@ -25,7 +26,7 @@ type Place = NonNullable<NetworkData['landmarks']>[number];
 
 /**
  * Frogner, along lines 12, 13, 15 and 19: Solli plass with its fountain, the houses on Frognerveien up to Frogner plass,
- * and the bridge behind the gate of the Vigeland park (the gate and the Monolith are in vestbanen/vigeland.ts).
+ * up to the gate of the Vigeland park (vestbanen/vigeland.ts). The park behind it is in frognerparken.ts.
  * Only the walls are there from the start. The rest is made bit by bit when the camera comes near.
  */
 export class Frogner implements Area {
@@ -33,7 +34,7 @@ export class Frogner implements Area {
   readonly solids: THREE.Mesh[] = [];
   private readonly parts: { group: THREE.Object3D; sphere: THREE.Sphere; sight: number; when: readonly Weather[] }[] = [];
   private readonly tops: THREE.Mesh[] = [];
-  private readonly things: THREE.Mesh; // walls of statues and the bridge, filled in when they are made
+  private readonly things: THREE.Mesh; // walls of statues, filled in when they are made
   private readonly homes: { h: Home; l: Place; group: number; outline: Plan }[];
   private readonly sites: THREE.Vector2[];
   private readonly tracks: ReturnType<typeof rails>;
@@ -52,7 +53,7 @@ export class Frogner implements Area {
       const outline = corners(l.p), n = outline.length, x = outline.reduce((a, p) => a + p[0], 0) / n, z = -outline.reduce((a, p) => a + p[1], 0) / n, far = GROUPS.map(([a, c]) => Math.hypot(a - x, c - z));
       return [{ h, l, group: far.indexOf(Math.min(...far)), outline }];
     });
-    this.sites = [...GROUPS.map(([x, z]) => new THREE.Vector2(x, z)), new THREE.Vector2(...park(0, 80)), new THREE.Vector2(...park(0, 250))];
+    this.sites = [...GROUPS.map(([x, z]) => new THREE.Vector2(x, z))];
     const solid = (g: THREE.BufferGeometry): THREE.Mesh => { const m = new THREE.Mesh(g); m.updateMatrixWorld(); this.solids.push(m); return m; };
     GROUPS.forEach((_, i) => { const b = new Works(); for (const { h, l, group, outline } of this.homes) if (group === i) b.prism(outline, l.y - 3, l.y + eaves(h)); if (b.solid.length) solid(b.collider()); });
     // Out of everybody's reach until there is something to bump into.
@@ -63,7 +64,6 @@ export class Frogner implements Area {
     this.started = true;
     const terrain = new Terrain(this.net, import.meta.env.BASE_URL), keys = new Set<string>(), want = (x: number, z: number): void => { for (const a of [-30, 30]) for (const c of [-30, 30]) keys.add(`${Math.floor((x + a) / terrain.size)}_${Math.floor((z + c) / terrain.size)}`); };
     for (const { l } of this.homes) want(l.p[0], l.p[1]);
-    for (let v = 40; v < 400; v += 50) want(...park(0, v));
     want(SOLLI.basin.x, SOLLI.basin.z); want(...SOLLI.key);
     try { await Promise.all([...keys].map((k) => terrain.load(k))); } catch { this.started = false; return; } // tried again on the next frame
     this.work = this.build(terrain);
@@ -71,7 +71,7 @@ export class Frogner implements Area {
 
   private *build(terrain: Terrain): Generator<void> {
     const y = (x: number, z: number): number => terrain.height(x, z) ?? 0, make = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
-    const panes = glass(); yield;
+    const panes = windows(); yield;
     this.mat = {
       ...this.square.mat, glass: rooms(make({ map: panes, roughness: 0.3 })),
       decal: make({ map: decals(), transparent: true, alphaTest: 0.04, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
@@ -89,11 +89,9 @@ export class Frogner implements Area {
       }
       if (works.length) { this.draw(works, Infinity); yield; this.draw(fine, FINE, ALWAYS, false); yield; }
     }
-    const square = new Works(), wet = new Works(), bridge = new Works(), small = new Works();
+    const square = new Works(), wet = new Works();
     solli(square, wet, y, this.tracks); this.draw([square], SMALL); this.draw([wet], SMALL, ['clear', 'rain']); yield;
-    axis(bridge, small, y); yield;
-    this.draw([bridge], 600); this.draw([small], 420); yield;
-    const walls = new Works(); walls.solid.push(...square.solid, ...bridge.solid); this.things.geometry = walls.collider();
+    const walls = new Works(); walls.solid.push(...square.solid); this.things.geometry = walls.collider();
   }
 
   /** One mesh per material. */
@@ -128,10 +126,10 @@ export class Frogner implements Area {
 
   update(camera: THREE.Vector3): void {
     let away = Infinity; for (const s of this.sites) away = Math.min(away, Math.hypot(s.x - camera.x, s.y - camera.z) - 80);
-    this.group.visible = away < SIGHT[this.weather] + 120;
+    this.group.visible = away < afar(SIGHT[this.weather]) + 120;
     if (!this.group.visible) return;
     if (!this.started) void this.start();
     if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
-    for (const p of this.parts) p.group.visible = p.when.includes(this.weather) && camera.distanceTo(p.sphere.center) < Math.min(p.sight, SIGHT[this.weather]) + p.sphere.radius;
+    for (const p of this.parts) p.group.visible = p.when.includes(this.weather) && camera.distanceTo(p.sphere.center) < Math.min(p.sight, afar(SIGHT[this.weather])) + p.sphere.radius;
   }
 }

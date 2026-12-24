@@ -63,7 +63,7 @@ const LOOKS = list<Look>({
 });
 export const look = (name: string): Look => LOOKS.get(name) ?? 'steel';
 /** Stops that have shelters although the map has none. */
-export const SHELTERED = new Set(['Gaustadalléen', 'Sinsenterrassen', 'Disen']);
+export const SHELTERED = new Set(['Jar', 'Bekkestua', 'Gaustadalléen', 'Sinsenterrassen', 'Disen']);
 
 /** Where a house wall stands closer to the track than the platform would reach: metres from the track's centreline. */
 export const WALLS: Record<string, number> = { Tinghuset: 3.6, 'Oslo Hospital': 3.85, 'Biermanns gate': 4.4, Rosenborg: 3.3, Stortorvet: 5.2, 'Niels Juels gate': 4.8 };

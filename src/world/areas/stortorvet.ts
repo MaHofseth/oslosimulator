@@ -1,4 +1,5 @@
 import { rooms } from '../../shade/rooms';
+import { afar } from '../../reach';
 import * as THREE from 'three';
 import type { NetworkData } from '../../map';
 import type { Weather } from '../../sim/tram';
@@ -87,6 +88,6 @@ export class Stortorvet implements Area {
   }
 
   update(camera: THREE.Vector3): void {
-    for (const p of this.places) p.group.visible = camera.distanceTo(p.sphere.center) < p.sight + p.sphere.radius;
+    for (const p of this.places) p.group.visible = camera.distanceTo(p.sphere.center) < afar(p.sight) + p.sphere.radius;
   }
 }
