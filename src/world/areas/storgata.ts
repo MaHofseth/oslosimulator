@@ -17,6 +17,7 @@ import { hub } from './storgata/hub';
 import type { Build, Height } from './storgata/kit';
 import { osloCity } from './storgata/oslocity';
 import { signs, skins } from './storgata/textures';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 };
 /** Work for one frame in milliseconds: a little while the houses are still far away, more once they are close. */
@@ -112,6 +113,6 @@ export class Storgata implements Area {
     this.group.visible = this.complete && away < afar(SIGHT[this.weather]);
     if (!this.complete || away > afar(SIGHT[this.weather]) + 120) return;
     if (!this.started) void this.start();
-    if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
+    if (this.work) this.toil(share(away < NEAR ? NEAR_WORK : FAR_WORK));
   }
 }

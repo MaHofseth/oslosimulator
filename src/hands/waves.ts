@@ -15,7 +15,9 @@ export const ELBOW = 0.27, LONG = 0.62;
 export const FINGERS: readonly (readonly [x: number, z: number, r: number, number, number, number])[] = [
   [-0.0285, -0.094, 0.0093, 0.042, 0.025, 0.021], [-0.0085, -0.099, 0.0096, 0.047, 0.029, 0.022], [0.0115, -0.094, 0.0091, 0.043, 0.027, 0.021], [0.029, -0.083, 0.008, 0.034, 0.02, 0.019],
 ];
-const ROOT = [-0.014, -0.009, -0.014], PARTS = [0.045, 0.034, 0.0305], RAD = Math.PI / 180; // of the thumb
+/** Where the thumb begins, and how long its three parts are. */
+export const ROOT = [-0.014, -0.009, -0.014], PARTS = [0.045, 0.034, 0.0305];
+const RAD = Math.PI / 180;
 /**
  * Where all joints are in a pose, as the hand sees it: palm down, fingers along -z, thumb to the left. Four places for each finger and four for the
  * thumb, and then what is square to the plane the thumb bends in.

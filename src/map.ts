@@ -116,6 +116,8 @@ export interface ChunkData {
   /** Whole buildings, in the chunk of their first point. k: 0 home, 1 office/public, 2 shed. */
   buildings: {
     p: number[]; o: number[][]; h: number; k: number; c?: string;
+    /** 1: a garage or a row of them, with doors towards the street. */
+    d?: 1;
     /** Kind of front, see FRONTS in src/world/houses/fronts.ts; without it as size and `k` suggest. */
     f?: number;
     /** Ground floor: 1 without shops, 2 with, else by the place; `gc` is its colour. */
@@ -126,7 +128,7 @@ export interface ChunkData {
     y?: number;
     /** Balconies at every nth bay, their colour, and the compass bearing of the walls that have them. */
     b?: [number, string, number?];
-    /** What stands on the roof: 1 dome, 2 spire, 3 box such as a chimney, 4 gable with steps; then place, width, height, colour, the compass bearing it faces, and metres from the eaves up to its foot. */
+    /** What stands on the roof: 1 dome, 2 spire, 3 box such as a chimney, 4 gable with steps, 5 bay window on a wall (from its foot, below the eaves); then place, width, height, colour, the compass bearing it faces, and metres from the eaves up to its foot. */
     t?: [number, number, number, number, number, string, number?, number?][];
     /** What there is at street level, bay by bay: PIECE in src/world/houses/streetfront.ts, both ends with the street to the left of the way from the first to the second, the colour, the wares, the name, and the colour of an awning. */
     s?: [number, number, number, number, number, string, number?, number?, string?][];
@@ -154,8 +156,8 @@ export interface ChunkData {
     /** Between two parked cars: a place on the side of the traffic, the way along the street with the kerb to its right, and metres to the kerb. */
     bays?: number[];
   };
-  /** w water, g grass or park, f forest, s sports or play, p paved, a a tilled field, m a meadow. */
-  areas: { t: 'w' | 'g' | 'f' | 's' | 'p' | 'a' | 'm'; p: number[]; o: number[][] }[];
+  /** w water, g grass or park, f forest, s sports or play, p paved, a a tilled field, m a meadow, e a golf green. */
+  areas: { t: 'w' | 'g' | 'f' | 's' | 'p' | 'a' | 'm' | 'e'; p: number[]; o: number[][] }[];
   /** Sea polygons clipped to the chunk. */
   sea: number[][];
   trees: number[];
@@ -169,6 +171,14 @@ export interface ChunkData {
    * conifer, and how high in half metres (8, 8, 1 and 7 bits). Where they are known none are made up.
    */
   canopy?: string;
+  /**
+   * The town away from the lines, filled in by tools/city.mjs and read by src/world/plain.ts: houses placed where they stand and streets that are only
+   * painted. Points are decimetres from the chunk's corner, each after the first from the one before.
+   * `c` the colours; `h` a house: kind of front, colour, height to the eaves and rise of the roof in decimetres (below nought if the ridge runs across
+   * the house), `y` as above and 100 more for garages, then its outline; `o` a yard: which house, then its outline; `r` a street (0) or a path (1), its width in decimetres, then its line;
+   * `y` what else is painted on the land: asphalt (0) or the stones of a railway (1), then its outline, or a railway track (2), then its line.
+   */
+  plain?: { c: string[]; h: number[][]; o?: number[][]; r: number[][]; y?: number[][] };
   /** Streams as wide as `w`, which are painted on the land. */
   streams?: { w: number; p: number[] }[];
   /** Hedges between a street and the gardens beside it, so many metres high; or (`k`) 1 a wall, 2 a picket fence, 3 a fence of boards, 4 wire mesh on posts, and what colour it has. */

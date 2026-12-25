@@ -135,7 +135,7 @@ export class Fleet {
         const room = this.room(s);
         r.traffic = { room, wait: (this.clock < trip.at[i] - 4 && !this.pressed.includes(s)) || room < 3 };
       } else if (r.traffic.room < Infinity) r.traffic.room -= tram.v * dt;
-      r.stuck = tram.v === 0 && !tram.doorsOpen && r.traffic.room < 3 ? r.stuck + dt : 0;
+      r.stuck = tram.v === 0 && (!tram.doorsOpen || r.service.boarding <= 0) && r.traffic.room < 3 ? r.stuck + dt : 0;
       autopilot(s, r.traffic);
       s.step(dt);
     }
@@ -206,7 +206,7 @@ export class Fleet {
   private muster(me: Service, eye: Eye, jumped: boolean): void {
     const { runners } = this, away = (x: number, z: number) => Math.hypot(x - eye.x, z - eye.z), seen = (x: number, z: number) => !jumped && away(x, z) < 450 && (eye.sees?.(x, z) ?? true);
     for (let i = runners.length - 1; i >= 0; i--) {
-      const next = runners[i].over > LINGER && !runners[i].leaving ? this.back(runners[i]) : undefined;
+      const next = runners[i].over > LINGER && (!runners[i].leaving || this.round(runners[i])) ? this.back(runners[i]) : undefined;
       if (next) { this.turn(runners[i], next); continue; }
       const r = runners[i], { tram, path } = r.service, p = path.pose(tram.s - tram.type.length / 2), far = away(p.x, p.z), due = r.over ? undefined : this.due(r.trip);
       const unseen = !seen(p.x, p.z), done = r.over > LINGER && unseen, jam = r.stuck > JAM && (unseen || r.stuck > JAM * 3) && this.behindFleet(r, me);
@@ -221,15 +221,38 @@ export class Fleet {
     for (const trip of this.trips) {
       if (trip.key === this.own || this.clock < trip.at[0] - EARLY || this.clock > trip.at[trip.at.length - 1]) continue;
       if (this.finished.has(trip.key) || runners.some((r) => r.trip === trip)) continue;
+      if (!trip.from && runners.some((r) => r.leaving && r.trip.line === trip.line && r.trip.dir !== trip.dir && this.turning(r.trip) && this.back(r) === trip)) continue; // it is on its way round for it
       const due = this.due(trip);
       if (due && away(due.x, due.z) < this.near) this.send(trip, due);
     }
   }
-  /** The next trip back, for one that has come in on the track it leaves by (Sognsvann): nobody else can leave from there while it stands there. */
-  private back({ trip: { line, dir, from, at }, service }: Runner): Trip | undefined {
-    const { dirs } = this.network.data.lines.find((l) => l.id === line)!;
-    if (!dirs[1 - dir] || from + at.length < dirs[dir].stops.length || !this.leaving(line, 1 - dir, service.route.at(-1)!.site.edge)) return undefined;
-    const open = this.trips.filter((t) => t.line === line && t.dir !== dir && !t.from && t.at[0] > this.clock && t.at[0] < this.clock + TURN && t.key !== this.own && !this.finished.has(t.key) && !this.runners.some((r) => r.trip === t));
+  /** The track beyond the last stop of a trip on which it changes ends, if it has one that leads back to where the other way begins (Frognerseteren). */
+  private turning({ line, dir }: Trip): boolean {
+    const key = `${line}/${dir}`, known = this.tails.get(key);
+    if (known !== undefined) return known;
+    const { network } = this, { stops } = network.data, { dirs } = network.data.lines.find((l) => l.id === line)!, last = stops[dirs[dir].stops.at(-1)!], first = dirs[1 - dir] && stops[dirs[1 - dir].stops[0]];
+    const [tail, ...more] = network.exits(last), is = !!tail && !more.length && !!first && first.edge !== last.edge && !network.exits(tail).length
+      && network.exits({ edge: tail.edge, dir: -tail.dir as 1 | -1 }).some((l) => l.edge === first.edge && l.dir === first.dir);
+    this.tails.set(key, is);
+    return is;
+  }
+  private readonly tails = new Map<string, boolean>();
+  /** It has been there, and stands where the other way begins. */
+  private round({ trip, service: { tram, path } }: Runner): boolean {
+    if (tram.v > 0 || !tram.doorsOpen || !this.turning(trip)) return false;
+    const { lines, stops } = this.network.data;
+    return path.locate(tram.s).edge === stops[lines.find((l) => l.id === trip.line)!.dirs[1 - trip.dir].stops[0]].edge;
+  }
+  /** Where it leaves from on its next trip back. */
+  private onward({ trip: { line, dir }, service, leaving }: Runner): StopSite | undefined {
+    const { lines, stops } = this.network.data;
+    return leaving ? stops[lines.find((l) => l.id === line)!.dirs[1 - dir].stops[0]] : this.leaving(line, 1 - dir, service.route.at(-1)!.site.edge);
+  }
+  /** The next trip back, for one that has come in on the track it leaves by (Sognsvann), as nobody else can leave from there while it stands there, or has come round to it. */
+  private back(r: Runner): Trip | undefined {
+    const { trip: { line, dir, from, at } } = r, { dirs } = this.network.data.lines.find((l) => l.id === line)!;
+    if (!dirs[1 - dir] || from + at.length < dirs[dir].stops.length || !this.onward(r)) return undefined;
+    const open = this.trips.filter((t) => t.line === line && t.dir !== dir && !t.from && t.at[0] > this.clock && t.at[0] < this.clock + TURN && t.key !== this.own && !this.finished.has(t.key) && !this.runners.some((o) => o.trip === t));
     return open.length ? open.reduce((a, b) => (b.at[0] < a.at[0] ? b : a)) : undefined;
   }
   /** The platform a way of a line begins at on a certain track, where trains come in on the track they leave by; at the buffers it may be either of two (berths.ts). */
@@ -239,7 +262,7 @@ export class Fleet {
   }
   /** It becomes that trip where it stands, driven from its other end, with the doors open until it leaves. */
   private turn(r: Runner, next: Trip): void {
-    const { tram, path } = r.service, tail = path.locate(tram.s - tram.type.length), s = this.course(next.line, next.dir).stops[0], stop = this.leaving(next.line, next.dir, r.service.route.at(-1)!.site.edge)!;
+    const { tram, path } = r.service, tail = path.locate(tram.s - tram.type.length), s = this.course(next.line, next.dir).stops[0], stop = this.onward(r)!;
     this.remove(r);
     // By the buffers at Bekkestua a short tram is some metres short of the marker it leaves from: it stays where it is.
     const past = tail.edge === stop.edge ? (tail.s - stop.s) * stop.dir : 0, open = tram.doorsOpen, buffers = !this.network.exits({ edge: stop.edge, dir: -stop.dir as 1 | -1 }).length;

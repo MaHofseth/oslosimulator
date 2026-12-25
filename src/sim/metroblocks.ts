@@ -70,6 +70,8 @@ const FOUL = 3.1, TRAMS = 2.85;
 /** Metres before a signal at which a train asks for it: a metro train early enough never to brake for a tram that need not go first. */
 const CALL = { train: 800, tram: 450 };
 /** A train that has not been heard of while so many others asked is gone. */
+/** Metres before a clear signal from which it must not turn to stop in a train's face. */
+const SUDDEN = 350;
 const LOST = 400;
 
 /** Track under the metro's signals that is driven this way in service. */
@@ -384,6 +386,12 @@ export class MetroBlocks {
 
   /** Whether a train may be put down where it stands: not among the points where trams and metro meet, nor on track that another has been given. */
   mayAppear(train: Service): boolean {
+    // Nor in front of somebody who has the signal there clear and is too near to stop for it.
+    for (const t of this.trains.keys()) if (t !== train && !t.loose) for (const { index, s } of t.path.metro) {
+      if (s <= t.tram.s) continue;
+      if (s > t.tram.s + SUDDEN) break;
+      if (this.seenBy(t, index) === 'clear' && this.inside(train, this.signals[index].spans)) return false;
+    }
     for (const spans of this.apart) if (this.inside(train, spans)) return false;
     return ![...this.calls.values(), ...this.held].some((c) => c.given && c.train !== train && this.inside(train, c.spans));
   }

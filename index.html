@@ -81,7 +81,7 @@
       <div id="foot-pad"><button data-hold="KeyA" aria-label="Step left">←</button><button data-hold="KeyW" aria-label="Walk">↑</button><button data-hold="KeyS" aria-label="Back">↓</button><button data-hold="KeyD" aria-label="Step right">→</button></div>
       <button data-key="KeyE">Use, get in <kbd>E</kbd></button>
       <button data-key="KeyV">Back to driving <kbd>V</kbd></button>
-      <button data-key="KeyR">Put record back <kbd>R</kbd></button>
+      <button data-key="KeyR" id="put-back" hidden>Put record back <kbd>R</kbd></button>
       <button class="wave">Wave <kbd>Y</kbd></button>
       <button data-key="KeyQ">Inventory <kbd>Q</kbd></button>
       <button class="use"><span>Fire</span> <kbd>U</kbd></button>
@@ -107,7 +107,7 @@
 
   <main id="menu">
     <p id="menu-loading" role="status">Loading Oslo…</p>
-    <p id="credits"><span>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL). Terrain © <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).<span class="rest"> Timetable: <a href="https://data.entur.no/" target="_blank" rel="noopener">Entur</a> (<a href="https://data.norge.no/nlod/en/2.0" target="_blank" rel="noopener">NLOD</a>). Sounds cut from recordings by <a href="https://freesound.org/s/719466/" target="_blank" rel="noopener">alexarje</a>, <a href="https://freesound.org/s/565057/" target="_blank" rel="noopener">Garuda1982</a> and <a href="https://freesound.org/s/254656/" target="_blank" rel="noopener">YleArkisto</a> (CC BY 4.0), <a href="https://freesound.org/s/499133/" target="_blank" rel="noopener">KrystofJakobe</a> (<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>) and others (CC0).</span></span></p>
+    <p id="credits"><span>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL). Terrain and houses © <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).<span class="rest"> Timetable: <a href="https://data.entur.no/" target="_blank" rel="noopener">Entur</a> (<a href="https://data.norge.no/nlod/en/2.0" target="_blank" rel="noopener">NLOD</a>). Sounds cut from recordings by <a href="https://freesound.org/s/719466/" target="_blank" rel="noopener">alexarje</a>, <a href="https://freesound.org/s/565057/" target="_blank" rel="noopener">Garuda1982</a> and <a href="https://freesound.org/s/254656/" target="_blank" rel="noopener">YleArkisto</a> (CC BY 4.0), <a href="https://freesound.org/s/499133/" target="_blank" rel="noopener">KrystofJakobe</a> (<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>) and others (CC0).</span></span></p>
   </main>
 
   <dialog id="report">

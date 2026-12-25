@@ -14,6 +14,8 @@ export class Company {
   service: Service;
   private readonly courses: Course[];
   private rest = 0;
+  /** How far away the tram may be before another takes its place: more where no line runs near by, as at most of the metro's stations. */
+  private lost = LOST;
 
   /** `runs` tells the lines that trams are out on from those that are closed. */
   constructor(private readonly network: Network, at: { x: number; z: number }, private readonly weather: Weather, private readonly random: () => number = Math.random, runs: (line: string) => boolean = () => true, private readonly type?: Drive) {
@@ -35,7 +37,7 @@ export class Company {
     const { service } = this, away = this.away(at);
     if (!service.finished) { autopilot(service, traffic); service.step(dt); }
     this.rest = service.finished ? this.rest + dt : 0;
-    if (away > LOST) this.service = this.send(at);
+    if (away > this.lost) this.service = this.send(at);
     else if (this.rest > TURNAROUND) { const t = this.trip; this.service = this.start({ line: t.line, dir: t.dir ? 0 : 1 }, 0); this.service.toggleDoors(); }
     return this.service !== service;
   }
@@ -47,6 +49,7 @@ export class Company {
       for (let i = 0; i < c.at.length; i += 3) { const d = Math.hypot(c.at[i + 1] - p.x, c.at[i + 2] - p.z); if (d < best) { best = d; s = c.at[i]; } }
       return { c, best, s, left: c.at[c.at.length - 3] - s };
     }).sort((a, b) => a.best - b.best);
+    this.lost = LOST + (passing[0].best > NEAR ? passing[0].best : 0);
     const good = passing.filter((q) => q.best < Math.max(NEAR, passing[0].best + 100) && q.left > 400), pool = good.length ? good : passing;
     const { c, s } = pool[Math.floor(this.random() * Math.min(pool.length, 6))];
     return this.start(c, s - LEAD);

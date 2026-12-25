@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import type { ChunkData } from '../map';
 import { FRONTS } from './houses/fronts';
 import { Neighbours } from './houses/neighbours';
+import { USE } from './houses/roofplan';
 import { Roof } from './houses/roofs';
-import { balconies, topped } from './houses/shape';
+import { balconies, bay, bends, topped } from './houses/shape';
 import { inQuad } from './areas/undergrounds/laid';
 import { BURROWS, DOORWAYS, type Burrow } from './areas/undergrounds/plans';
-import { streetfront } from './houses/streetfront';
+import { GARAGE, GARAGES, streetfront } from './houses/streetfront';
 import { Mesher, rgb, type Part, type RGB } from './mesh';
 
 const BAY = 3.1, FLOOR = 3.3, SHOP = 4;
@@ -23,7 +24,7 @@ type P = THREE.Vector2;
 const STONE = rgb('#8f8c86');
 
 /** Buildings of a chunk in quarters, so that only nearby ones are drawn and tested for collisions. `around` has them and those near by, for the walls they share. */
-export function buildings(list: ChunkData['buildings'], x0: number, z0: number, size: number, height: (x: number, z: number) => number, town: (x: number, z: number) => boolean, shop?: (wall: { ax: number; az: number; bx: number; bz: number; y: number }) => void, around: Iterable<Pick<ChunkData['buildings'][number], 'p' | 'h'>> = list, tubes: readonly Burrow[] = []): Part[] {
+export function buildings(list: ChunkData['buildings'], x0: number, z0: number, size: number, height: (x: number, z: number) => number, town: (x: number, z: number) => boolean, shop?: (wall: { ax: number; az: number; bx: number; bz: number; y: number }) => void, around: Iterable<Pick<ChunkData['buildings'][number], 'p' | 'h'>> = list, tubes: readonly Burrow[] = [], drive?: (x: number, z: number, by: number) => boolean): Part[] {
   const quarters = Array.from({ length: 4 }, () => new Mesher(x0, z0, true)), small = quarters.map(() => new Mesher(x0, z0, true)), next = new Neighbours(around);
   for (const b of list) {
     const outer = orient(toPoints(b.p), true), holes = b.o.map((h) => orient(toPoints(h), false));
@@ -41,34 +42,54 @@ export function buildings(list: ChunkData['buildings'], x0: number, z0: number, 
     const shops = b.g ? b.g === 2 : (b.k === 1 || (b.k === 0 && !villa && b.h >= 9)) && town(b.p[0], b.p[1]), shop4 = front?.shop ?? SHOP, floor = front?.floor ?? FLOOR, rows = (from: number): number => Math.max(1, Math.round((top - from) / floor));
 
     for (const [ring, inner] of [[outer, false], ...holes.map((h) => [h, true] as const)] as [P[], boolean][]) {
+      const hut = b.y ? b.y % 10 === USE.shed : b.k === 2, shared = hut ? undefined : bends(ring, front?.bay ?? BAY, 1.6);
+      const doors = b.d && !inner ? gates(ring, drive) : undefined;
       ring.forEach((p, i) => {
         const q = ring[(i + 1) % ring.length], len = p.distanceTo(q);
         if (len < 0.05) return;
-        const bays = len < 1.6 ? 0 : Math.max(1, Math.round(len / (front?.bay ?? BAY)));
-        if (b.k === 2 || bays === 0 || b.h < (b.f ? 2.4 : 4.5)) return wall(out, p, q, low - 1, top, 1, 1, color, LAYER.plain);
-        if (!inner && b.w?.includes(i)) { const { bay, floor: high, layer } = FRONTS[11], u = Math.max(1, Math.round(len / bay)), from = street + 0.3; wall(out, p, q, low - 1, from, 1, 1, STONE, LAYER.plain); return wall(out, p, q, from, top, u, Math.max(1, Math.round((top - from) / high)), color, layer); }
+        const [bays, shift] = shared?.get(i) ?? [len < 1.6 ? 0 : Math.max(1, Math.round(len / (front?.bay ?? BAY))), 0];
+        if (doors?.has(i)) { wall(out, p, q, low - 1, street, 1, 1, STONE, LAYER.plain); return wall(out, p, q, street, top, Math.max(1, Math.round(len / GARAGE)), 1, color, GARAGES); }
+        if (hut && b.f === 5) return wall(out, p, q, low - 1, top, 0.6, (top - low + 1) / 2.9, color, front!.layer, 0.8); // sheds of boards: of the four bays of that picture the last has no window
+        if (hut || bays === 0 || b.h < (b.f ? 2.4 : 4.5)) return wall(out, p, q, low - 1, top, 1, 1, color, LAYER.plain);
+        if (!inner && b.w?.includes(i)) { const { bay, floor: high, layer } = FRONTS[11], u = len < 1.6 ? bays : Math.max(1, Math.round(len / bay)), from = street + 0.3; wall(out, p, q, low - 1, from, 1, 1, STONE, LAYER.plain); return wall(out, p, q, from, top, u, Math.max(1, Math.round((top - from) / high)), color, layer, shift); }
         const base = front?.foot && !shops && top - street > shop4 + 2.4 ? shop4 : 0, split = shops ? street + shop4 : street + (base || 0.3), floors = rows(split); // `base`: a ground floor with a picture of its own
         wall(out, p, q, low - 1, shops || base ? street : split, 1, 1, base ? STONE : below, LAYER.plain); // plinth down to sloping ground
         if (base) { // the houses of the 1890s: a ground floor like ashlar, one fine floor, and plainer ones; simpler towards the yard
           const ground = b.gc ? rgb(b.gc, front!.tone ** -2.2) : painted, one = floors > 2 && !inner ? split + (top - split) / floors : split;
-          wall(out, p, q, street, split, bays, 1, ground, front!.foot!); if (one > split) wall(out, p, q, split, one, bays, 1, painted, front!.first!);
-          return wall(out, p, q, one, top, bays, one > split ? floors - 1 : floors, painted, front!.layer);
+          wall(out, p, q, street, split, bays, 1, ground, front!.foot!, shift); if (one > split) wall(out, p, q, split, one, bays, 1, painted, front!.first!, shift);
+          return wall(out, p, q, one, top, bays, one > split ? floors - 1 : floors, painted, front!.layer, shift);
         }
-        if (shops) wall(out, p, q, street, split, bays, 1, below, inner ? LAYER.plain : LAYER.shop);
-        if (shops && !inner) shop?.({ ax: p.x, az: p.y, bx: q.x, bz: q.y, y: street });
+        if (shops) wall(out, p, q, street, split, bays, 1, below, inner ? LAYER.plain : LAYER.shop, shift);
+        if (shops && !inner && len >= 1.6) shop?.({ ax: p.x, az: p.y, bx: q.x, bz: q.y, y: street });
         const layer = front?.layer ?? (b.k === 1 ? LAYER.office : LAYER.home), first = b.gc && !shops && floors > 1 ? split + (top - split) / floors : split; // a ground floor of another colour, with windows like the others
-        if (first > split) wall(out, p, q, split, first, bays, 1, rgb(b.gc!, front ? front.tone ** -2.2 : 1), layer);
-        wall(out, p, q, first, top, bays, first > split ? floors - 1 : floors, painted, layer);
+        if (first > split) wall(out, p, q, split, first, bays, 1, rgb(b.gc!, front ? front.tone ** -2.2 : 1), layer, shift);
+        wall(out, p, q, first, top, bays, first > split ? floors - 1 : floors, painted, layer, shift);
       });
     }
-    if (b.f === 4 || roof.plan.old) roof.crown(b.f === 4 ? out : small[quarter], top, rgb(wallCss, 1.3));
+    if ((b.f === 9 || b.f === 10 || b.f === 12) && top - street > shop4 + 2.4) roof.crown(small[quarter], street + shop4 + 0.12, rgb(wallCss, 1.2), 0.24, 0.18); // between the ground floor and the first
+    if (b.f === 4 || (roof.plan.old && b.f !== 13 && b.f !== 15)) roof.crown(b.f === 4 ? out : small[quarter], top, rgb(wallCss, 1.3));
     if (b.s) for (const s of b.s) streetfront(small[quarter], s, height, below);
     if (b.b) { const from = street + (shops ? shop4 : 0.3), n = rows(from); balconies(out, outer, b.b, front?.bay ?? BAY, from + (shops ? 0 : (top - from) / n), (top - from) / n, n - (shops ? 0 : 1)); }
-    if (b.t) topped(out, top, b.t);
+    if (b.t) { topped(out, top, b.t); for (const t of b.t) if (t[0] === 5) { const c = rgb(t[5], front ? front.tone ** -2.2 : 1); bay(small[quarter], top, t, c, rgb(t[5]), front?.layer ?? LAYER.home, floor); } }
     roof.turret(out, top, color);
     roof.draw(out, small[quarter], top, { color: front?.layer === 9 ? painted : color, layer: front?.layer ?? -1 });
   }
   return [...quarters.flatMap((q) => q.part() ?? []), ...small.flatMap((q) => { const p = q.part(); return p ? { ...p, to: FINE } : []; })];
+}
+
+/**
+ * The walls of a garage that have the doors. A small one has them in the wall nearest to where cars drive, a row of them in the long wall that
+ * has that before it, or in both if the row is deep enough for cars from either side. The outline runs as `orient` turns it.
+ */
+export function gates(ring: readonly P[], drive?: (x: number, z: number, by: number) => boolean): Set<number> {
+  const walls = ring.map((p, i) => { const q = ring[(i + 1) % ring.length], l = p.distanceTo(q) || 1; return { i, l, x: (p.x + q.x) / 2, z: (p.y + q.y) / 2, ux: (q.x - p.x) / l, uz: (q.y - p.y) / l }; }).filter((w) => w.l > 2.2);
+  if (!walls.length) return new Set();
+  // How far it is straight out from a wall to where cars drive; 20 if nobody does.
+  const out = (w: (typeof walls)[number]): number => { for (let d = 1; d < 14; d += 1.5) if ([-0.3, 0, 0.3].some((t) => drive?.(w.x + w.ux * w.l * t + w.uz * d, w.z + w.uz * w.l * t - w.ux * d, 0.5))) return d; return 20; };
+  const nearest = <T>(list: readonly T[], far: (t: T) => number): T => list.reduce((a, b) => (far(b) < far(a) ? b : a)), long = nearest(walls, (w) => -w.l);
+  if (long.l < 9) return new Set([nearest(walls, (w) => out(w) + w.l * 0.1).i]); // with nothing to tell, under the gable
+  const deep = Math.max(...ring.map((p) => Math.abs((p.x - long.x) * long.uz - (p.y - long.z) * long.ux))), sides = [1, -1].map((k) => walls.filter((w) => (w.ux * long.ux + w.uz * long.uz) * k > 0.9)).filter((l) => l.length);
+  return new Set((deep > 9.5 ? sides.flat() : nearest(sides, (l) => Math.min(...l.map(out)))).map((w) => w.i));
 }
 
 function toPoints(p: number[]): P[] {
@@ -76,13 +97,13 @@ function toPoints(p: number[]): P[] {
   for (let i = 0; i < p.length; i += 2) out.push(new THREE.Vector2(p[i], p[i + 1]));
   return out;
 }
-const orient = (p: P[], positive: boolean) => (THREE.ShapeUtils.area(p) > 0 === positive ? p : p.reverse());
+export const orient = (p: P[], positive: boolean) => (THREE.ShapeUtils.area(p) > 0 === positive ? p : p.reverse());
 
 /** The pieces of tunnel under the house that is being drawn: its walls stop over them. */
 let under: readonly Burrow[] = [];
 
 /** Each facade texture is four bays wide by one floor, hence u / 4. */
-function wall(m: Mesher, p: P, q: P, y0: number, y1: number, u: number, v: number, c: RGB, layer: number): void {
+function wall(m: Mesher, p: P, q: P, y0: number, y1: number, u: number, v: number, c: RGB, layer: number, shift = 0): void {
   if (y1 - y0 < 0.02) return;
   // STNW2, doorways down to the metro and passages through foundations: the wall is drawn round them, with the same picture on it.
   const l = p.distanceTo(q), ux = (q.x - p.x) / l, uz = (q.y - p.y) / l, cuts: [s0: number, s1: number, low: number, high: number][] = [];
@@ -94,5 +115,5 @@ function wall(m: Mesher, p: P, q: P, y0: number, y1: number, u: number, v: numbe
     return ([[t0, u0, a, b], [u1, t1, a, b], [u0, u1, a, v0], [u0, u1, v1, b]] as typeof parts).filter((k) => k[1] - k[0] > 1e-3 && k[3] - k[2] > 0.01);
   });
   const h = (y: number): number => (v * (y - y0)) / (y1 - y0);
-  for (const [t0, t1, a, b] of parts) m.quad([p.x + ux * t1, a, p.y + uz * t1], [p.x + ux * t0, a, p.y + uz * t0], [p.x + ux * t0, b, p.y + uz * t0], [p.x + ux * t1, b, p.y + uz * t1], c, layer, [(u / 4) * (1 - t1 / l), h(a), (u / 4) * (1 - t0 / l), h(b)]);
+  for (const [t0, t1, a, b] of parts) m.quad([p.x + ux * t1, a, p.y + uz * t1], [p.x + ux * t0, a, p.y + uz * t0], [p.x + ux * t0, b, p.y + uz * t0], [p.x + ux * t1, b, p.y + uz * t1], c, layer, [shift + (u / 4) * (1 - t1 / l), h(a), shift + (u / 4) * (1 - t0 / l), h(b)]);
 }

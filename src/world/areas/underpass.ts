@@ -5,6 +5,7 @@ import type { Weather } from '../../sim/tram';
 import type { Area } from '../areas';
 import { DeckLook, Works, geometry } from '../decks/model';
 import { Mesher } from '../mesh';
+import { share } from '../turns';
 
 const NEAR = 900, SIGHT: Record<Weather, number> = { clear: 800, rain: 480, snow: 330 };
 
@@ -14,6 +15,7 @@ export class Underpass implements Area {
   readonly solids: THREE.Object3D[] = [];
   private look?: DeckLook;
   private work?: Generator<void>;
+  private ready = false;
   private weather: Weather = 'clear';
 
   constructor(private readonly at: readonly [x: number, z: number], /** `inner` is for the insides of tunnels. */ private readonly build: (works: Works, inner: Mesher) => Generator<void>) {}
@@ -27,7 +29,7 @@ export class Underpass implements Area {
   }
   setWeather(w: Weather): void { this.weather = w; this.look?.setWeather(w); }
   update(camera: THREE.Vector3): void {
-    const away = Math.hypot(camera.x - this.at[0], camera.z - this.at[1]); if (away < afar(NEAR)) { this.work ??= this.make(); this.work.next(); }
+    const away = Math.hypot(camera.x - this.at[0], camera.z - this.at[1]); if (away < afar(NEAR)) { this.work ??= this.make(); if (!this.ready && share(2)) this.ready = !!this.work.next().done; }
     this.group.visible = away < afar(SIGHT[this.weather]);
   }
 }

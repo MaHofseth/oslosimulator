@@ -64,6 +64,7 @@ export const SL79: Plan = {
     // The walls at either end of the steps, so that nobody walks over the edge.
     ...DOORS.slice(1).flatMap(({ d, leaf }) => [-1, 1].map((e) => ({ x: 0.92, d: d + e * (leaf + 0.11), wide: 0.6, long: 0.04 }))), { x: 0.92, d: 1.82, wide: 0.6, long: 0.04 },
     ...BOARDS.map(({ d }) => ({ x: -0.72, d, wide: 0.52, long: 0.12 })),
+    { x: 0.695, d: 21.8, wide: 0.5, long: 0.3 }, // the box of the desk at the back (rear.ts)
   ],
   first: 0.7, last: 21.45, up: [0, 2.65], cab: 2.15, eye: CAB_OF.sl79, inside: 0.55, oneWay: true, shunt: SHUNT,
   floor(x, back) {

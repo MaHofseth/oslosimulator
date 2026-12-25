@@ -1,3 +1,4 @@
+import { glide } from './glide';
 /**
  * The recordings in public/sounds/rail, cut by hand out of free ones (CC0 or CC BY, all from freesound.org) into loops without a seam: only
  * the calmest stretches are in them, so no voice and no cough comes round again. Each is fetched when it is first needed: a drive in an SL18
@@ -70,7 +71,7 @@ export class Bed {
   /** Which loop, how loud, and how fast next to the speed it was recorded at. Every frame. */
   play(name: Name, level: number, rate = 1, soon = 0.08): void {
     const { ctx } = this, t = ctx.currentTime;
-    this.gain.gain.setTargetAtTime(level, t, soon);
+    glide(this.gain.gain, level, t, soon);
     if (this.now?.name !== name && level > 0) {
       const buffer = this.shelf.get(name);
       if (buffer) {
@@ -82,6 +83,6 @@ export class Bed {
         this.now = { name, src, fade };
       }
     }
-    this.now?.src.playbackRate.setTargetAtTime(rate, t, 0.05);
+    glide(this.now?.src.playbackRate, rate, t, 0.05);
   }
 }

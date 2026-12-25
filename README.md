@@ -20,7 +20,7 @@ Drive Oslo's trams through the real city, right in your browser. The track, stop
 
 | Key | What it does |
 |---|---|
-| **W** | Power: hold it to speed up |
+| **W** | Power: hold it to speed up. The first step is cruise control, which keeps the speed you have |
 | **S** | Brake |
 | **X** | Coast |
 | **Space** | Emergency brake |
@@ -46,7 +46,7 @@ You can also click the buttons in the cab. **N** switches between steering the v
 
 - **Free roam:** drive any track in town and choose your own way at every set of points. From Øraker, line 13 carries on through the tunnel to Jar and out to Bekkestua, as it used to.
 - **Get out and walk:** stop, press **V** to leave the seat, and walk through the tram or out onto the street. **E** does whatever the hint on screen says.
-- **The fagleder's van:** drive the streets with **W A S D**. Stop and press **E** to get out.
+- **The fagleder's van:** start at a depot, a tram stop or a metro station, and drive the streets with **W A S D**. It gets along the tracks too, under the bridges. Stop and press **E** to get out.
 - **Ride a bike or a scooter:** walk up to one and press **E**.
 - **Fast travel:** press **G** and pick a stop on the map.
 - **Super boost:** hold **Shift**. With **S** as well, it's a super brake.
@@ -76,7 +76,7 @@ npm run dev
 
 ## Credits
 
-Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL). Terrain © Kartverket (CC BY 4.0). Timetable from Entur (NLOD). Stop announcements made with the Piper voice `no_NO-nvcc-medium`, trained on data from the National Library of Norway (CC0).
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL). Terrain, houses and property lines © Kartverket (CC BY 4.0). Timetable from Entur (NLOD). Stop announcements made with the Piper voice `no_NO-nvcc-medium`, trained on data from the National Library of Norway (CC0).
 
 The sound of the trams, the metro and the town is made from free recordings on [freesound.org](https://freesound.org/), cut into loops and evened out:
 

@@ -13,6 +13,7 @@ import { LIT, block, prism, spots, type Set, type Spot } from './gronland/kit';
 import { BOX, CHURCH, FENGSEL, KIRKE, MIDDLE, POLITIHUSET } from './gronland/plan';
 import { railing, rounds, shopfronts, stalls } from './gronland/street';
 import { Strollers, type Passing } from './karljohansgate/crowd';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, /** The stalls, the signs and the railing, from the square. */ CLOSE = 300, /** People about the square. */ CROWD = 90;
 const SQUARE = [1890, 640] as const, WORK = 4;
@@ -87,7 +88,7 @@ export class Gronland implements Area {
   update(camera: THREE.Vector3, dt = 0, passing?: readonly Passing[]): void {
     const far = away(camera.x, camera.z);
     this.group.visible = far < afar(SIGHT[this.weather]); this.near.visible = Math.hypot(camera.x - SQUARE[0], camera.z - SQUARE[1]) < CLOSE;
-    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(share(WORK)); }
     if (!this.strollers) return;
     if (Math.hypot(camera.x - SQUARE[0], camera.z - SQUARE[1]) < CROWD + 60) this.strollers.update(camera, dt, passing); else this.strollers.mesh.visible = false;
   }

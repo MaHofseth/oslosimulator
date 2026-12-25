@@ -1,8 +1,10 @@
 /** What the metro's stations in the open are built of (station.ts says where): roofs in three styles, the ramps and steps up, the fence along the back, and the boards with the name. */
 import * as A from './atlas';
 import { along, bench, Finish, pane, place, type Builder, type Site } from './build';
-import { past, RISER, TREAD } from './station';
-import type { Frame, Platform, Section } from './layout';
+import { blue, vee } from '../areas/steast/canopy';
+import { arched, backs, bricked, lathed, tilted, walls, wing } from '../areas/stwest/platform';
+import { past, RISER, TREAD, uphill } from './station';
+import { METRO, type Frame, type Platform, type Section } from './layout';
 
 type V = [number, number, number];
 const STEEL = '#4a5156', GREY = '#9aa0a3', LIGHT = '#c9cdce', CONCRETE = '#a09c94', PALE = '#b7b3aa', ASPHALT = '#77756f', FASCIA = '#3d4347', SOFFIT = '#b9b3a4', BRICK = '#8a5a44';
@@ -13,14 +15,27 @@ const FENCE = 1.1;
 /** A roof over a part of the platform, open towards the track. */
 export function canopy(at: Site): void {
   const { i } = at, slab = i.style === 'slab', timber = i.style === 'timber';
-  if (timber) shed(at); else roofed(at, slab);
+  if (i.style === 'own') return;
+  if (i.style === 'wing') return wing(at);
+  if (i.style === 'brick') return bricked(at);
+  if (i.style === 'tilt') return tilted(at);
+  if (i.style === 'arch') return arched(at);
+  if (i.style === 'lath') { lathed(at); if (Math.floor(i.q / i.along) % 3 === 1) hung(at); return; }
+  if (timber) shed(at); else if (i.style === 'vee') vee(at); else if (i.style === 'blue') blue(at); else roofed(at, slab);
   // The name on its front, twice under a long one.
-  const front = i.r - i.across / 2, u = timber ? 2.42 : slab ? 2.83 : 2.5;
+  const front = i.r - i.across / 2, u = timber ? 2.42 : slab ? 2.83 : i.style === 'vee' ? 2.86 : i.style === 'blue' ? 2.75 : 2.5;
   for (const f of i.along > 16 ? [-i.along / 4, i.along / 4] : [0]) {
     const w = Math.min(2.1, i.along - 0.4);
     if (!slab) at.s.box(i, front + 0.08, u, f, 0.05, 0.36, w + 0.1, '#1b3f9e');
     at.side(front + (slab ? -0.02 : 0.045), u, f, w, 0.33, A.plate(at.atlas, at.p.site.name), -1);
   }
+}
+
+/** The name in white on blue under a long roof, on two thin rods. */
+function hung({ p, i, s, side, atlas }: Site): void {
+  const r = i.r - i.across / 2 + 0.75, u = 2.66;
+  s.box(i, r, u, 0, 0.06, 0.42, 2.5, '#1b3f9e', 1); for (const f of [-0.9, 0.9]) s.box(i, r, 2.96, f, 0.025, 0.2, 0.025, GREY);
+  for (const way of [-1, 1] as const) side(r + 0.035 * way, u, 0, 2.44, 0.384, A.plate(atlas, p.site.name), way);
 }
 
 /** A flat roof: thick, on a wall of brick and glass (`slab`), or thin and of steel, with glass behind. */
@@ -77,6 +92,11 @@ function shed(at: Site): void {
 /** White on blue, on two posts along the back of the platform, for those on the train. */
 export function nameBoard({ p, i, s, side, atlas }: Site): void {
   for (const f of [-1.1, 1.1]) s.box(i, i.r, 1.3, f, 0.05, 2.6, 0.05, GREY);
+  if (uphill(p.site.name)) {
+    s.box(i, i.r, 2.35, 0, 0.06, 0.56, 2.42, '#1f2224', 1);
+    for (const way of [-1, 1] as const) side(i.r + 0.035 * way, 2.35, 0, 2.4, 0.54, A.uphill(atlas, p.site.name, Math.round(i.y - METRO.rise), p.calls[0]?.to), way);
+    return;
+  }
   s.box(i, i.r, 2.35, 0, 0.06, 0.42, 2.5, '#1b3f9e', 1);
   for (const way of [-1, 1] as const) side(i.r + 0.035 * way, 2.35, 0, 2.44, 0.384, A.plate(atlas, p.site.name), way);
 }
@@ -133,7 +153,8 @@ export function ascents(p: Platform, s: Builder): void {
 /** Posts and rails along the back of a platform and across its ends, open where the ways come in and where a roof has its wall. */
 export function backFence(p: Platform, s: Builder): void {
   if (p.deep) return; // the walls of the hall are there
-  const ways = p.ways!;
+  const ways = p.ways!, other = backs(p);
+  if (other) walls(p, s, other);
   // Across the ends, beside the ramp or all of the way.
   for (const end of [-1, 1] as const) {
     if (p.onward?.[end < 0 ? 0 : 1]) continue;
@@ -145,7 +166,7 @@ export function backFence(p: Platform, s: Builder): void {
     }
   }
   if (p.island) return;
-  const open = (q: number): boolean => ways.some((w) => !w.end && Math.abs(q - w.q) < w.wide / 2 + 0.05) || p.items.some((o) => o.kind === 'shelter' && Math.abs(q - o.q) < o.along / 2 - 0.4);
+  const open = (q: number): boolean => (other !== undefined && other(q) !== 'fence') || ways.some((w) => !w.end && Math.abs(q - w.q) < w.wide / 2 + 0.05) || p.items.some((o) => o.kind === 'shelter' && o.style !== 'wing' && Math.abs(q - o.q) < o.along / 2 - 0.4);
   for (const run of p.runs) for (let k = 1; k < run.length; k++) {
     // Each piece in up to three, so that the openings are where they should be.
     const a = run[k - 1], b = run[k], clear = [1 / 6, 1 / 2, 5 / 6].map((t) => !open(a.q + (b.q - a.q) * t)), { f, l } = along(a, b, 0.06);

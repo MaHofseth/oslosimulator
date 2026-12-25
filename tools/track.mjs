@@ -279,7 +279,7 @@ function sampleGraph(edges, nodeCount, coords) {
   return { n, vars, triples, order: { pos, block } };
 }
 /** Evenly spaced points on a polyline, keeping the ends. */
-function even(pts, count) {
+export function even(pts, count) {
   const s = [0];
   for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
   const out = [];

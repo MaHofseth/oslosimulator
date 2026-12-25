@@ -11,6 +11,7 @@ import { DRESSED, type Dressed } from './undergrounds/dressed';
 import { MATERIALS, rooms, type Kit, type Rooms } from './undergrounds/parts';
 import { deck, slabs, tiles, web } from './undergrounds/pictures';
 import { sides } from './undergrounds/shells';
+import { share } from '../turns';
 
 const NEAR = 450, SIGHT = 600;
 
@@ -34,10 +35,11 @@ function ownLooks(): Record<(typeof MATERIALS)[number], THREE.Material> {
 class Place {
   readonly group = new THREE.Group();
   private work?: Generator<void>;
+  private ready = false;
   constructor(readonly name: string, readonly x: number, readonly z: number, private readonly make: (p: Place) => Generator<void>) {}
   update(camera: THREE.Vector3): void {
     const away = Math.hypot(camera.x - this.x, camera.z - this.z);
-    if (away < afar(NEAR)) { this.work ??= this.make(this); this.work.next(); }
+    if (away < afar(NEAR)) { this.work ??= this.make(this); if (!this.ready && share(2)) this.ready = !!this.work.next().done; }
     this.group.visible = away < afar(SIGHT);
   }
 }

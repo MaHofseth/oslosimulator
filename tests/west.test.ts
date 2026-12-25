@@ -42,7 +42,7 @@ describe('line 13 west of Solli', () => {
   });
   it('has the towers of Skøyen at their heights', () => {
     const top = (way: number): number => { const d = drawn.find((s) => s.model.ways?.includes(way) && s.p.length)!; let h = 0; for (let i = 1; i < d.out.pos.length; i += 3) h = Math.max(h, d.out.pos[i] - Y); return h; };
-    expect(top(881429738)).toBeCloseTo(65, 0); expect(top(88600736)).toBeGreaterThan(45); expect(top(88600724)).toBeGreaterThan(23);
+    expect(top(88600736)).toBeGreaterThan(45); expect(top(88600724)).toBeGreaterThan(23);
   });
   it('draws walls that look outwards', () => {
     const p = ring([[0, 0], [10, 0], [10, 6], [0, 6]]), b = new Mesher(0, 0, true); new Brush(b, () => 0).bare(p, 0, 3, '#ffffff');

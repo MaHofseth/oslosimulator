@@ -4,6 +4,7 @@ import { voiceOf } from '../vehicle/voice';
 import { Closing, fading, shifted } from './rail';
 import { Bed, type Shelf } from './shelf';
 import { rolling } from './wheels';
+import { glide } from './glide';
 
 export interface Passer { /** The same one from frame to frame. */ id: object; type: Drive; v: number; work: number; /** Metres to the nearest part of it, and how far to the right that is, -1 to 1. */ away: number; side: number }
 /** How many are heard at once, and from how far. */
@@ -23,14 +24,14 @@ class Voice {
   }
   update(p: Passer | undefined, inside: boolean): void {
     const t = this.ctx.currentTime;
-    this.out.gain.setTargetAtTime(p ? fading(p.away) * (inside ? 0.4 : 1) : 0, t, 0.09);
+    glide(this.out.gain, p ? fading(p.away) * (inside ? 0.4 : 1) : 0, t, 0.09);
     if (!p) return;
     const bend = shifted(this.closing.step(p.away, t, p.v + 25));
-    this.wall.frequency.setTargetAtTime(inside ? 900 : 1500 + 9000 * fading(p.away), t, 0.09); // the far high tones are lost on the way
-    this.pan.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, p.side)), t, 0.06);
+    glide(this.wall.frequency, inside ? 900 : 1500 + 9000 * fading(p.away), t, 0.09); // the far high tones are lost on the way
+    glide(this.pan.pan, Math.max(-0.85, Math.min(0.85, p.side)), t, 0.06);
     this.roll.play('outRoll', 1.05 * rolling(p.v), Math.max(0.5, Math.min(1.6, 0.45 + p.v / 16)) * bend);
     const loudest = [...voiceOf(p.type).tones(p.v, p.work)].sort((a, b) => b[1] - a[1]);
-    this.tones.forEach(({ osc, gain }, i) => { const [hz, level] = loudest[i] ?? [0, 0]; if (hz > 20) osc.frequency.setTargetAtTime(hz * bend, t, 0.03); gain.gain.setTargetAtTime(hz > 20 ? level * 0.9 : 0, t, 0.06); });
+    this.tones.forEach(({ osc, gain }, i) => { const [hz, level] = loudest[i] ?? [0, 0]; if (hz > 20) glide(osc.frequency, hz * bend, t, 0.03); glide(gain.gain, hz > 20 ? level * 0.9 : 0, t, 0.06); });
   }
 }
 

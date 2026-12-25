@@ -7,7 +7,7 @@ Drive an SL18, an SL95 or an SL79 through Oslo in the browser, on real track geo
 
 | Key | Does |
 |---|---|
-| W, S, X, Space | Power, brake, coast, emergency brake |
+| W, S, X, Space | Power, brake, coast, emergency brake. The first notch of power is cruise control: it keeps the speed you have, uphill and downhill, however fast |
 | Shift (hold) | Super boost, up to 200 km/h. With the brake (S) as well: super brake |
 | J | Leave the tracks and drive the tram like a car; J again puts it down on the track it stands over |
 | D | Doors |
@@ -32,7 +32,7 @@ A line started from a stop in the middle runs from there to its end, and only th
 
 If you close the doors too early, open them again before you leave and boarding carries on.
 
-In the van: W, A, S, D or the arrows drive, Space is the handbrake, L the beacon, H the horn, and R puts you back on the nearest street. Stop and press E to get out.
+The van can start at its depot, at a tram stop or at a metro station: pick it on the drive page. In the van: W, A, S, D or the arrows drive, Space is the handbrake, L the beacon, H the horn, and R puts you back on the nearest street. It can follow the metro's tracks as well, under every bridge over them. Stop and press E to get out.
 
 Stop and press V to leave the seat: you stand in the saloon and can walk through the whole tram. E at a door opens or closes the doors, and you walk out and in through any that are open. E at the cab door, or V anywhere in or beside the tram, puts you back in the seat. The tram waits with the brakes on while the timetable and the other trams go on.
 
@@ -67,6 +67,10 @@ Karl Johans gate is modelled from the university to Jernbanetorget: Grand Hotel,
 - Gunerius, Oslo City, Folketeaterbygningen and Clarion Hotel The Hub, between Jernbanetorget and Brugata.
 - Akershus festning on its rock by the fjord: drive the van over the bridge and into the castle courtyard, or walk the ramparts, Munks tårn and Prins Carls bastion.
 - Gaustadalléen, where lines 17 and 18 turn: Ring 3 crosses over the stop on its bridge, with cars above, and tram, street and passengers below.
+- Røa: the metro station under Vækerøveien with its roofs, stairs and walls, and the houses round it. Vækerøveien goes on as Sørkedalsveien, past the golf course, to Bogstad with the manor and Bogstadvannet.
+- The metro's stations in the open that stand out: Holmenkollen, Frognerseteren, Voksenkollen, Vinderen, Blindern, Ullevål stadion, Kringsjå, Sognsvann, Hovseter, Eiksmarka, Østerås and Kolsås in the west, and Helsfyr, Brynseng, Manglerud, Lambertseter, Ryen, Mortensrud, Oppsal, Bøler and Linderud in the east.
+- Buildings you know the city by: Holmenkollbakken, Holmenkollen Park Hotel, Ullevaal stadion, Kringkastingshuset, Colosseum kino, Chateau Neuf, Sommerro and the tower at Skøyen in the west, Tollboden, Havnelageret, Trefoldighetskirken and Høyesterett in the centre, the silos at Grünerløkka and Sinsen, Bjølsen Valsemølle, Økernsenteret, and many of the churches.
+- The rest of the city, from Kolsås in the west to the last metro stops in the east: every street and house where it is on the map, with its measured height and a front by rule, not by photograph. Yards at Alnabru are paved and garages have doors.
 - Sinsenkrysset on all its levels: the tram runs in its cutting and two tunnels under the roads, and you can drive or walk over and under it.
 
 Streets in town have raised sidewalks with granite kerbs, lowered at crossings.
@@ -115,4 +119,4 @@ Estimated: heights and details of the hand-made landmarks, where line signals st
 
 ## Data
 
-Map data © OpenStreetMap contributors, ODbL. Terrain © Kartverket, CC BY 4.0. Timetable from Entur, NLOD. Voices by Piper, `no_NO-nvcc-medium`, trained on data from the National Library of Norway, CC0. The trams, the metro, the street and the rain are cut from recordings on freesound.org, CC BY and CC0: README.md names them all. Keep the credits visible if you publish this.
+Map data © OpenStreetMap contributors, ODbL. Terrain, houses and property lines © Kartverket, CC BY 4.0. Timetable from Entur, NLOD. Voices by Piper, `no_NO-nvcc-medium`, trained on data from the National Library of Norway, CC0. The trams, the metro, the street and the rain are cut from recordings on freesound.org, CC BY and CC0: README.md names them all. Keep the credits visible if you publish this.

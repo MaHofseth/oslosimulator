@@ -12,7 +12,7 @@ import type { Pose } from '../sim/types';
 import { EDGE, TUNNEL, floor as platform, toStation } from '../world/areas/majorstuen/plan';
 import { cover } from '../world/areas/undergrounds/shells';
 import { roof } from '../world/land';
-import { CEILING, knowLowTubes, LOWEST, lowTube } from '../world/tracks';
+import { CEILING, knowLowTubes, LOWEST, lowTube, squeezed } from '../world/tracks';
 
 /** The track the train is on, behind it as well as ahead: sim/railpath.ts. */
 export interface Way { pose(s: number): Pose; locate(s: number): { edge: number; dir: 1 | -1; s: number } }
@@ -124,7 +124,7 @@ export class Tubes {
     const e = this.net.edges[edge];
     let r = CEILING;
     if (e?.tunnel && e.third) {
-      for (const o of [-2.6, 0, 2.6]) r = Math.min(r, Math.max(LOWEST, (ground?.(p.x - p.dz * o, p.z + p.dx * o) ?? -1e3) - p.y - 1.1));
+      for (const o of [-2.6, 0, 2.6]) { const g = (ground?.(p.x - p.dz * o, p.z + p.dx * o) ?? -1e3) - p.y; r = Math.min(r, squeezed(g) ?? Math.max(LOWEST, g - 1.1)); }
       if (cover(this.net, edge, s) || this.halls.get(edge)?.some((h) => s > h.from - 2 && s < h.to + 2)) r = LOWEST;
     }
     if (e?.tunnel && !e.third) r = Math.min(r, (lowTube(p.x, p.z, p.y) ?? Infinity) - p.y); // under a metro track, as in the Øraker tunnel

@@ -7,15 +7,17 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { at } from '../mesh';
-import { WAYS, lamp, plate, put, turn, type DeskPlan } from '../old/desk';
+import { WAYS, lamp, plate, put, turn, type DeskPlan, type Partition } from '../old/desk';
 import { BESIDE, MIRROR, NOSE, SCREEN } from './nose';
 import { CEILING, DOORS, FLOOR, SL79 } from './plan';
 
 const door = DOORS[0], BLACK = '#141617', METAL = '#c3c7c6', GREY = '#8b9598', SMALL = { w: 0.026, h: 0.022 };
 /** Top of the shelf, and how far it reaches: from the side wall, and forward and back of the driver. */
 const SHELF = 1.6;
+/** Grey metal up to the desk's height, and glass above it. Seen only from far off, so where the glass is divided is judged. */
+export const PARTITION: Partition = { sill: 1.9, top: 2.82, panes: [[-1.12, -0.44], [-0.36, 0.08]], hex: '#aeb4b2' };
 export const DESK: DeskPlan = {
-  nose: NOSE, eye: SL79.eye, floor: FLOOR, ledge: 1.5, ceiling: CEILING, back: 2.13, right: 0.14,
+  nose: NOSE, eye: SL79.eye, floor: FLOOR, ledge: 1.5, ceiling: CEILING, back: 2.13, right: 0.14, partition: PARTITION,
   panes: [{ s: [-SCREEN.s, SCREEN.s], y: SCREEN.y }, { s: [-BESIDE.s[1], -BESIDE.s[0]], y: BESIDE.y }, { s: [NOSE.round(door.d - door.leaf), NOSE.round(door.d + door.leaf)], y: [0.95, 2.74], open: true }],
   // Two, hinged under the middle and the right edge of the glass; they sweep to the left, side by side.
   wipers: [{ s: 0, y: 1.5, near: 0.32, far: 0.96 }, { s: 0.78, y: 1.5, near: 0.32, far: 0.96 }], swing: [-1.36, 0.06], mirrors: MIRROR,

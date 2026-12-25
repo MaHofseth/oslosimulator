@@ -21,6 +21,21 @@ export function grown(ring: P[], by: number): P[] | undefined {
   return out;
 }
 
+/**
+ * Rounded corners are drawn on the map as a row of walls too short for a window each: those that bend only a little share the windows that the row
+ * as a whole has room for. By wall: how many bays it gets, part of one mostly, and how far into the picture it begins.
+ */
+export function bends(ring: P[], bay: number, short: number): Map<number, [bays: number, shift: number]> | undefined {
+  const n = ring.length, long = ring.map((p, i) => p.distanceTo(ring[(i + 1) % n])), start = long.findIndex((l) => l >= short); if (start < 0 || !long.some((l) => l < short)) return undefined;
+  const out = new Map<number, [number, number]>(), turn = (i: number, j: number): number => { const [a, b, c, d] = [ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n]]; return ((b.x - a.x) * (d.x - c.x) + (b.y - a.y) * (d.y - c.y)) / (long[i] * long[j] || 1); };
+  for (let k = 1; k < n; ) {
+    let m = 0, all = 0; for (; k + m < n; m++) { const i = (start + k + m) % n; if (long[i] >= short || (m && turn((i + n - 1) % n, i) < 0.8)) break; all += long[i]; }
+    if (m > 1 && all > 2) { const bays = Math.max(1, Math.round(all / bay)); let left = all; for (let j = 0; j < m; j++) { const i = (start + k + j) % n; left -= long[i]; out.set(i, [(bays * long[i]) / all, (bays * left) / all / 4]); } } // the picture runs from the end of a wall to its beginning
+    k += Math.max(1, m);
+  }
+  return out;
+}
+
 const way = (p: P, q: P): [number, number] => { const l = p.distanceTo(q) || 1; return [(q.y - p.y) / l, (p.x - q.x) / l]; }; // out of the wall from p to q
 
 /** Slopes all round with a flat top, as deep as the house has room for. Tells whether there was room for any. */
@@ -61,9 +76,18 @@ export function balconies(out: Mesher, ring: P[], b: NonNullable<House['b']>, ba
   });
 }
 
+/** A bay window over the pavement (kind 5 of `t`), with the picture of the wall behind it. `y` is where the eaves are, `floor` how high its storeys. */
+export function bay(out: Mesher, y: number, [, x, z, wide, high, , deg = 0, from = 0]: NonNullable<House['t']>[number], c: RGB, side: RGB, layer: number, floor: number): void {
+  const y0 = y + from, a = (deg * Math.PI) / 180, [sx, sz, nx, nz] = [Math.cos(a), Math.sin(a), Math.sin(a), -Math.cos(a)], at = (s: number, up: number, n: number): Vec => [x + sx * s + nx * n, y0 + up, z + sz * s + nz * n], w = wide / 2, f = w - 0.45, d = 0.9, v = Math.max(1, Math.round(high / floor));
+  out.quad(at(f, 0, d), at(-f, 0, d), at(-f, high, d), at(f, high, d), c, layer, [0.25, 0, 0, v]);
+  out.quad(at(-f, 0, d), at(-w, 0, 0), at(-w, high, 0), at(-f, high, d), side, PLAIN); out.quad(at(w, 0, 0), at(f, 0, d), at(f, high, d), at(w, high, 0), side, PLAIN);
+  out.quad(at(w, -0.6, 0), at(-w, -0.6, 0), at(-f, 0, d), at(f, 0, d), side, PLAIN); out.quad(at(f + 0.1, high, d + 0.1), at(-f - 0.1, high, d + 0.1), at(-w, high + 0.45, 0), at(w, high + 0.45, 0), rgb('#55585a'), ROOF);
+}
+
 /** Towers, chimneys and gables on a house whose eaves are at `y`, see `t` in src/map.ts. */
 export function topped(out: Mesher, y: number, list: NonNullable<House['t']>): void {
   for (const [kind, x, z, wide, high, css, deg = 0, from = 0] of list) {
+    if (kind === 5) continue; // see bay()
     const c = rgb(css), y0 = y + from, a = (deg * Math.PI) / 180, [sx, sz, nx, nz] = [Math.cos(a), Math.sin(a), Math.sin(a), -Math.cos(a)], at = (s: number, up: number, n: number): Vec => [x + sx * s + nx * n, y0 + up, z + sz * s + nz * n];
     const block = (s0: number, s1: number, lo: number, hi: number, deep: number): void => {
       out.quad(at(s1, lo, deep), at(s0, lo, deep), at(s0, hi, deep), at(s1, hi, deep), c, PLAIN); out.quad(at(s0, lo, -deep), at(s1, lo, -deep), at(s1, hi, -deep), at(s0, hi, -deep), c, PLAIN);

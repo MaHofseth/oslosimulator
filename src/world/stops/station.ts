@@ -7,13 +7,22 @@ import type { NetworkData } from '../../map';
 import { lay, type Flight, type Spot2 } from '../steps';
 import type { Frame, Platform, Section } from './layout';
 import { DEEP, HIGH, ROOFS, TIGHT, WAYS } from './stations';
+import { BLUE, VEE, roofed } from '../areas/steast/plan';
 
-/** How the roofs over the platforms look: `slab` of the 1950s to 70s in the east, `timber` along Holmenkollbanen, `glass` where they are rebuilt, and `open` the same on posts alone, over an island one crosses under it. */
-export type Style = 'slab' | 'timber' | 'glass' | 'open';
+/** How the roofs over the platforms look: `slab` of the 1950s to 70s in the east, `timber` along Holmenkollbanen, `glass` where they are rebuilt, `open` the same on posts alone, over an island one crosses under it, and `wing`, `brick`, `tilt` and `own` those of areas/stwest, the last drawn there altogether; `vee` and `blue` are of a few stations in the east (areas/steast/canopy.ts). */
+export type Style = 'slab' | 'timber' | 'glass' | 'open' | 'wing' | 'brick' | 'tilt' | 'own' | 'arch' | 'lath' | 'vee' | 'blue';
 const TIMBER = new Set('Frøen, Vinderen, Steinerud, Gaustad, Ris, Gråkammen, Gulleråsen, Slemdal, Vettakollen, Skådalen, Midtstuen, Besserud, Voksenlia, Skogen, Lillevann, Voksenkollen, Frognerseteren'.split(', '));
+/** The line to Frognerseteren above Majorstuen: black boards with the name, how high one is and where the train goes. */
+export const uphill = (name: string): boolean => TIMBER.has(name) || name === 'Holmenkollen';
+const ROUND = new Set(['Avløs', 'Blindern', 'Ullevål stadion', 'Kringsjå', 'Sognsvann', 'Makrellbekken', 'Hovseter', 'Eiksmarka', 'Østerås']);
+/** Where one platform has no roof, though the station has one. */
+export const bare = (name: string): boolean => name === 'Østerås';
+/** Lamps with round shades: up there, and at the stations with photographs that show them. */
+export const shades = (name: string): boolean => uphill(name) || ROUND.has(name);
 const SLAB = new Set(('Hasle, Økern, Risløkka, Vollebekk, Linderud, Veitvet, Rødtvet, Kalbakken, Ammerud, Grorud, Rommen, Brynseng, Høyenhall, Manglerud, Ryen, Brattlikollen, Karlsrud, Lambertseter, Munkelia, '
   + 'Bergkrystallen, Hellerud, Godlia, Skøyenåsen, Oppsal, Ulsrud, Bøler, Bogerud, Skullerud, Haugerud').split(', '));
-export const styleOf = (name: string): Style => (name === 'Bekkestua' ? 'open' : TIMBER.has(name) ? 'timber' : SLAB.has(name) ? 'slab' : 'glass');
+const WEST: Record<string, Style> = { Holmenkollen: 'wing', Frognerseteren: 'own', Blindern: 'brick', Kringsjå: 'brick', Sognsvann: 'brick', 'Ullevål stadion': 'arch', Eiksmarka: 'tilt', Makrellbekken: 'own', Hovseter: 'tilt', Østerås: 'tilt', Kolsås: 'lath' };
+export const styleOf = (name: string): Style => (name === 'Bekkestua' ? 'open' : WEST[name] ?? (VEE.has(name) ? 'vee' : BLUE.has(name) ? 'blue' : TIMBER.has(name) ? 'timber' : SLAB.has(name) ? 'slab' : 'glass'));
 
 /**
  * A way on to a platform. At an end (-1 the rear, 1 the front) it is a ramp that goes on along the track; along the back (0) an opening in the
@@ -39,7 +48,7 @@ export function onto(p: Pick<Platform, 'runs'>, x: number, z: number): { q: numb
 
 /** Roofs mapped over a platform, as stretches of it: from and to. */
 export function roofsOf(p: Platform): [number, number][] {
-  const out: [number, number][] = [], L = p.length;
+  const out: [number, number][] = [], L = p.length; if (roofed(p.site.name, p.runs[0][0])) return out; // its own, a building
   for (const [x, z, long] of ROOFS[p.site.name] ?? []) {
     const o = onto(p, x, z); if (Math.abs(o.past) > 2 || o.r < o.s.e - 0.6 || o.r > o.s.w + 1.6) continue;
     const a = Math.max(0.6, o.q - long / 2), b = Math.min(L - 0.6, o.q + long / 2);
@@ -51,6 +60,7 @@ export function roofsOf(p: Platform): [number, number][] {
 /** The ways on to a platform. `clear(end, r0, r1, long)` says whether there is room for a ramp past an end. */
 export function waysOf(p: Platform, clear: (end: -1 | 1, r0: number, r1: number, long: number) => boolean): Way[] {
   const out: Way[] = [], all = p.runs.flat(), first = all[0], last = all[all.length - 1];
+  if (roofed(p.site.name, first)) return [{ end: 0, q: p.length / 2, wide: p.length, fall: 0, long: 0, r0: first.w, r1: first.w }]; // level with the road behind it, all along
   const ramp = (end: -1 | 1, fall: number): boolean => {
     if (out.some((w) => w.end === end)) return true;
     const s = end < 0 ? first : last, drop = Math.max(s.h, Math.min(2.4, fall)) + SUNK;

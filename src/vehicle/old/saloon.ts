@@ -13,6 +13,7 @@ export interface Fittings {
   plan: Plan; ceiling: number; /** The inner face of the sides, and where the walls end and the ceiling begins. */ wall: number; room: Room;
   colours: { cloth: string; /** Under a tip-up seat. */ shell?: string; thread: string; aisle: string; mat: string; button: string; rail: string; strap: string; notice: string };
   /** Screens across the car: how far back and how high. */ screens: readonly (readonly [section: number, d: number, y: number])[];
+  /** What hangs on the poles by the doors to press, where it is not a button at every pole and a plate beside each door. Says whether this pole has one. */ press?: (m: Mesher, pole: Plan['poles'][number], z: number) => boolean;
   /** More of its own. */ extra?: (m: Mesher, section: number, z: (d: number) => number) => void;
 }
 interface Made { lit: THREE.BufferGeometry; screens: THREE.BufferGeometry; /** The tip-up seats as they are with somebody on them, by their place among the plan's seats. */ tips: (readonly [seat: number, cushion: THREE.BufferGeometry])[] }
@@ -26,7 +27,7 @@ function section(f: Fittings, i: number): Made {
     m.box(0.4, 0.025, 0.36, c.cloth, x, y + 0.494, q + g * 0.01).box(0.035, 0.027, 0.36, c.thread, x - 0.07, y + 0.494, q + g * 0.01).box(0.39, 0.5, 0.02, c.cloth, x, y + 0.8, back + g * 0.04, lean).box(0.035, 0.5, 0.023, c.thread, x - 0.07, y + 0.8, back + g * 0.04, lean);
     if (Math.abs(x) < 0.7 && Math.abs(x) > 0.3) { const e = x - Math.sign(x) * 0.19, h = y + 1.14, b = back - g * 0.055; m.rod([e, h - 0.08, b], [e, h, b], 0.012, c.rail, 6).rod([e, h, b], [e + Math.sign(x) * 0.22, h, b], 0.012, c.rail, 6).rod([e + Math.sign(x) * 0.22, h - 0.08, b], [e + Math.sign(x) * 0.22, h, b], 0.012, c.rail, 6); }
   }
-  for (const p of plan.poles) if (p.section === i) { const y = plan.floor(0, p.d) + 1.1; m.box(0.056, 0.11, 0.056, c.strap, p.x, y, z(p.d)).box(0.034, 0.034, 0.064, c.button, p.x, y + 0.02, z(p.d)).box(0.064, 0.034, 0.034, c.button, p.x, y + 0.02, z(p.d)); }
+  for (const p of plan.poles) if (p.section === i && !f.press?.(m, p, z(p.d))) { const y = plan.floor(0, p.d) + 1.1; m.box(0.056, 0.11, 0.056, c.strap, p.x, y, z(p.d)).box(0.034, 0.034, 0.064, c.button, p.x, y + 0.02, z(p.d)).box(0.064, 0.034, 0.034, c.button, p.x, y + 0.02, z(p.d)); }
   // A strip of matting along the middle, in pieces that follow the floor.
   // Not into a cab: at the ends, and where two units are coupled.
   const first = Math.max(from, i ? 0 : plan.cab + 0.1, i && coupledAfter(plan, i - 1) ? from + plan.cab + 0.1 : 0), last = i === plan.sections.length - 1 || coupledAfter(plan, i) ? to - (plan.oneWay ? 0.5 : plan.cab + 0.1) : to;
@@ -40,7 +41,7 @@ function section(f: Fittings, i: number): Made {
     m.box(0.008, 0.11, 0.5, '#f3f4ef', far, y, z(d)).box(0.01, 0.07, 0.16, c.notice, far, y, z(d - 0.14));
     for (let k = 0; k < 3; k++) m.box(0.01, 0.008, 0.22 - k * 0.05, '#7f8588', far, y + 0.025 - k * 0.025, z(d + 0.1));
   }
-  for (const { section: at0, d, leaf, side = 0 } of plan.doors) if (at0 === i) for (const s of side ? [side] : [1, -1]) { // button and lamp by each door
+  if (!f.press) for (const { section: at0, d, leaf, side = 0 } of plan.doors) if (at0 === i) for (const s of side ? [side] : [1, -1]) { // button and lamp by each door
     const post = d + (d > centre ? -1 : 1) * (leaf + 0.18);
     m.box(0.02, 0.17, 0.09, c.strap, s * (wall - 0.05), plan.floor(0, d) + 1.2, z(post)).add(new THREE.CylinderGeometry(0.026, 0.026, 0.02, 14), '#1d8048', at(s * (wall - 0.066), plan.floor(0, d) + 1.22, z(post), 0, 0, Math.PI / 2));
   }

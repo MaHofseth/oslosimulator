@@ -17,6 +17,7 @@ import { paving } from './karljohansgate/paving';
 import { SPECIAL } from './karljohansgate/special';
 import { alongS, dressStreet, sets, type Sets } from './karljohansgate/street';
 import { decals, setts, slabs, SHOWN, windows } from './karljohansgate/textures';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, SMALL = 260;
 /** The street is cut into pieces, in metres along it, so that only those in view are drawn. */
@@ -139,7 +140,7 @@ export class KarlJohansGate implements Area {
     if (away > afar(SIGHT[this.weather]) + 120) { this.group.visible = false; return; }
     this.group.visible = true;
     if (!this.started) void this.start();
-    if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
+    if (this.work) this.toil(share(away < NEAR ? NEAR_WORK : FAR_WORK));
     for (const p of this.parts) p.group.visible = p.when.includes(this.weather) && camera.distanceTo(p.sphere.center) < Math.min(p.sight, afar(SIGHT[this.weather])) + p.sphere.radius;
     for (const f of this.floors) f.mesh.visible &&= this.weather !== 'snow' || f.snow;
     if (this.strollers && away < 1) this.strollers.update(camera, dt, passing); else if (this.strollers) this.strollers.mesh.visible = false;

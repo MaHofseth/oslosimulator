@@ -23,6 +23,7 @@ import { BOX, CHAPEL, from, MIDDLE, PLANS } from './gravlund/plan';
 import { rows, Stones } from './gravlund/stones';
 import { PATHS } from './gravlund/survey';
 import { fenced, rounds, WIRE, yard } from './gravlund/yard';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, /** Stones, hedges and the fence, from the cemetery. */ YARD = 260, /** Benches and visitors. */ SMALL = 120, WORK = 3, PATCHES = 160;
 const away = (x: number, z: number): number => Math.hypot(Math.max(0, BOX[0] - x, x - BOX[2]), Math.max(0, BOX[1] - z, z - BOX[3]));
@@ -127,7 +128,7 @@ export class Gravlund implements Area {
   update(camera: THREE.Vector3, dt = 0, passing?: readonly Passing[]): void {
     const d = away(camera.x, camera.z);
     this.group.visible = d < afar(SIGHT[this.weather]); this.yard.visible = d < YARD; this.small.visible = d < SMALL;
-    if (d < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    if (d < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(share(WORK)); }
     if (this.yard.visible) this.stones?.update(camera.x, camera.z);
     if (this.small.visible) this.strollers?.update(camera, dt, passing);
   }

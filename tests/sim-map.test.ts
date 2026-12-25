@@ -86,11 +86,11 @@ describe.skipIf(!hasMap)('the real network', () => {
       if (length < 14) continue;
       const service = new Service(new Network({ ...data, depots: [{ ...data.depots[0], start }] }), { kind: 'free', depot: data.depots[0].id });
       const { tram, path } = service;
-      tram.setNotch(1);
+      tram.setNotch(1, true);
       for (let t = 0; t < 60 && !same(path.locate(tram.s), b); t += 1 / 30) {
         const { points } = service, k = points ? want.findIndex((w) => points.options.some((o) => same(o, w))) : -1;
         if (points && k >= 0 && !points.locked) service.setPoints(points.options.findIndex((o) => same(o, want[k])));
-        tram.setNotch(tram.kmh > 10 ? 0 : 1); // in neutral it would stop for good on a slope
+        tram.setNotch(tram.kmh > 10 ? 0 : 1, true); // in neutral it would stop for good on a slope
         service.step(1 / 30);
       }
       tried++;

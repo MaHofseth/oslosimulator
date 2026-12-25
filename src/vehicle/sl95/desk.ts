@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { at } from '../mesh';
-import { WAYS, lamp, plate, put, spot, turn, type DeskPlan } from '../old/desk';
+import { WAYS, lamp, plate, put, spot, turn, type DeskPlan, type Partition } from '../old/desk';
 import { BESIDE, CORNER, MIRROR, NOSE, SCREEN } from './nose';
 import { CEILING, DOORS, SL95 } from './plan';
 
@@ -28,8 +28,11 @@ const BLANK: readonly (readonly [string, number, number])[] = [
 /** The key switch for the left doors, which is no use without doors on that side being let go from the lever. */
 const LOCK = { face: 'right', u: 0.22, v: 0.2 };
 
+/** Dark grey, with glass from the head of the seats up, and a door beside the gangway that has the same, as a photograph from the saloon shows. */
+export const PARTITION: Partition = { sill: 1.68, top: 2.5, panes: [[-1.16, -0.3], [-0.15, 0.33]], door: [-0.22, 0.4], hex: '#555e65', drop: 0.12 };
+
 export const DESK: DeskPlan = {
-  nose: NOSE, eye: SL95.eye, floor: FLOOR, ledge: 1.34, ceiling: CEILING + 0.12, back: 2.45, right: 0.46,
+  nose: NOSE, eye: SL95.eye, floor: FLOOR, ledge: 1.34, ceiling: CEILING + 0.12, back: 2.45, right: 0.46, partition: PARTITION,
   panes: [{ s: [-SCREEN.s, SCREEN.s], y: [SCREEN.y[0] + 0.04, SCREEN.y[1] - 0.28] }, { s: [-CORNER.s[1], -CORNER.s[0]], y: CORNER.y }, { s: CORNER.s, y: CORNER.y }, { s: [-BESIDE.s[1], -BESIDE.s[0]], y: BESIDE.y }, { s: [NOSE.round(door.d - door.leaf), NOSE.round(door.d + door.leaf)], y: [0.9, 2.5], open: true }],
   // Two that fold down towards each other: hinged at the lower corners, both swinging up and to the left.
   wipers: [{ s: 0.02, y: 1.36, near: 0.28, far: 0.98 }, { s: 0.72, y: 1.36, near: 0.28, far: 0.98 }], swing: [-1.3, 0.08], mirrors: MIRROR,

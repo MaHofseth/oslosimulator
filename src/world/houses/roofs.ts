@@ -43,7 +43,7 @@ export class Roof {
     if (plan.form !== 'flat') for (const go of this.shapes()) {
       const shell = go(); if (!shell) continue;
       // The slope follows from how deep the house turned out to be, where the map knows how high the roof is.
-      const run = Math.min(shell.end, plan.cap); if (this.b.r && plan.form !== 'mansard') plan.pitch = plan.upper = this.b.r / Math.max(0.3, run); else if (!plan.box && lift(plan, run) > 5.5 && plan.kind !== 'church' && plan.kind !== 'flats') plan.pitch = plan.upper = 5.5 / run;
+      const run = Math.min(shell.end, plan.cap); if (this.b.r && plan.form !== 'mansard') plan.pitch = plan.upper = this.b.r / Math.max(0.3, run); else if (!this.b.r && !plan.box && lift(plan, run) > 5.5 && plan.kind !== 'church' && plan.kind !== 'flats') plan.pitch = plan.upper = 5.5 / run;
       this.pitched(out, near, shell, y, walls); return { form: plan.form, plan, shell, rise: lift(plan, run) };
     }
     return this.flat(out, near, y + (plan.form === 'flat' ? 0 : plan.lower), walls);
@@ -67,10 +67,10 @@ export class Roof {
     return best;
   }
 
-  /** The moulding under the eaves of a town house, on the walls that stand free. */
-  crown(out: Mesher, y: number, c: RGB): void {
-    const { party } = this.plan, far = spread(this.rings, party.map((p) => (p ? 0 : 0.42))); let from = 0;
-    this.rings.forEach((r, i) => { const at = from, v = (q: Ring): THREE.Vector2[] => q.map(([x, z]) => new THREE.Vector2(x, z)); from += r.length; if (far) cornice(out, v(r), y, 0.5, 0, c, v(far[i]), (k) => party[at + k]); });
+  /** The moulding under the eaves of a town house, or a narrower one between its floors, on the walls that stand free. */
+  crown(out: Mesher, y: number, c: RGB, high = 0.5, wide = 0.42): void {
+    const { party } = this.plan, far = spread(this.rings, party.map((p) => (p ? 0 : wide))); let from = 0;
+    this.rings.forEach((r, i) => { const at = from, v = (q: Ring): THREE.Vector2[] => q.map(([x, z]) => new THREE.Vector2(x, z)); from += r.length; if (far) cornice(out, v(r), y, high, 0, c, v(far[i]), (k) => party[at + k]); });
   }
 
   /** Ways to roof the house, the one wanted first. Each may come back with nothing. */

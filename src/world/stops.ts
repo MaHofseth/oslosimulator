@@ -278,7 +278,7 @@ export class Stops {
 
   /** Off the tram, and away along the platform to one of its ends. */
   private alight(p: Platform, who: Alighted): void {
-    const all = p.runs.flat(), s = all.reduce((a, b) => (Math.hypot(b.x - who.x, b.z - who.z) < Math.hypot(a.x - who.x, a.z - who.z) ? b : a)), k = Math.abs(who.x * 7.3 + who.z * 3.1) % 1;
+    const all = flat(p), s = all.reduce((a, b) => (Math.hypot(b.x - who.x, b.z - who.z) < Math.hypot(a.x - who.x, a.z - who.z) ? b : a)), k = Math.abs(who.x * 7.3 + who.z * 3.1) % 1;
     const q = s.q + (who.x - s.x) * s.tx + (who.z - s.z) * s.tz;
     this.leavers.push({ ...who, p, q, r: (who.x - s.x) * s.nx + (who.z - s.z) * s.nz, far: 0.1 + k * 0.3, dir: q < p.length * (0.3 + k * 0.4) ? -1 : 1, stride: 1 + k * 6, speed: 1.2 + k * 0.35 });
   }
@@ -469,13 +469,17 @@ if (due.x >= 0.) { float shift = min(${MINUTES - 1}., floor(mod(due.x - uTime / 
   }
 }
 
+const flats = new WeakMap<Platform['runs'], Platform['runs'][number]>();
+/** All of a platform's edge in one list. They never change, and everybody who walks on one asks. */
+function flat({ runs }: Platform): Platform['runs'][number] { let all = flats.get(runs); if (!all) flats.set(runs, all = runs.flat()); return all; }
+
 function middle(p: Platform): { x: number; y: number; z: number } {
-  const all = p.runs.flat();
+  const all = flat(p);
   return all[all.length >> 1] ?? p.items[0];
 }
 /** Track position and platform width at a distance along the platform. */
 function point(p: Platform, q: number) {
-  const all = p.runs.flat();
+  const all = flat(p);
   let i = all.findIndex((s) => s.q >= q);
   if (i < 0) i = all.length - 1;
   const a = all[Math.max(0, i - 1)], b = all[i], f = b.q > a.q ? Math.max(0, Math.min(1, (q - a.q) / (b.q - a.q))) : 0;

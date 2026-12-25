@@ -99,16 +99,21 @@ export class Drivers {
   private readonly out = new Set<Stand>();
   readonly racks: (Rack & { y: number })[] = [];
   private looked = 0;
+  private eye?: { x: number; z: number };
 
   constructor(private readonly env: Surroundings, private readonly random: () => number = Math.random) {}
 
   /** Forgets everything, for a new trip. */
-  clear(): void { this.movers.length = this.parked.length = this.wrecks.length = this.riders.length = this.racks.length = this.looked = 0; this.out.clear(); this.filled = false; this.last = undefined; }
+  clear(): void { this.movers.length = this.parked.length = this.wrecks.length = this.riders.length = this.racks.length = this.looked = 0; this.out.clear(); this.filled = false; this.last = this.eye = undefined; }
 
   /** `others` are trams that nobody here drives: cars mind them, but may meet them all the same. */
   step(dt: number, eye: { x: number; z: number }, tram: TramView, van?: VanView, others: readonly TramView[] = []): void {
     const front = van ?? tram.body[0];
-    if (this.last && Math.hypot(front.x - this.last.x, front.z - this.last.z) > 25) { this.movers.length = this.looked = 0; this.out.clear(); this.parked.splice(0, Infinity, ...this.parked.filter((p) => p.keep)); this.filled = false; } // it was moved, not driven
+    // It was moved, not driven. A tram that only changes ends still stands where it stood.
+    const { last } = this, stands = last && (van ? [van] : tram.body).some((p) => Math.hypot(p.x - last.x, p.z - last.z) < 25);
+    if (last && !stands) { this.movers.length = this.looked = 0; this.out.clear(); this.parked.splice(0, Infinity, ...this.parked.filter((p) => p.keep)); this.filled = false; }
+    if (this.eye && Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) > NEAR) this.filled = false; // the free camera has come back from far away, where all of them went
+    this.eye = { x: eye.x, z: eye.z };
     this.last = { x: front.x, z: front.z };
     this.others = others;
     this.populate(eye, tram, van);
@@ -380,9 +385,15 @@ export class Drivers {
     const halt = (f: number, room: number) => { if (f < Infinity) want = Math.min(want, Math.max(0, (f - room) * 0.9)); };
     const sees = 8 + m.v * 1.6, most = sees + 1.7; // most of them are nowhere near
     let barred = false; // nobody loses patience in front of a barrier, nor in the queue behind it
-    for (const b of this.env.barriers ?? []) if (b.dx * m.hx + b.dz * m.hz > 0.5) {
-      const f = gap(b.x + (b.dz * b.arm * (b.side ?? 1)) / 2, b.z - (b.dx * b.arm * (b.side ?? 1)) / 2, b.arm / 2 + 1.5, 60);
-      if (f > 2.5 && f < Infinity) { barred = true; halt(f, 3.8); } // closer than that it is on its way over already
+    for (const b of this.env.barriers ?? []) if (Math.abs(b.x - m.x) < 70 && Math.abs(b.z - m.z) < 70) {
+      const ahead = armAhead(m, b), f = ahead < Infinity ? ahead : b.dx * m.hx + b.dz * m.hz > 0.5 ? gap(b.x + (b.dz * b.arm * (b.side ?? 1)) / 2, b.z - (b.dx * b.arm * (b.side ?? 1)) / 2, b.arm / 2 + 1.5, 60) : Infinity;
+      if (f < Infinity && (f > 2.5 || (m.v < 0.5 && before(m, b)))) { barred = true; halt(f, 3.8); } // closer than that it is on its way over already, unless it stands there
+    }
+    // Nor out of a side street that leads only onto a closed crossing.
+    const left = length - m.t;
+    if (!barred && left < 14 && !(next >= 0 && next < m.street.p.length / 2 - 1) && this.env.barriers?.some((b) => Math.abs(b.x - m.x) < 30 && Math.abs(b.z - m.z) < 30)) {
+      const ways = this.ways(m, { dx, dz });
+      if (ways.length && ways.every((w) => this.closed(m, w))) { barred = true; halt(Math.max(0, left), 1.5); }
     }
     if (m.stuck < 7 || barred) for (const o of this.movers) if (Math.abs(o.x - m.x) < most && Math.abs(o.z - m.z) < most && o !== m && Math.abs(o.y - m.y) < 2.5 && o.hx * m.hx + o.hz * m.hz > -0.5) halt(gap(o.x, o.z, 1.7, sees), 6.5);
     m.aside = undefined;
@@ -408,10 +419,13 @@ export class Drivers {
     return want;
   }
 
-  /** At the end of a street piece: on to another one that passes here. */
-  private turn(m: Mover, at: { dx: number; dz: number }): boolean {
+  /** Whether a street that one could take has a barrier down close by, which one has not yet passed. */
+  private closed(m: Mover, way: Way): boolean { return !!this.env.barriers?.some((b) => before(m, b) && armAhead(way, b, 4) < 9); }
+
+  /** The streets that one can go on to at the end of a street piece. */
+  private ways(m: Mover, at: { dx: number; dz: number }): Way[] {
     const i = (m.dir === 1 ? m.street.p.length / 2 - 1 : 0) * 2, x = m.street.p[i], z = m.street.p[i + 1];
-    const found: { street: Street; seg: number; t: number; dir: 1 | -1; weight: number }[] = [];
+    const found: Way[] = [];
     for (const street of this.env.streets(x, z)) {
       const c = closest([street], x, z, 2.5);
       if (!c || (street.low && small(m.kind))) continue;
@@ -424,6 +438,12 @@ export class Drivers {
         found.push({ street, seg: c.seg, t, dir, weight: 0.4 + (straight + 0.7) ** 2 });
       }
     }
+    return found;
+  }
+
+  /** At the end of a street piece: on to another one that passes here. */
+  private turn(m: Mover, at: { dx: number; dz: number }): boolean {
+    const all = this.ways(m, at), open = all.filter((w) => !this.closed(m, w)), found = open.length ? open : all; // not onto a level crossing that is closed, if there is another way
     let pick = this.random() * found.reduce((n, f) => n + f.weight, 0);
     for (const f of found) if ((pick -= f.weight) <= 0) { Object.assign(m, { street: f.street, seg: f.seg, t: f.t, dir: f.dir }); return true; }
     return false;
@@ -434,7 +454,7 @@ export class Drivers {
   private collide(tram: TramView): void {
     const hit = (o: Thing): boolean => {
       const { reach, r } = SIZE[o.kind], hx = -Math.sin(o.yaw), hz = -Math.cos(o.yaw), b = tram.body[0];
-      if (Math.abs(o.x - b.x) > 60 || Math.abs(o.z - b.z) > 60) return false;
+      if (Math.abs(o.x - b.x) > 130 || Math.abs(o.z - b.z) > 130) return false; // six cars are 109 m
       return tram.body.some((p) => Math.abs(p.y - o.y) < 3 && reach.some((k) => Math.hypot(o.x + hx * k - p.x, o.z + hz * k - p.z) < HALF_TRAM + r));
     };
     for (const list of [this.movers, this.parked] as Thing[][]) for (let i = list.length - 1; i >= 0; i--) {
@@ -532,6 +552,28 @@ function line({ p }: Street, seg: number, dir: 1 | -1): [number, number, number,
   const a = (dir === 1 ? seg : seg + 1) * 2, b = (dir === 1 ? seg + 1 : seg) * 2, dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], length = Math.hypot(dx, dz) || 1e-6;
   return [p[a], p[a + 1], dx / length, dz / length, length];
 }
+
+type Way = Pick<Mover, 'street' | 'seg' | 't' | 'dir'> & { weight: number };
+type Arm = NonNullable<Surroundings['barriers']>[number];
+/**
+ * How far it is along its street until something meets the arm of a barrier, for those who come from the side the arm bars. Roads bend just before
+ * the tracks, so it is no use to look straight ahead. `back`: also arms that lie this far behind where it is, for whoever turns in between the arm and the rails.
+ */
+function armAhead({ street, seg, t, dir }: { street: Street; seg: number; t: number; dir: 1 | -1 }, b: Arm, back = 0): number {
+  const side = b.side ?? 1, ex = b.dz * side, ez = -b.dx * side;
+  for (let i = seg, gone = -t; i >= 0 && i < street.p.length / 2 - 1 && gone < 60; i += dir) {
+    const [x, z, dx, dz, length] = line(street, i, dir), into = dx * b.dx + dz * b.dz;
+    if (into > 0.25) {
+      const s = ((b.x - x) * b.dx + (b.z - z) * b.dz) / into, from = i === seg ? Math.min(0, t - back) : 0, q = (x + dx * s - b.x) * ex + (z + dz * s - b.z) * ez;
+      if (s >= from && s <= length && q > -1.5 && q < b.arm + 1.5 && gone + s >= -back) return gone + s;
+    }
+    gone += length;
+  }
+  return Infinity;
+}
+
+/** It has not yet come past the arm. */
+const before = (m: { x: number; z: number }, b: Arm): boolean => (m.x - b.x) * b.dx + (m.z - b.z) * b.dz < -0.2;
 
 function closest(streets: readonly Street[], x: number, z: number, within: number): { street: Street; seg: number; t: number } | undefined {
   let best: { street: Street; seg: number; t: number } | undefined, d = within;

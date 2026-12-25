@@ -1,5 +1,5 @@
 import type { Walls } from '../../car/walls';
-import { Deck, out, type DeckPlan, type Rail, type Station } from '../decks';
+import { Deck, deckHeight, out, type DeckPlan, type Rail, type Station } from '../decks';
 
 /**
  * What lies below the ground at junctions: lines with a floor of their own, open to the sky between walls or covered as tunnels. Between the
@@ -53,6 +53,16 @@ export class Cut {
   covers(s: number): boolean { return this.plan.covered.some(([a, b]) => s > a && s < b); }
   /** Whether a bridge begins on top of its wall there. */
   flush(side: number, s: number): boolean { return !!this.plan.flush?.some(([o, a, b]) => o === side && s > a && s < b); }
+  /** Whether a road lies on top of its wall there, on any bridge: beside its own there may be more, each with a cutting that runs on under the others (Stordamveien). `top` is the land above. */
+  carries(side: number, s: number, top: (x: number, z: number, y: number) => number): boolean {
+    if (this.flush(side, s)) return true;
+    const q = this.deck.at(s), [x, , z] = out(q, side * ((side < 0 ? q.l : q.r) + 0.2)); const y = Math.max(q.y, top(x, z, q.y)); return deckHeight(x, z, y) !== undefined || deckHeight(x, z, y + 1.1) !== undefined; // nor one that a railing would come up through
+  }
+  /** The road of a bridge that lies over the mouth of a tunnel there, at its lowest, if there is one: nothing of the mouth stands up through it. `top` is the land above. */
+  roofed(s: number, top: (x: number, z: number, y: number) => number): number | undefined {
+    const q = this.deck.at(s), on = [-q.l, -q.l / 2, 0, q.r / 2, q.r].flatMap((o) => { const [x, , z] = out(q, o); return deckHeight(x, z, Math.max(q.y + this.plan.clear, top(x, z, q.y))) ?? []; });
+    return on.length ? Math.min(...on) : undefined;
+  }
   /** Whether there is a wall on that side there. */
   walled(side: number, s: number): boolean { return !this.plan.none?.some(([o, a, b]) => o === side && s > a && s < b); }
   /** The walls for the van and the walker to bump into, and the railings on top of them. `top` is the land above. */
@@ -63,13 +73,16 @@ export class Cut {
       if (!open) { line(a, b, w(a), w(b), Math.min(a.y, b.y) + this.plan.clear); continue; }
       if (!this.walled(side, (a.s + b.s) / 2)) continue;
       const up = Math.max(...[a, b].map((q) => { const [x, , z] = out(q, w(q)); return top(x, z, q.y); }));
-      if (up - Math.min(a.y, b.y) > 1.2) line(a, b, w(a), w(b), up + (this.flush(side, (a.s + b.s) / 2) ? -0.5 : 1.1));
+      if (up - Math.min(a.y, b.y) <= 1.2) continue;
+      // Under a bridge the wall ends below its road, which may lie lower than the land at its sides (the metro's own at Forskningsparken).
+      const at = [0.25, 0.5, 0.75].map((t) => a.s + (b.s - a.s) * t), on = at.flatMap((s) => { const q = this.deck.at(s), [x, , z] = out(q, w(q)); return deckHeight(x, z, up) ?? []; });
+      line(a, b, w(a), w(b), on.length || at.some((s) => this.carries(side, s, top)) ? Math.min(up, ...on) - 0.5 : up + 1.1);
     }
     const { wall } = this.plan;
     if (wall) for (const { open, stations: l } of this.parts) if (!open) for (let i = 1; i < l.length; i++) for (const o of [-wall, wall]) line(l[i - 1], l[i], o, o, l[i].y + this.plan.clear);
     // Beside and over the mouths of the tunnels.
     for (const s of this.plan.covered.flat()) {
-      const q = this.deck.at(s), [x, , z] = out(q, 0), high = top(x, z, q.y) + 1.1, { inner, clear } = this.plan;
+      const q = this.deck.at(s), [x, , z] = out(q, 0), road = this.roofed(s, top), high = road === undefined ? top(x, z, q.y) + 1.1 : road - 0.1, { inner, clear } = this.plan;
       if (q.l > inner + 0.1) { line(q, q, -q.l, -inner, high); line(q, q, inner, q.r, high); }
       const [ax, , az] = out(q, -inner), [bx, , bz] = out(q, inner); to.add(owner, ax, az, bx, bz, q.y + clear, high);
     }

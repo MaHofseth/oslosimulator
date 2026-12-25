@@ -9,6 +9,7 @@ import { Walls } from './walls';
 
 const CELL = 10, STEP = 1; // metres; how much higher or lower the next bit of road may be
 const LOW = 1.7; // under a bridge lower than this there is no way through, where it comes down to the ground
+const DROP = 0.6; // where the ground beside the metro's track falls by more, somebody on the track stays up on it
 const DECK = 0.02; // above the rails' own height, as in world/tracks.ts
 /** Owns the edges of the platforms: they stop the van, but not somebody on foot. */
 export const KERBS = 'kerbs';
@@ -17,13 +18,16 @@ interface Deck { ax: number; ay: number; az: number; bx: number; by: number; bz:
 export class CityGround implements Ground {
   readonly walls = new Walls();
   private readonly decks = new Map<string, Deck[]>();
+  /** The metro's track in the open, which carries whoever is on it over the paths that cross under it. */
+  private readonly tracks = new Map<string, Deck[]>();
 
   constructor(net: NetworkData, platforms: readonly (Pick<Platform, 'runs'> & Partial<Pick<Platform, 'items'>>)[], private readonly terrain: (x: number, z: number) => number | undefined) {
     for (const e of net.edges) {
-      if (!e.bridge && !e.tunnel) continue;
+      if (!e.bridge && !e.tunnel && !e.third) continue;
+      const into = e.bridge || e.tunnel ? this.decks : this.tracks;
       for (let i = 1; i < e.y.length; i++) {
         const d: Deck = { ax: e.p[i * 2 - 2], ay: e.y[i - 1], az: e.p[i * 2 - 1], bx: e.p[i * 2], by: e.y[i], bz: e.p[i * 2 + 1], half: 2.5 };
-        for (const k of new Set([-3, 0, 3].flatMap((x) => [-3, 0, 3].map((z) => cell(d.ax + x, d.az + z))))) { const l = this.decks.get(k); if (l) l.push(d); else this.decks.set(k, [d]); }
+        for (const k of new Set([-3, 0, 3].flatMap((x) => [-3, 0, 3].map((z) => cell(d.ax + x, d.az + z))))) { const l = into.get(k); if (l) l.push(d); else into.set(k, [d]); }
       }
     }
     // People stand on platforms, so a car has no business there: the kerb stops it.
@@ -47,9 +51,9 @@ export class CityGround implements Ground {
   }
 
   /** The deck of a bridge or the floor of a tunnel here, if about as high as y. */
-  private deck(x: number, z: number, y: number): number | undefined {
+  private deck(x: number, z: number, y: number, of = this.decks): number | undefined {
     let best: number | undefined, off = Infinity;
-    for (const d of this.decks.get(cell(x, z)) ?? []) {
+    for (const d of of.get(cell(x, z)) ?? []) {
       const ux = d.bx - d.ax, uz = d.bz - d.az, t = Math.max(0, Math.min(1, ((x - d.ax) * ux + (z - d.az) * uz) / (ux * ux + uz * uz || 1)));
       const far = Math.hypot(d.ax + ux * t - x, d.az + uz * t - z), h = d.ay + (d.by - d.ay) * t + DECK;
       if (far < d.half && far < off && Math.abs(h - y) < STEP) { off = far; best = h; }
@@ -58,6 +62,10 @@ export class CityGround implements Ground {
   }
 
   height(x: number, z: number, y: number): number | undefined {
+    const h = this.ground(x, z, y);
+    return h !== undefined && y - h < DROP ? h : this.deck(x, z, y, this.tracks) ?? h;
+  }
+  private ground(x: number, z: number, y: number): number | undefined {
     const deck = this.deck(x, z, y) ?? bridge(x, z, y) ?? road(x, z, y) ?? below(x, z, y);
     if (deck !== undefined) return deck;
     const t = this.terrain(x, z);

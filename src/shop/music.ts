@@ -1,3 +1,4 @@
+import { glide } from '../sound/glide';
 /** What they play in the shop: a hardcore band, made up here note by note. Outside it is only a thump through a wall. */
 export const BPM = 190;
 const STEP = 60 / BPM / 4, LOW = 38; // a sixteenth; the lowest string, a D
@@ -126,9 +127,9 @@ class Band {
 
   hear(level: number, open: number): void {
     const t = this.ctx.currentTime;
-    this.out.gain.setTargetAtTime(level * 0.5, t, 0.15);
-    this.amps.gain.setTargetAtTime(0.25 + 0.75 * open, t, 0.15); // the wall lets the drums through best
-    for (const w of this.wall) w.frequency.setTargetAtTime(150 * 110 ** (open * open ** 0.5), t, 0.15);
+    glide(this.out.gain, level * 0.5, t, 0.15);
+    glide(this.amps.gain, 0.25 + 0.75 * open, t, 0.15); // the wall lets the drums through best
+    for (const w of this.wall) glide(w.frequency, 150 * 110 ** (open * open ** 0.5), t, 0.15);
   }
 
   /** One sixteenth. */

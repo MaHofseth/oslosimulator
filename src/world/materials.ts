@@ -5,9 +5,9 @@ import type { Weather } from '../sim/tram';
 import { RIPPLES } from '../shade/air';
 import { GLASS, windows as wares } from './areas/karljohansgate/textures';
 import { HEDGE } from './gardens';
-import { PICTURES } from './houses/fronts';
+import { PICTURES, WORK } from './houses/fronts';
 import { ROOFING, ROOFS } from './houses/roofing';
-import { LIT, pictures as streetfronts, STONED, STREET } from './houses/streetfront';
+import { garages, LIT, pictures as streetfronts, STONED, STREET } from './houses/streetfront';
 import { PALETTES } from './palette';
 import { Paving } from './sidewalks/look';
 import { Street } from './street/look';
@@ -132,7 +132,7 @@ export class Materials {
 
   /** All facades in one array texture, so a block of houses is a single draw call. */
   private facades(): THREE.MeshStandardMaterial {
-    const W = 1024, H = 256, shop = wares().image as HTMLCanvasElement, pictures = [home, office, shopfront, undefined, ...PICTURES, ...ROOFS, ...streetfronts((c, name) => { const [u0, , , v1] = GLASS[name]; c.drawImage(shop, Math.round(u0 * shop.width) + 2, Math.round((1 - v1) * shop.height) + 2, 250, 250, 0, 0, 256, 256); })], data = new Uint8Array(W * H * 4 * pictures.length).fill(255);
+    const W = 1024, H = 256, shop = wares().image as HTMLCanvasElement, pictures = [home, office, shopfront, undefined, ...PICTURES, ...ROOFS, ...streetfronts((c, name) => { const [u0, , , v1] = GLASS[name]; c.drawImage(shop, Math.round(u0 * shop.width) + 2, Math.round((1 - v1) * shop.height) + 2, 250, 250, 0, 0, 256, 256); }), garages], data = new Uint8Array(W * H * 4 * pictures.length).fill(255);
     pictures.forEach((draw, layer) => {
       if (!draw) return; // bare walls
       const canvas = document.createElement('canvas');
@@ -171,7 +171,7 @@ export class Materials {
               diffuseColor.rgb *= 1. - .6 * niche;
             }
           #endif
-          if (roof) layer = 4.; else if (more) layer = layer > ${LIT[0]}. - .5 && layer < ${LIT[1]}. + .5 ? 2. : layer > 5.5 && layer < 7.5 ? 1. : 0.; // bands and factories are lit like offices, the rest like homes
+          if (roof) layer = 4.; else if (more) layer = layer > ${LIT[0]}. - .5 && layer < ${LIT[1]}. + .5 ? 2. : (layer > 5.5 && layer < 7.5) || (layer > ${WORK[0]}. - .5 && layer < ${WORK[1]}. + .5) ? 1. : 0.; // bands, factories and the like are lit like offices, the rest like homes
           if (layer > 3.5) diffuseColor.rgb = roofTint.r > 1.5 ? roofTint * clamp(dot(diffuseColor.rgb, vec3(.3, .6, .1)), .125, .16) : diffuseColor.rgb * roofTint; // snow is as white on red tiles as on slate
           else if (layer < 2.5) diffuseColor.rgb *= 1. - .3 * exp(-4. * max(vBay.y, 0.)); // less light gets down to the pavement
           #ifdef AIR_LIT

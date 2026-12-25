@@ -14,6 +14,7 @@ import { build, CORNER, type Built } from './forskningsparken/model';
 import { MIDDLE, along } from './forskningsparken/plan';
 import { canvas } from './karljohan/textures';
 import { noise } from '../landmarks/builder';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 };
 /** Milliseconds of building for one frame. */
@@ -87,7 +88,7 @@ export class Forskningsparken implements Area {
 
   update(camera: THREE.Vector3): void {
     const away = along(MIDDLE, camera.x, camera.z).d;
-    if (away < afar(SIGHT.clear) + 100) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    if (away < afar(SIGHT.clear) + 100) { if (!this.started) void this.start(); else if (this.work) this.toil(share(WORK)); }
     this.group.visible = away < afar(SIGHT[this.weather]);
   }
 }

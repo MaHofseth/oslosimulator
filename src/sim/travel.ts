@@ -62,7 +62,7 @@ export function toStop(service: Service, index: number): void {
   if (mode.kind !== 'line' || !stop) throw new Error('There is no such stop on this trip');
   for (const r of results.splice(index)) service.score -= r.points;
   while (results.length < index) results.push({ name: route[results.length].site.name, error: null, late: 0, points: 0, skipped: true });
-  service.next = index;
+  service.next = index; service.finished = false;
   const path = service.path.laidOut;
   service.travelled++;
   service.relocate(path[0], stop.s, path);

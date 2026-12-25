@@ -3,7 +3,7 @@ import type { NetworkData } from './map';
 import { ACCENT, color, esc, METRO, NetworkMap, onColor, type View } from './menumap';
 import { nameOf, typeOf, VEHICLES, vehicleOf, type Choosable, type Livery } from './livery';
 import { GRAPHICS, type Graphics } from './frames';
-import { CLOSED, along, baseAt, board, boardsFrom, bothOf, lineOf, metroLine, metroLineOf, metroOf, modeOf, onMetro, pickAny, pickStop, railOf, restore, siteOf, startIndex, startsOf, take, tramLine, tramLines, turn, type CarShift, type Start } from './pick';
+import { CLOSED, along, anyOf, baseAt, board, boardsFrom, lineOf, metroLine, metroLineOf, metroOf, modeOf, onMetro, pickAny, pickStop, railOf, restore, siteOf, startIndex, startsOf, take, tramLine, tramLines, turn, type CarShift, type Start } from './pick';
 import { Network } from './sim/network';
 import { places, type Place, type Platform } from './sim/travel';
 import type { Mode } from './sim/types';
@@ -48,7 +48,7 @@ const LOOK: [string, string] = ['N', 'First person, where the mouse looks around
 export class Menu {
   /** Shown under "Controls", for trams and for the van. */
   static controls: [keys: string, does: string][] = [
-    ['W, S', 'Controller up or down one notch'],
+    ['W, S', 'Controller up or down one notch. The first notch of power is cruise control: it keeps the speed you have'],
     ['X', 'Coast'],
     ['Shift', 'Super boost while held. With the brake: super brake'],
     ['D', 'Open or close the doors'],
@@ -160,7 +160,7 @@ export class Menu {
     this.prefs.addEventListener('input', (e) => { if (e.target instanceof HTMLInputElement && e.target.name === 'fov') this.changed(e.target); }); // while it is dragged
     this.prefs.addEventListener('close', () => this.save());
     this.form.addEventListener('submit', (e) => { e.preventDefault(); this.start(); });
-    this.map.onStop = (name, metro) => this.pick(bothOf(net, this.choice) ? pickAny(net, this.choice, name, metro) : pickStop(net, this.choice, name));
+    this.map.onStop = (name, metro) => this.pick(anyOf(net, this.choice) ? pickAny(net, this.choice, name, metro) : pickStop(net, this.choice, name));
     this.map.onDepot = (id) => this.pick({ ...this.choice, site: undefined, ...(this.choice.what === 'car' ? { base: id } : { what: 'free', metro: false, depot: id as Start['depot'] }) });
     const more = () => this.more(), sized = new ResizeObserver(more);
     for (const el of [this.root, this.choices]) { el.addEventListener('scroll', more, { passive: true }); sized.observe(el); }
@@ -243,7 +243,7 @@ export class Menu {
   /** From the list of every place to start at: a depot or a base by its id, or a stop by its name. */
   private startAt(value: string): void {
     const c = this.choice, [kind, id] = [value.slice(0, value.indexOf(':')), value.slice(value.indexOf(':') + 1)];
-    if (kind === 'stop' || kind === 'hall') this.pick(bothOf(this.net, c) ? pickAny(this.net, c, id, kind === 'hall') : pickStop(this.net, c, id));
+    if (kind === 'stop' || kind === 'hall') this.pick(anyOf(this.net, c) ? pickAny(this.net, c, id, kind === 'hall') : pickStop(this.net, c, id));
     else this.pick({ ...c, site: undefined, metro: c.what === 'car' && c.metro, [kind]: id });
   }
 
@@ -337,7 +337,7 @@ export class Menu {
 
   /** Brings the form, the button and the map in line with the choice. */
   private refresh(moved: boolean): void {
-    const c = this.choice, metro = metroOf(this.net, c), line = metro ? metroLineOf(this.net, c) : tramLine(this.net, c.what), car = c.what === 'car', view: View = bothOf(this.net, c) ? 'both' : metro ? 'metro' : 'tram';
+    const c = this.choice, metro = metroOf(this.net, c), line = metro ? metroLineOf(this.net, c) : tramLine(this.net, c.what), car = c.what === 'car', view: View = anyOf(this.net, c) ? 'both' : metro ? 'metro' : 'tram';
     /** The platform picked: on the metro the station's, or Majorstuen's; and the line's start and way. */
     const at = metro ? (line ? c.station : this.at()) : c.site, site = siteOf(this.net, at), way = metro ? c.tdir : c.dir;
     /** Two lines each, the same for every kind of drive, so that nothing below moves when another is picked. */
@@ -393,10 +393,10 @@ export class Menu {
     const name = siteOf(this.net, metro ? this.at() : c.site)?.name;
     const stops = startsOf(this.net, c), homes: [string, string][] = line || metro ? [] : car ? this.bases.filter((b) => !stops.includes(b.name)).map((b) => [`base:${b.id}`, b.name]) : this.net.depots.map((d) => [`depot:${d.id}`, d.name]);
     const option = ([value, text]: [string, string]) => `<option value="${esc(value)}">${esc(text)}</option>`, named = stops.map((s): [string, string] => [`stop:${s}`, s]);
-    const both = !line && bothOf(this.net, c), of = (metro: boolean, kind: string) => startsOf(this.net, { ...c, metro, what: 'free', tbane: 'free' }).map((s) => option([`${kind}:${s}`, s])).join('');
-    const html = both ? `<optgroup label="Depots">${this.net.depots.map((d) => option([`depot:${d.id}`, d.name])).join('')}</optgroup><optgroup label="Tram stops">${of(false, 'stop')}</optgroup><optgroup label="Metro stations">${of(true, 'hall')}</optgroup>` : homes.length ? `<optgroup label="${car ? 'Bases' : 'Depots'}">${homes.map(option).join('')}</optgroup><optgroup label="Stops">${named.map(option).join('')}</optgroup>` : named.map(option).join('');
+    const both = !line && anyOf(this.net, c), hall = car ? !!siteOf(this.net, c.site) && onMetro(this.net, siteOf(this.net, c.site)!) : metro, of = (metro: boolean, kind: string) => startsOf(this.net, { ...c, metro, what: 'free', tbane: 'free' }).filter((s) => !car || metro || !homes.some(([, h]) => h === s)).map((s) => option([`${kind}:${s}`, s])).join('');
+    const html = both ? `<optgroup label="${car ? 'Bases' : 'Depots'}">${homes.map(option).join('') || this.net.depots.map((d) => option([`depot:${d.id}`, d.name])).join('')}</optgroup><optgroup label="Tram stops">${of(false, 'stop')}</optgroup><optgroup label="Metro stations">${of(true, 'hall')}</optgroup>` : homes.length ? `<optgroup label="${car ? 'Bases' : 'Depots'}">${homes.map(option).join('')}</optgroup><optgroup label="Stops">${named.map(option).join('')}</optgroup>` : named.map(option).join('');
     if (html !== this.listed) select.innerHTML = this.listed = html;
-    select.value = line ? `stop:${this.place()}` : car ? (homes.some(([v]) => v === `base:${base}`) ? `base:${base}` : `stop:${name ?? this.place()}`) : name ? `${both && metro ? 'hall' : 'stop'}:${name}` : `depot:${c.depot}`;
+    select.value = line ? `stop:${this.place()}` : car ? (homes.some(([v]) => v === `base:${base}`) ? `base:${base}` : `${hall ? 'hall' : 'stop'}:${name ?? this.place()}`) : name ? `${both && metro ? 'hall' : 'stop'}:${name}` : `depot:${c.depot}`;
     this.form.querySelector('.from label')!.textContent = car ? 'Drop in at' : 'Start at';
   }
 

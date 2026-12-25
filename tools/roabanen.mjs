@@ -3,6 +3,7 @@
 // where the real one is some 4 to 6 m. Kartverket's model of the bare ground (dtm1) has the floor of the cutting along the tracks, and the
 // real ground beside it; it is asked once, every metre along each track, across the cutting every 4 m and over the land every 10 m, into
 // data/raw/roabanen-dtm1.json. Heights: Kartverket, hoydedata.no (CC BY 4.0). Fetch from the root, after the map is built: node tools/roabanen.mjs
+import { even } from './track.mjs';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { CUTTING } from './metro.mjs';
@@ -286,4 +287,42 @@ export function realRails({ n, step, portal, stop, want, level, grade, real }) {
     y[j] = Math.max(prev - g, Math.min(prev + g, y[j]));
   }
   return { y, fixed, end };
+}
+
+/**
+ * The rails from the points west of Majorstuen to the portal at Volvat: they lie on the floor of a cutting at 49 m, go under Thaulows vei, and
+ * climb a little through the tunnel. The 50 m grid has the hill beside them there, and laid by that they were up to 5 m too high, and Thaulows vei
+ * on top of their tunnel 8 m too high. Kartverket's dtm1 along the tracks, x and metres above the sea; between the last two the tunnel climbs evenly.
+ */
+const VOLVAT = [[-1113, 50.3], [-1123, 50.0], [-1133, 49.65], [-1143, 49.3], [-1153, 48.95], [-1163, 48.65], [-1173, 48.6], [-1183, 48.95], [-1192, 49.4], [-1202, 49.95], [-1212, 50.4], [-1392, 52.65]];
+/**
+ * Those heights at each point of the metro's tracks there, for the solver to hold firmly. As far as x = -1130 the scenery's land lies some 0.9 m over
+ * Kartverket's (`lift` in LEVELS, tools/metro.mjs), and so do they; from there they come down to it before the tunnel. The track from Frøen, north of
+ * the other, comes in half a metre higher.
+ */
+export const volvatRails = (metro) => metro.flatMap((e) => e.xz.flatMap(([x, z]) => {
+  if (x > VOLVAT[0][0] || x < VOLVAT.at(-1)[0] || z < -1662 || z > -1605) return [];
+  const i = Math.max(1, VOLVAT.findIndex(([a]) => a <= x)), [a, p] = VOLVAT[i - 1], [b, q] = VOLVAT[i];
+  return [[x, z, p + ((q - p) * (x - a)) / (b - a) + (z < -1649 && x > -1143 ? (0.55 * (x + 1143)) / 30 : 0), true]];
+}));
+
+/**
+ * The tunnel at Volvat begins under the very edge of Thaulows vei on the map, so that the pavement would hang over the last of the open track: both
+ * tracks go into it a sample (2 m) earlier. `nodes` are those of the metro, from `first` on in the list.
+ */
+export function volvatMouths(metro, nodes, first) {
+  const r2 = (v) => Math.round(v * 100) / 100, count = (e) => e.xz.length - 1; let moved = 0;
+  for (const open of metro) {
+    if (open.tunnel) continue;
+    for (const end of ['a', 'b']) {
+      const [x, z] = open.xz.at(end === 'a' ? 0 : -1); if (Math.hypot(x + 1164, z + 1641.5) > 5) continue;
+      const tube = metro.find((e) => e.tunnel && (e.a === open[end] || e.b === open[end])); if (!tube) continue;
+      const gone = end === 'a' ? open.xz.shift() : open.xz.pop(), at = open.xz.at(end === 'a' ? 0 : -1), n = count(tube);
+      if (tube.a === open[end]) tube.xz.unshift(at); else tube.xz.push(at);
+      if (!gone) throw new Error('no open track at Volvat');
+      for (const [e, k] of [[open, count(open)], [tube, n + 1]]) { e.xz = even(e.xz, k).pts.map(([a, b]) => [r2(a), r2(b)]); e.length = r2(even(e.xz, 1).length); }
+      nodes[first + open[end]] = [...at]; moved++;
+    }
+  }
+  if (moved !== 2) throw new Error(`the tunnel at Volvat has ${moved} tracks`);
 }

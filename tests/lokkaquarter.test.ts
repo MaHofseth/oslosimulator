@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { ChunkData, NetworkData } from '../src/map';
 import { FRONTS, PICTURES } from '../src/world/houses/fronts';
 import { ROOFING, ROOFS } from '../src/world/houses/roofing';
-import { PIECE, SIGNS_OF, STREET, WARES, pictures, streetfront } from '../src/world/houses/streetfront';
+import { GARAGES, PIECE, SIGNS_OF, STREET, WARES, pictures, streetfront } from '../src/world/houses/streetfront';
 import { buildings } from '../src/world/buildings';
 import { inside } from '../src/world/index2d';
 import { Mesher } from '../src/world/mesh';
@@ -57,7 +57,7 @@ describe('the houses of Grünerløkka beside the tram streets', () => {
       for (let i = 0; i < pos.length; i += 3) { expect(pos[i]).toBeGreaterThan(-0.051); expect(pos[i]).toBeLessThan(long + 0.051); expect(pos[i + 2]).toBeLessThan(0.001); expect(pos[i + 2]).toBeGreaterThan(-1.3); expect(pos[i + 1]).toBeGreaterThan(-0.5); expect(pos[i + 1]).toBeLessThan(4); }
       if (nor) { let front = 0; for (let i = 2; i < nor.length; i += 3) if (nor[i] < -60) front++; expect(front, `${kind} ${long}`).toBeGreaterThan(3); }
     }
-    expect(PICTURES.length + 5).toBe(ROOFING); expect(ROOFING + ROOFS.length).toBe(STREET); expect(pictures(() => {}).length).toBe(6); // the layers of the texture follow each other
+    expect(PICTURES.length + 5).toBe(ROOFING); expect(ROOFING + ROOFS.length).toBe(STREET); expect(pictures(() => {}).length).toBe(6); expect(GARAGES).toBe(STREET + 6); // the layers of the texture follow each other
   });
   it('says nothing about a house twice and costs few triangles', () => {
     let added = 0;

@@ -15,6 +15,7 @@ import { fence, graves } from './sthanshaugen/cemetery';
 import { basin } from './sthanshaugen/kit';
 import { benches, fountain, stage, stairs, statues } from './sthanshaugen/park';
 import { AKER, BASINS, BOX, CEMETERY, MARKUS, MIDDLE, PARK, POOL, SWANS, SYNAGOGE, TARNHUSET } from './sthanshaugen/plan';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, /** Statues, benches and steps, from the park. */ PARK_NEAR = 380, /** Gravestones and the fence, from the cemetery. */ GRAVES_NEAR = 300, WORK = 4;
 const GRAVEYARD = [900, -320] as const;
@@ -124,7 +125,7 @@ export class StHanshaugen implements Area {
     const far = away(BOX, camera.x, camera.z);
     this.group.visible = far < afar(SIGHT[this.weather]);
     this.park.visible = away(PARK_BOX, camera.x, camera.z) < PARK_NEAR; this.yard.visible = away(GRAVE_BOX, camera.x, camera.z) < GRAVES_NEAR;
-    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(share(WORK)); }
   }
   private toil(budget: number): void {
     const t0 = performance.now(); let t = t0;

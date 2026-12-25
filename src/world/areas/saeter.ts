@@ -8,6 +8,7 @@ import { Mesher, rgb } from '../mesh';
 import { PALETTES } from '../palette';
 import { BRIDGE, HALF, SAETER, STAIRS } from './saeter/plan';
 import { SITE } from './saeter/land';
+import { share } from '../turns';
 
 const AT = [3965, 6420] as const, NEAR = 900, SIGHT: Record<Weather, number> = { clear: 800, rain: 480, snow: 330 };
 const WHITE = rgb('#ffffff'), STONE = rgb('#b9b6ae'), TREAD = 0.16;
@@ -53,6 +54,7 @@ export class Saeter implements Area {
   readonly solids: THREE.Object3D[] = [];
   private look?: DeckLook; private bed?: THREE.MeshStandardMaterial; private wood?: THREE.MeshStandardMaterial;
   private work?: Generator<void>;
+  private ready = false;
   private weather: Weather = 'clear';
 
   private *make(): Generator<void> {
@@ -65,7 +67,7 @@ export class Saeter implements Area {
   }
   setWeather(w: Weather): void { this.weather = w; this.look?.setWeather(w); this.bed?.color.set(PALETTES[w].ballast); this.wood?.color.set(PALETTES[w].sleeper); }
   update(camera: THREE.Vector3): void {
-    const away = Math.hypot(camera.x - AT[0], camera.z - AT[1]); if (away < afar(NEAR)) { this.work ??= this.make(); this.work.next(); }
+    const away = Math.hypot(camera.x - AT[0], camera.z - AT[1]); if (away < afar(NEAR)) { this.work ??= this.make(); if (!this.ready && share(2)) this.ready = !!this.work.next().done; }
     this.group.visible = away < afar(SIGHT[this.weather]);
   }
 }

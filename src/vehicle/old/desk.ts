@@ -29,6 +29,8 @@ export interface Gauge { show: 'speed' | 'pull' | 'press' | 'volt'; look: 'dial'
 export interface Stick { id: string; face: string; u: number; v: number; tall: number; boot: string; ways: readonly [CabControl, CabControl] | readonly [CabControl, CabControl, CabControl]; keeps?: 'turn' | 'doors' }
 /** An opening in the body round the cab, as metres round the nose and height. */
 export interface Pane { s: readonly [number, number]; y: readonly [number, number]; /** A door, with no glass of its own. */ open?: boolean }
+/** The glass in the wall between the cab and the saloon, the edges of the door in it, and the colour of that wall. */
+export interface Partition { sill: number; top: number; panes: readonly (readonly [number, number])[]; door?: readonly [number, number]; hex: string; /** How much lower the ceiling is behind it. */ drop?: number }
 /** A wiper hinged at the foot of the windscreen, as seen from the inside: its blade from `near` to `far` along the arm. */
 export interface Arm { s: number; y: number; near: number; far: number }
 export interface DeskPlan {
@@ -49,6 +51,8 @@ export interface DeskPlan {
   tilt?: readonly [lean: number, yaw: number]; knob?: { r: number; reach: number };
   /** The screen that was added in the last years, where there is one. */
   added?: Omit<Plate, 'art'>;
+  /** The wall behind the driver is glass from `sill` to `top`, by panes given as metres to the right of the middle; one of them may be in a door. Else it is closed, and nothing can be seen through it. */
+  partition?: Partition;
   /** A desk with no cab round it, in among the seats: no sun blind, pedals or walls of its own. Its panels stand in frames as in a cab. */
   bare?: boolean;
   /** Plain boxes that the panels stand on, also seen from outside: width, height, depth, colour and middle. */

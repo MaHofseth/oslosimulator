@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { NetworkData } from '../src/map';
-import { deckHeight } from '../src/world/decks';
+import { deckHeight, streetHeight } from '../src/world/decks';
 import { SITES, land } from '../src/world/land';
 import { pave } from '../src/world/street/bed';
 import { driven } from '../src/world/street/roads';
@@ -52,7 +52,9 @@ async function survey(): Promise<Sample[]> {
       const pts: number[][] = [];
       for (let i = 2; i < r.p.length; i += 2) { const l = Math.hypot(r.p[i] - r.p[i - 2], r.p[i + 1] - r.p[i - 1]), n = Math.max(1, Math.ceil(l / 2)); for (let t = i === 2 ? 0 : 1; t <= n; t++) pts.push([r.p[i - 2] + ((r.p[i] - r.p[i - 2]) * t) / n, r.p[i - 1] + ((r.p[i + 1] - r.p[i - 1]) * t) / n]); }
       const s = [0]; for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-      const y = pts.map(([x, z]) => h(x, z)), deck = pts.map(([x, z], i) => y[i] !== undefined && deckHeight(x, z, y[i]!) !== undefined), half = Math.min(r.w / 2, 4);
+      // On a bridge that goes its way, however far below it the ground lies (Grefsenveien over the railway at Storo): cars run on that (streetHeight).
+      const on = (x: number, z: number, i: number): boolean => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; return streetHeight(x, z, b[0] - a[0], b[1] - a[1]) !== undefined; };
+      const y = pts.map(([x, z]) => h(x, z)), deck = pts.map(([x, z], i) => y[i] !== undefined && (deckHeight(x, z, y[i]!) !== undefined || on(x, z, i))), half = Math.min(r.w / 2, 4);
       for (let i = 0; i < pts.length; i++) {
         const [x, z] = pts[i];
         if (Math.floor(x / size) !== ci || Math.floor(z / size) !== cj || deck[i] || y[i] === undefined) continue; // each piece once, in its own chunk
@@ -91,7 +93,21 @@ describe('car roads', async () => {
     expect(share(here, (s) => s.bend > 0.06), `grade changing by over 6 % in 10 m: ${pct(share(here, (s) => s.bend > 0.06))}`).toBeLessThanOrEqual(bend);
     expect(share(here, (s) => Math.abs(s.fall) > 0.06), `leaning by over 6 %: ${pct(share(here, (s) => Math.abs(s.fall) > 0.06))}`).toBeLessThanOrEqual(fall);
   });
+
+  // A tunnel was once held covered by heaping land over it, and the streets there went up and down by metres (Vækerøveien at Røa, and between Volvat and Makrellbekken).
+  it('neither dip nor bulge over the metro\'s tunnels, or beside them', () => {
+    const S = 50, cells = new Map<string, number[]>(), key = (x: number, z: number, a = 0, b = 0): string => `${Math.floor(x / S) + a},${Math.floor(z / S) + b}`;
+    for (const e of net.edges) if (e.third && e.tunnel) for (let k = 0; k < e.y.length; k++) { const c = key(e.p[2 * k], e.p[2 * k + 1]); if (!cells.has(c)) cells.set(c, []); cells.get(c)!.push(e.p[2 * k], e.p[2 * k + 1]); }
+    const by = (x: number, z: number): boolean => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = cells.get(key(x, z, a, b)); if (l) for (let i = 0; i < l.length; i += 2) if (Math.hypot(l[i] - x, l[i + 1] - z) < 40) return true; } return false; };
+    const near = all.filter((s) => by(s.x, s.z));
+    expect(near.length).toBeGreaterThan(8000);
+    const found: string[] = []; for (const s of near) if (s.bend > BY_TUNNEL) found.push(`${s.x.toFixed(0)}, ${s.z.toFixed(0)}: ${(s.bend * 100).toFixed(0)} %`);
+    expect(found).toEqual([]);
+  });
 });
+
+/** How much the grade of a street by a tunnel may change in 10 m. */
+const BY_TUNNEL = 0.15;
 
 /**
  * The most that may be: shares of the samples, and a count. Before the roads were laid at their own heights in the game (street/bed.ts), when
@@ -128,6 +144,16 @@ describe('tools/roadbed.mjs', () => {
       expect(Math.abs(g2 - g1)).toBeLessThan(0.02);
       expect(Math.abs(g1 - 0.08)).toBeLessThan(0.01);
     }
+  });
+
+  it('runs straight on over the hole of an underpass, and under a bridge whose banks the survey has, but keeps a real hollow', () => {
+    // 200 m climbing at 3 %; from 90 to 110 m the land is 4 m lower, or higher, with sides 8 m long. Then a real hollow, 5 % down and up.
+    const pts = Array.from({ length: 26 }, (_, i) => [i * 8, 0]), side = (x: number) => Math.max(0, Math.min(1, Math.min(x - 82, 118 - x) / 8));
+    for (const by of [-4, 4]) { const [p] = profiles([road(pts)], (x: number) => 50 + 0.03 * x + by * side(x), far, () => false, () => true); for (const q of p) expect(Math.abs(q.y - 50 - 0.03 * q.x)).toBeLessThan(0.05); }
+    const [real] = profiles([road(pts)], (x: number) => 50 + 0.05 * Math.abs(x - 100), far, () => false, () => true);
+    expect(Math.min(...real.map((q: { y: number }) => q.y))).toBeLessThan(50.5);
+    const [bridge] = profiles([{ ...road(pts), bridge: true }], (x: number) => 50 - 4 * side(x), far, () => false, () => true);
+    expect(Math.min(...bridge.map((q: { y: number }) => q.y))).toBeLessThan(47.5);
   });
 
   it('lets roads that meet meet at one height, and lies on the rails where it crosses them', () => {

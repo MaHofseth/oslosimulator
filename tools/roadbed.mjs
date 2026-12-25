@@ -7,12 +7,12 @@ import { underground } from './osm.mjs';
 import { WIDTH, aside } from './widths.mjs';
 
 /** Metres: between the samples of a profile, half the stretch it is smoothed over, and how far a meeting of roads is eased along each. */
-const STEP = 2, HALF = 24, EASE = 24;
+const STEP = 2, COARSE = 24, EASE = 24, /** And half the stretch for one whose own heights are known (tools/roadheights.mjs), which are true: only their steps are taken off, or a dip under a bridge would fill up. */ FINE = 12;
 /**
  * Metres: spots every so far along; a road this near rails in the open is on them, at their height; and nearer them than RAILS a spot is
  * only put where it agrees with them within AGREE, as they keep the height they have.
  */
-const EVERY = 4, ON = 2, RAILS = 4, AGREE = 0.25;
+const EVERY = 4, ON = 2, RAILS = 4, AGREE = 0.25, /** And a road that really lies so much higher than the rails goes over them. */ ABOVE = 3;
 /** How much more a sample on the rails counts in a profile than one off them. */
 const PIN = 40;
 /**
@@ -34,15 +34,19 @@ const LIFT = 3, UNDER = 3, CAP = 1;
  * places that draw finer land of their own (SITES in src/world/land.ts, Akerselva's in one box), which meets the map's at their edges;
  * tests/roads.test.ts sees that each of those is here. KEEP_BY metres round each is kept too, or as many as its fifth number says.
  */
-export const KEEP = [[-680, -3102, -500, -2968], [-1000, -1600, -630, -1170], [1340, -1120, 1910, 680], [2990, -2430, 3290, -1980], [2740, -3290, 2960, -2760], [-460, -2880, -320, -2740], [-140, -2950, -80, -2880], [3910, 6360, 4010, 6490], [-2400, 0, -2120, 100], [-1230, 850, -880, 960], [1510, 1060, 1625, 1245], [-2850, -820, -2770, -610], [-4060, -430, -3990, -350], [-3970, -660, -3880, -570], [2830, -1840, 2950, -1740], [-6020, -975, -5910, -875], [-1130, -1875, -960, -1580], [3840, -990, 4170, -690], [2910, -2350, 3030, -2230], [800, -3680, 880, -3600], [1230, -3740, 1330, -3640], [1320, -3900, 1420, -3800], [1230, -4230, 1310, -4150], [1000, -4480, 1080, -4400], [450, -4840, 530, -4760], [5220, -1580, 5300, -1500], [5720, -2070, 5840, -1950], [6570, -2930, 6670, -2830], [7230, -3710, 7330, -3610], [7680, -4030, 7800, -3910], [8390, -4840, 8490, -4740], [10350, -4900, 10490, -4760], [-4450, -3130, -4330, -3010], [-4520, -3130, -4420, -3030], [-5310, -3710, -5170, -3570], [-1090, -2010, -970, -1890], [4560, -1200, 4680, -1080], [5520, -1750, 5640, -1630], [5900, -2360, 6040, -2220], [6180, -2610, 6310, -2480], [10590, -4880, 10710, -4760], [-5140, -3580, -5040, -3480], [1320, -3780, 1400, -3700], [340, -5120, 420, -5040], [600, -4760, 670, -4690], [780, -4610, 860, -4530], [8210, -4720, 8320, -4610], [-1730, -1810, -1650, -1730], [-3480, -3150, -3390, -3060],
+export const KEEP = [[-1760, -1800, -1690, -1730], [-680, -3102, -500, -2968], [-1000, -1600, -630, -1170], [1340, -1120, 1910, 680], [2990, -2430, 3290, -1980], [2740, -3290, 2960, -2760], [-460, -2880, -320, -2740], [-140, -2950, -80, -2880], [3910, 6360, 4010, 6490], [-2400, 0, -2120, 100], [-1230, 850, -880, 960], [1510, 1060, 1625, 1245], [-2850, -820, -2770, -610], [-4060, -430, -3990, -350], [-3970, -660, -3880, -570], [2830, -1840, 2950, -1740], [-6020, -975, -5910, -875], [-1130, -1875, -960, -1580], [3840, -990, 4170, -690], [2910, -2350, 3030, -2230], [800, -3680, 880, -3600], [1230, -3740, 1330, -3640], [1320, -3900, 1420, -3800], [1230, -4230, 1310, -4150], [1000, -4480, 1080, -4400], [450, -4840, 530, -4760], [5220, -1580, 5300, -1500], [5720, -2070, 5840, -1950], [6570, -2930, 6670, -2830], [7230, -3710, 7330, -3610], [7680, -4030, 7800, -3910], [8390, -4840, 8490, -4740], [10350, -4900, 10490, -4760], [-4450, -3130, -4330, -3010], [-4520, -3130, -4420, -3030], [-5310, -3710, -5170, -3570], [-1090, -2010, -970, -1890], [4560, -1200, 4680, -1080], [5520, -1750, 5640, -1630], [5900, -2360, 6040, -2220], [6180, -2610, 6310, -2480], [10590, -4880, 10710, -4760], [-5140, -3580, -5040, -3480], [1320, -3780, 1400, -3700], [340, -5120, 420, -5040], [600, -4760, 670, -4690], [780, -4610, 860, -4530], [8210, -4720, 8320, -4610], [-1730, -1810, -1650, -1730], [-3480, -3150, -3390, -3060],
   // The metro's bridges over roads and roads over it, on lines 1, 3, 4 and 5 (src/world/metro/bridges/survey.ts).
   [-1030, -3170, -930, -3070], [-2530, -4820, -2450, -4740], [-3210, -4410, -3110, -4310], [-3860, -5380, -3780, -5300], [-4210, -5490, -4110, -5390], [-4550, -6410, -4470, -6330], [-4090, -7080, -4010, -7000], [-3180, -6830, -3100, -6750], [4870, 1100, 5010, 1240], [5040, 1270, 5120, 1350], [4090, 3020, 4170, 3100], [3960, 3440, 4160, 3640], [4130, 3800, 4210, 3880], [4300, 4270, 4400, 4370], [4440, 4660, 4520, 4740], [5040, 1210, 5180, 1350], [5700, 870, 5800, 970], [6000, 1270, 6080, 1350], [6010, 1450, 6110, 1550], [6030, 1950, 6130, 2050], [6040, 2050, 6120, 2130], [6100, 2610, 6200, 2710], [6280, 3880, 6440, 4040], [6300, 5320, 6400, 5420], [6180, 6240, 6360, 6420], [5930, 6810, 6050, 6930], [7250, -790, 7350, -690], [7470, -1000, 7610, -860], [8790, -1870, 8890, -1770], [-2300, -4910, -2170, -4780], [-3600, -4660, -3510, -4570], [-3620, -6930, -3530, -6840], [5020, 1800, 5160, 1940], [4870, 2030, 4950, 2110], [4670, 2270, 4760, 2360], [4650, 2270, 4790, 2410], [4660, 2280, 4780, 2400], [4650, 2290, 4770, 2410], [4270, 2490, 4380, 2600], [4260, 2460, 4410, 2610], [4260, 2460, 4420, 2620], [4250, 2470, 4400, 2620], [4170, 2500, 4300, 2630], [4160, 2510, 4280, 2630], [4120, 2520, 4280, 2680], [4530, 4910, 4620, 5000], [4540, 4960, 4670, 5090], [4540, 4970, 4670, 5100], [4550, 4970, 4670, 5090], [4560, 5010, 4650, 5100], [4620, 5330, 4770, 5480], [-1040, -3090, -950, -3000], [-3700, -4690, -3620, -4610],
   // WEST: the sites by Kolsåsbanen and Røabanen past Røa (the metro's bridges, and the roads and paths over and under it).
   [-3040, -2400, -2960, -2320], [-3080, -2380, -3000, -2300], [-3360, -2020, -3260, -1920], [-3930, -1710, -3770, -1550], [-5020, -1010, -4920, -910], [-8520, 230, -8440, 310], [-8610, 200, -8530, 280], [-9370, 330, -9270, 430], [-9610, 210, -9530, 290], [-10020, 500, -9940, 580], [-11960, 970, -11880, 1050], [-5600, -3450, -5500, -3350], [-6200, -2750, -6080, -2630], [-12210, 780, -12090, 900], [-11590, 1320, -11480, 1430], [-10810, 960, -10670, 1100], [-10190, 600, -10070, 720], [-8790, 170, -8690, 270], [-8230, 390, -8110, 510], [-7770, 80, -7650, 200], [-7810, 120, -7720, 210], [-8370, 310, -8290, 390], [-6840, -210, -6770, -140], [-7110, -230, -7010, -130], [-6220, -800, -6140, -720], [-5570, -920, -5450, -800], [-4600, -1210, -4500, -1110], [-3510, -1910, -3340, -1740], [-5910, -3220, -5810, -3120], [-12420, 680, -12330, 770], [-11130, 1100, -11050, 1180], [-9540, 220, -9440, 320], [-9280, 360, -9190, 450], [-6630, -290, -6550, -210], [-5340, -870, -5270, -800], [-5740, -960, -5640, -860], [-5160, -1000, -5080, -920], [-4080, -1470, -3990, -1380], [-3520, -1810, -3450, -1740], [-6240, -2630, -6170, -2560],
   // ROAD2: sites added or grown since (the metro's bridges, src/world/metro/bridges/survey.ts), each with 20 m to spare.
   [-5610, -920, -5450, -800, 2], [230, -3260, 370, -3120], [10700, -4910, 10990, -4770], [-2280,  -4950,  -2160,  -4830], [4000,  3450,  4120,  3570], [3200,  440,  3350,  590], [4650,  970,  4800,  1120], [4700,  960,  4840,  1100], [6090,  750,  6240,  900], [6090,  720,  6260,  890], [6060,  750,  6210,  900], [6730,  -30,  6900,  140], [7030,  -510,  7230,  -310], [6460,  3730,  6670,  3940], [6460,  3740,  6670,  3950], [6580,  3730,  6710,  3860], [6710,  3130,  6870,  3290], [6220,  5530,  6390,  5700], [6220,  5520,  6390,  5690], [-3640,  -4680,  -3490,  -4530], [-3650,  -6950,  -3500,  -6800], [4970,  1780,  5190,  2000], [4830,  1990,  5000,  2160], [4640,  2230,  4810,  2400], [4620,  2250,  4800,  2430], [4140,  2480,  4310,  2650], [4090,  2490,  4310,  2710], [4490,  4880,  4660,  5050], [4530,  4980,  4700,  5150],
+  // The footways under the metro found since (tools/metrobridges.mjs).
+  [-12420, 680, -12320, 780], [-6640, -290, -6560, -210], [-5740, -960, -5630, -850], [-5180, -980, -5110, -910], [-3520, -1800, -3440, -1720], [-6240, -2620, -6170, -2550], [-1030, -3080, -940, -2990],
   // Frognerparken: the ponds, the terraces, the pavilion's hill and the baths (BANDS in src/world/areas/frognerparken/survey.ts).
   [-1550, -1300, -1500, -1250], [-1600, -1250, -1500, -1200], [-1800, -1200, -1750, -1150], [-1600, -1200, -1550, -1150], [-1800, -1150, -1550, -1100], [-1850, -1100, -1550, -1050], [-1250, -1100, -1200, -1050], [-1750, -1050, -1500, -1000], [-1300, -1050, -1200, -1000], [-1680, -1000, -1450, -950], [-1350, -1000, -1150, -950], [-1650, -950, -1150, -900], [-1800, -900, -1750, -850], [-1550, -900, -1150, -850], [-1500, -850, -1250, -800], [-1200, -850, -1100, -800], [-1500, -800, -1300, -750], [-1550, -750, -1300, -700], [-1600, -700, -1400, -650], [-1300, -600, -1270, -510],
+  // Røa: the station, and the land over the tunnel (src/world/areas/roa/land.ts).
+  [-4790, -3230, -4590, -3090],
 ];
 const KEEP_BY = 12, kept = (x, z) => KEEP.some(([x0, z0, x1, z1, by = KEEP_BY]) => x > x0 - by && x < x1 + by && z > z0 - by && z < z1 + by);
 /** The land lies level with a road this far beyond its edges, under the walks. */
@@ -115,8 +119,40 @@ function resample({ marks, pts, w, over }) {
   return { p: out, at };
 }
 
-/** A local straight line through the heights within HALF metres either way, those far off the rest counting less: no kerb or car is a bump. */
-function smooth(p, y, ok, pin) {
+/** A bridge less than so many metres over the ground has no street under it. */
+const BROOK = 1.6;
+/** So many metres lower at once than it came, a street has the hole under a bridge. */
+const HOLE = 0.6;
+/** A notch or a hump of this length at most and this depth at least, with both its sides so much steeper than the street on either side of it, is none of the street's. */
+const NOTCH = { long: 50, deep: 1.2, sharp: 0.15, side: 8 };
+/**
+ * Kartverket's ground has no bridges. Where a street runs over the tunnel of a footpath, or over another street, it has the hole under it, and the
+ * street dipped into that by up to 7 m; and where a street runs under a wide bridge it has the banks beside, and the street climbed over them. Real
+ * streets run straight on in both. Pairs of samples, before and after each such place, to lay the street straight between. Not on a bridge of its
+ * own (tools/bridges.mjs lays those), nor where it shares rails.
+ */
+export function notches(p, raw, ok, on = []) {
+  const out = [], n = p.length;
+  // The grade over NOTCH.side metres on from each sample.
+  const grade = p.map((q, i) => { if (!ok[i]) return undefined; let k = i + 1; while (k < n && (!ok[k] || p[k].s - q.s < NOTCH.side - 1e-6)) k++; return k < n ? { k, g: (raw[k] - raw[i]) / (p[k].s - q.s) } : undefined; });
+  for (const sign of [1, -1]) for (let i = 0; i < n - 2; i++) {
+    if (!ok[i]) continue;
+    // The place ahead from which a line back to here has all between below it (above it, for a hump).
+    let j = -1, g = -Infinity, most = 0, free = !p[i].bridge && !on[i];
+    for (let k = i + 1; k < n && p[k].s - p[i].s <= NOTCH.long; k++) if (ok[k]) { const m = (sign * (raw[k] - raw[i])) / (p[k].s - p[i].s || 1e-6); if (m > g) { g = m; j = k; } }
+    if (j < i + 2 || Math.abs(g) > NOTCH.sharp) continue;
+    for (let k = i + 1; k <= j; k++) { if (p[k].bridge || on[k]) free = false; if (ok[k]) most = Math.max(most, sign * (raw[i] - raw[k]) + g * (p[k].s - p[i].s)); }
+    if (!free || most < NOTCH.deep) continue;
+    let down = -1, up = false; for (let k = i; k < j; k++) { const q = grade[k]; if (!q || q.k > j) continue; if (down < 0 && sign * q.g < g - NOTCH.sharp) down = q.k; else if (down >= 0 && k >= down - 1 && sign * q.g > g + NOTCH.sharp) up = true; }
+    if (!up) continue;
+    out.push([i, j]); i = j - 1;
+  }
+  return out;
+}
+
+/** A local straight line through the heights within COARSE or FINE metres either way, those far off the rest counting less: no kerb or car is a bump. */
+function smooth(p, y, ok, pin, fine = false) {
+  const HALF = fine ? FINE : COARSE;
   const n = p.length, out = new Float64Array(n), weight = Float64Array.from(pin, (v) => (v ? PIN : 1));
   // Where there are no heights to go by, the road runs straight between those on either side (ROAD2: the land there jumped at their edge).
   const fill = Float64Array.from(y);
@@ -134,7 +170,7 @@ function smooth(p, y, ok, pin) {
       // The line's height where it is, or the mean where the heights are few, and never beyond those it was made from.
       out[i] = sw < 1e-3 ? fill[i] : Math.max(lo, Math.min(hi, den < sw * sw * 4 ? sy / sw : (sy * sxx - sx * sxy) / den));
     }
-    const r = Array.from(out, (v, i) => (ok[i] ? Math.abs(y[i] - v) : 0)).filter((v, i) => ok[i]).sort((a, b) => a - b), scale = Math.max(0.15, 6 * (r[Math.floor(r.length / 2)] ?? 0));
+    const r = Array.from(out, (v, i) => (ok[i] ? Math.abs(y[i] - v) : 0)).filter((v, i) => ok[i]).sort((a, b) => a - b), scale = Math.max(fine ? 1.5 : 0.15, 6 * (r[Math.floor(r.length / 2)] ?? 0));
     for (let i = 0; i < n; i++) { const u = Math.abs(y[i] - out[i]) / scale; weight[i] = pin[i] ? PIN : u < 1 ? (1 - u * u) ** 2 : 0; }
   }
   for (let i = 0; i < n; i++) if (pin[i]) out[i] = y[i];
@@ -146,14 +182,28 @@ function smooth(p, y, ok, pin) {
  * Where a road crosses rails in the open (`rail(x, z)` gives the nearest one's distance and height) it lies at their height. Each is a list of
  * samples { x, z, s, w, y, dx, dz }, (dx, dz) along the road. Where `fixed(x, z)`, over the cutting of the metro, a road keeps the land as it is.
  */
-export function profiles(roads, height, rail, fixed = () => false) {
+export function profiles(roads, height, rail, fixed = () => false, known = () => false) {
   const list = chains(roads).map((c) => ({ ...resample(c), ids: c.ids })).filter((c) => c.p.length > 1);
+  const spanned = new Set(list.filter((c) => c.p.every((q) => q.bridge)).flatMap((c) => [...c.at.keys()])); // the nodes of bridges
   for (const c of list) {
     // Where the land is kept (KEEP) the game draws its own, but it meets the map's at the edges, and the roads are laid on that there (ROAD2).
-    const near = c.p.map((q) => (q.bridge ? { d: Infinity } : rail(q.x, q.z))), raw = c.p.map((q, i) => (near[i].d < ON ? near[i].y : height(q.x, q.z))), ok = raw.map((v) => v !== undefined && v > 0.5);
+    const near = c.p.map((q) => (q.bridge ? { d: Infinity } : rail(q.x, q.z))), own = c.p.map((q) => height(q.x, q.z)), on = near.map((r, i) => r.d < ON && !(own[i] > r.y + ABOVE)), raw = own.map((h, i) => (on[i] ? near[i].y : h)), ok = raw.map((v) => v !== undefined && v > 0.5);
     c.fixed = c.p.map((q) => !q.bridge && fixed(q.x, q.z));
-    c.pin = near.map((r, i) => r.d < ON || c.fixed[i]);
-    c.y = smooth(c.p, raw.map((v) => v ?? 0), ok, c.pin);
+    c.pin = near.map((r, i) => on[i] || c.fixed[i]); c.fine = [...c.ids].every(known);
+    // Where a street comes to a bridge the last height of it may be that of the hole under the bridge already: it goes on as it came.
+    for (const [m, e] of c.at) if (spanned.has(m) && !c.p[e].bridge && (e === 0 || e === c.p.length - 1)) {
+      const by = e ? -1 : 1, from = (l) => { let k = e; while (c.p[k + by] && Math.abs(c.p[k].s - c.p[e].s) < l) k += by; return k; };
+      const falls = (a, b) => { for (let k = b; k !== a; k -= by) if (raw[k] - raw[k - by] > 0.17 * Math.abs(c.p[k].s - c.p[k - by].s)) return true; return false; };
+      // The last 9 m of it, or more, if it falls farther out already as no street does.
+      for (const far of [9, 16, 24]) {
+        const a = from(far), b = from(far + 9), l = (k) => Math.abs(c.p[k].s - c.p[a].s); if (l(b) < 6) break; if (far < 24 && falls(a, b)) continue;
+        const g = Math.max(-0.1, Math.min(0.1, (raw[a] - raw[b]) / l(b))); if (raw[a] + g * l(e) - raw[e] > HOLE) for (let k = e; k !== a; k += by) raw[k] = raw[a] + g * l(k); break;
+      }
+    }
+    // A bridge over a brook in a pipe is as level as its two ends.
+    { const n = c.p.length, line = (i) => raw[0] + ((raw[n - 1] - raw[0]) * c.p[i].s) / c.p[n - 1].s; if (c.p.every((q, i) => q.bridge && line(i) - raw[i] < BROOK)) for (let i = 1; i < n - 1; i++) raw[i] = line(i); }
+    if (c.fine) for (const [i, j] of notches(c.p, raw, ok, on)) for (let k = i + 1; k < j; k++) if (ok[k]) raw[k] = raw[i] + ((raw[j] - raw[i]) * (c.p[k].s - c.p[i].s)) / (c.p[j].s - c.p[i].s);
+    c.y = smooth(c.p, raw.map((v) => v ?? 0), ok, c.pin, c.fine);
     c.p.forEach((q, i) => { const a = c.p[Math.max(0, i - 1)], b = c.p[Math.min(c.p.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; q.dx = (b.x - a.x) / l; q.dz = (b.z - a.z) / l; });
     c.ok = ok;
   }
@@ -172,7 +222,7 @@ export function profiles(roads, height, rail, fixed = () => false) {
       let sum = c.y[i], n = 1; for (const { y } of best.values()) { sum += y; n++; }
       return sum / n;
     }));
-    list.forEach((c, k) => { c.y = smooth(c.p, want[k], c.ok, c.pin); });
+    list.forEach((c, k) => { c.y = smooth(c.p, want[k], c.ok, c.pin, c.fine); });
   }
   // Where roads meet, each is eased towards the mean of them all there, fading out over EASE metres along it.
   const meets = new Map();
@@ -182,7 +232,8 @@ export function profiles(roads, height, rail, fixed = () => false) {
     const shift = list.map((c) => new Float64Array(c.p.length)), sum = list.map((c) => new Float64Array(c.p.length));
     for (const at of meets.values()) {
       if (at.length < 2) continue;
-      const mean = at.reduce((a, { c, i }) => a + c.y[i], 0) / at.length;
+      // A bridge follows the streets at its ends, not they the ground under it.
+      const firm = at.filter(({ c, i }) => !c.p[i].bridge), by = firm.length ? firm : at, mean = by.reduce((a, { c, i }) => a + c.y[i], 0) / by.length;
       for (const { c, k, i } of at) {
         const d = mean - c.y[i];
         for (let j = i; j >= 0 && c.p[i].s - c.p[j].s < EASE; j--) { const f = 1 - (c.p[i].s - c.p[j].s) / EASE; shift[k][j] += d * f; sum[k][j] += f; }

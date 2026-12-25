@@ -19,12 +19,19 @@ const BRYNSENG = ([x, z]) => x < 4960 && z < 1215;
 /**
  * Where the real track runs under a lid with the street or a house on it: under Mortensrudveien north of Mortensrud's platforms, under Olaf
  * Helsets vei and the station's kiosk at Skullerud, and under Trosterud senter (src/world/metro/lids.ts). OSM has them as scraps of tunnel,
- * layer -1 or covered track; they are tunnels however shallow the land over them is, with the roof of their tube just under it (shallow in
+ * layer -1 or covered track, and by the mouth at Økern, where the way off the main road runs right over it (the last four); they are tunnels however shallow the land over them is, with the roof of their tube just under it (shallow in
  * src/world/tracks.ts), not track in the open that the street would cross on the level.
  */
-const LIDDED = new Set([24222657, 174343292, 174343293, 195996161, 447858814, 447858815, 1062074332, 1062074333, 145715078, 196113218]);
+const LIDDED = new Set([24222657, 174343292, 174343293, 195996161, 447858814, 447858815, 1062074332, 1062074333, 145715078, 196113218, 206316976, 239084088, 407007998, 407007999]);
 /** Whether a way, or a piece of one (`id/n`), is one of those. */
 export const lidded = (id) => LIDDED.has(Number(String(id).split(/[/.]/)[0]));
+/** Those by the mouth at Økern, a tram's length each, lie at the height of the open track before them, and the long tunnels begin where they end: `f` with them as track in the open. */
+const OKERN = new Set([206316976, 239084088, 407007998, 407007999]);
+export function asOpen(metro, f) {
+  const lids = metro.filter((e) => e.tunnel && e.segs.every((g) => OKERN.has(Number(String(g.way.id).split(/[/.]/)[0]))));
+  for (const e of lids) e.tunnel = false;
+  try { return f(); } finally { for (const e of lids) e.tunnel = true; }
+}
 /** For the metro's ways: those under a lid made tunnels. */
 export const underLid = (w) => (lidded(w.id) ? { ...w, tags: { ...w.tags, tunnel: 'yes' } } : w);
 

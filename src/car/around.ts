@@ -6,6 +6,8 @@ import type { Platform } from '../world/stops/layout';
 import { DECKS } from '../world/decks';
 import { SITES, surface } from '../world/land';
 import { walks } from '../world/sidewalks/walks';
+import { mouthWalls } from '../world/structures/town/mouths';
+import { PORTALS } from '../world/structures/town/portals';
 import { stepped } from '../world/steps';
 import { barriers, floor as beneath, laid } from '../world/areas/undergrounds/plans';
 import type { Street, TramView } from '../world/traffic/drivers';
@@ -13,7 +15,7 @@ import { CityGround, KERBS } from './ground';
 import { HULL, type Car, type Ground } from './physics';
 import { WALK, type Steps, type Walker } from './walker';
 
-export interface City { height(x: number, z: number): number | undefined; streets(x: number, z: number): readonly Street[]; readonly solids: readonly THREE.Object3D[]; readonly group: THREE.Object3D }
+export interface City { height(x: number, z: number): number | undefined; streets(x: number, z: number): readonly Street[]; /** Those without traffic too. */ roads?(x: number, z: number): readonly Street[]; readonly solids: readonly THREE.Object3D[]; readonly group: THREE.Object3D }
 export interface Place { x: number; y: number; z: number }
 type At = { x: number; z: number };
 
@@ -35,6 +37,7 @@ export class Around {
     this.ground = new CityGround(net, platforms, (x, z) => { const h = city.height(x, z); if (h === undefined) return undefined; const s = stepped(x, z); return s === undefined ? h + walks.rise(x, z, true) : Math.max(h, s); });
     // Parapets and columns of road bridges, and the walls of cuttings and tunnels, up to the railing on top.
     for (const d of DECKS) { const low = Math.min(...d.stations.map((q) => q.y)) - 14; d.walls(this.ground.walls, net, () => low); }
+    for (const m of PORTALS) mouthWalls(this.ground.walls, net, m);
     for (const { cuts } of SITES) for (const c of cuts) c.walls(this.ground.walls, net, (x, z, y) => surface(x, z, y));
     // The ways down to the metro's halls under the middle of town: on them one stands on their floor and not on the street over them, and
     // their sides are walls. Cars stop at the top.
@@ -68,7 +71,7 @@ export class Around {
     if (dt !== 'now' && (last.left -= dt) > 0 && Math.hypot(at.x - last.x, at.z - last.z) < LOOK) return;
     this.looked = { x: at.x, z: at.z, left: 1 };
     for (const o of walls.owners()) if (o instanceof THREE.Mesh && this.away(o, at) > WALLS * 2) walls.remove(o);
-    for (const chunk of this.city.group.children) for (const o of chunk.children) if (o instanceof THREE.InstancedMesh && !o.userData.from && !walls.has(o) && this.away(o, at) < TREES) { // those with a `from` are the same trees once more, for far away
+    for (const chunk of this.city.group.children) for (const o of chunk.children) if (o instanceof THREE.InstancedMesh && !o.userData.from && !o.userData.near && !walls.has(o) && this.away(o, at) < TREES) { // those with a `from` are the same trees once more, for far away, and those only drawn `near` are grass
       o.updateWorldMatrix(true, false);
       const m = o.instanceMatrix.array, e = o.matrixWorld.elements;
       for (let i = 0; i < o.count * 16; i += 16) walls.addPost(o, m[i + 12] + e[12], m[i + 14] + e[14], m[i + 13] + e[13], m[i + 13] + e[13] + 3);

@@ -19,6 +19,8 @@ const DEEP = 0.8;
 const THICK = 0.3, UP = 0.3, FENCE = 1.2;
 /** The underside of a bridge under the road on it, and its parapets over the road. */
 const SLAB = 0.9, PARAPET = 1.0;
+/** Room over the rails under every bridge, for cameras. */
+const UNDER = 3.9;
 /** How fast a wall may step out or in, metres across for each metre along, where a platform widens the cutting. */
 const TAPER = 0.5;
 const CONCRETE = rgb('#9a978f'), COPING = rgb('#b6b3ab'), DARK = rgb('#77746e'), GRAVEL = rgb('#6c665c'), STEEL = rgb('#4b5157');
@@ -93,6 +95,12 @@ export class Cutting {
   floor(x: number, z: number): number | undefined {
     const q = this.within(x, z);
     return q && !this.bridged(x, z) ? q.y - FLOOR : undefined;
+  }
+
+  /** The floor under a bridge over a cutting, for whoever goes through below, and how high one may go there. */
+  under(x: number, z: number): { y: number; high: number } | undefined {
+    const q = this.within(x, z);
+    return q && this.bridged(x, z) ? { y: q.y - FLOOR, high: q.y + UNDER } : undefined;
   }
 
   /** Pairs of cross-sections that make up a chunk's share: each lies in the chunk of the middle of the pair, `stride` samples apart but closer by the bridges. */

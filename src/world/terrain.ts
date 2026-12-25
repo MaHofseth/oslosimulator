@@ -1,6 +1,7 @@
 import type { ChunkData, NetworkData } from '../map';
 import { carve } from './areas/akershus/ground';
 import { shelve } from './areas/forskningsparken/plan';
+import { bowlOut } from './areas/lmwest/land';
 import { level } from './areas/oslos/plan';
 import { settle } from './areas/vestbanen/plan';
 
@@ -71,6 +72,7 @@ export class Terrain {
     settle(h, data.terrain.n, i * this.size, j * this.size, this.size);
     shelve(h, data.terrain.n, i * this.size, j * this.size, this.size); // the underground past Forskningsparken
     level(h, data.terrain.n, i * this.size, j * this.size, this.size); // the railway yard of Oslo S
+    bowlOut(h, data.terrain.n, i * this.size, j * this.size, this.size); // the slope of Holmenkollbakken and its stands
     carve(i, j, data.terrain.n, this.size, h, true); // the rock of Akershus is steeper than the map knows
     return { key, i, j, n: data.terrain.n, h, data };
   }

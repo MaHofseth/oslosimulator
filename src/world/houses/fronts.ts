@@ -20,7 +20,14 @@ export const FRONTS: Record<number, { layer: number; bay: number; floor: number;
   9: NINETIES, // plastered apartment house of the 1880s and 1890s, whose floors differ
   10: BRICKWORK, // the same in brick
   11: { layer: 5, bay: 2.9, floor: 3.45, tone: 1, shop: 3.9 }, // the same from its yard, and houses that stand in one
+  12: { layer: 15, bay: 3.2, floor: 3.9, tone: 0.84, shop: 4.4 }, // commercial house of stone, about 1900 to 1930
+  13: { layer: 16, bay: 2.4, floor: 3.4, tone: 1, shop: 3.9 }, // office with a grid of concrete or stone, 1950s to 1970s
+  14: { layer: 18, bay: 2.6, floor: 3.3, tone: 0.9, shop: 3.5 }, // low plastered house of before 1850, with small panes
+  15: { layer: 17, bay: 3, floor: 3.6, tone: 1, shop: 3.9 }, // glass all over
 };
+
+/** Those of the pictures that are lit like offices in the evening, besides 6 and 7. */
+export const WORK: readonly [number, number] = [15, 17];
 
 function pane(c: Ctx, x: number, y: number, w: number, h: number, shade: number): void {
   const g = c.createLinearGradient(x, y, x + w * 0.4, y + h);
@@ -56,4 +63,20 @@ export const PICTURES: ((c: Ctx, i: number) => void)[] = [
   },
   (c, i) => { courses(c, i); const x = [34, 120, 62, 24][i], w = [92, 92, 150, 110][i]; box(c, '#4a4d50', x - 5, 28, w + 10, 200); pane(c, x, 33, w, 190, i); box(c, '#4a4d50', x + w * 0.6, 33, 6, 190); if (i % 3 === 0) box(c, '#8d8d8b', x + w * 0.64, 33, w * 0.36, 190); },
   ...FLOORS, // plaster and brick of the 1880s and 1890s
+  (c, i) => { // piers of cut stone from floor to floor, and between them wide windows over a panel
+    box(c, '#d6d6d6', 0, 0, 256, 256); for (const x of [0, 218]) { box(c, '#f2f2f2', x, 0, 38, 256); box(c, 'rgba(0,0,0,.2)', x + 36, 0, 4, 256); for (let y = 20; y < 256; y += 43) box(c, 'rgba(0,0,0,.13)', x, y, 38, 2); } box(c, 'rgba(0,0,0,.24)', 214, 0, 4, 256);
+    sash(c, 50, 36, 156, 150, 3, i, WHITE, 8); box(c, WHITE, 52, 80, 152, 7); box(c, 'rgba(0,0,0,.26)', 42, 28, 172, 7); box(c, '#fff', 44, 186, 168, 9); box(c, 'rgba(0,0,0,.24)', 44, 195, 168, 4);
+    box(c, 'rgba(0,0,0,.1)', 58, 206, 140, 40); box(c, '#e6e6e6', 63, 210, 130, 32); if (i % 2) { c.fillStyle = 'rgba(0,0,0,.14)'; c.beginPath(); c.arc(128, 226, 11, 0, 7); c.fill(); }
+  },
+  (c, i) => { // a grid in relief, whose panes lie deep
+    box(c, '#efefef', 0, 0, 256, 256); box(c, 'rgba(0,0,0,.36)', 24, 26, 208, 208); pane(c, 34, 44, 188, 128, i); box(c, '#5d6163', 34, 172, 188, 5); box(c, '#5d6163', 34, 44, 188, 4); box(c, '#5d6163', i % 2 ? 98 : 150, 44, 6, 130); box(c, 'rgba(255,255,255,.42)', 34, 178, 188, 52);
+    box(c, '#fff', 0, 234, 256, 5); box(c, 'rgba(0,0,0,.12)', 0, 252, 256, 4); box(c, 'rgba(0,0,0,.1)', 0, 0, 3, 256); if (i === 2) box(c, 'rgba(236,240,230,.75)', 158, 48, 62, 60); // a blind
+  },
+  (c, i) => { // panes from slab to slab
+    pane(c, 0, 0, 256, 196, i); pane(c, 128, 0, 128, 196, i + 1); box(c, '#8c8c8c', 0, 196, 256, 60); box(c, 'rgba(0,0,0,.25)', 0, 196, 256, 4); for (const x of [0, 125]) { box(c, '#d2d2d2', x, 0, 6, 256); box(c, 'rgba(0,0,0,.4)', x + 6, 0, 3, 256); } box(c, '#d2d2d2', 0, 40, 256, 4); if (i === 1) box(c, 'rgba(230,234,224,.6)', 8, 44, 116, 54);
+  },
+  (c, i) => { // smooth plaster round small panes
+    box(c, '#e6e6e6', 0, 0, 256, 256); box(c, '#f8f8f8', 66, 40, 124, 156); box(c, 'rgba(0,0,0,.2)', 60, 196, 136, 6); box(c, '#fff', 58, 187, 140, 9); box(c, WHITE, 78, 52, 100, 134);
+    for (const x of [84, 131]) for (const y of [58, 101, 144]) pane(c, x, y, 41, 37, i + y); box(c, 'rgba(0,0,0,.05)', 0, 252, 256, 4);
+  },
 ];

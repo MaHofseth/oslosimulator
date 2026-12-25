@@ -3,6 +3,7 @@
  * down again to the street on the near side of it. Lines are the map's (OpenStreetMap ways 212414092, 212414097, 212414101, 212414106, 212414095
  * and 212414105), the bridge as high as Bekkestua bru (survey.ts), the feet on the platform and the land. No graphics.
  */
+import { FLIGHTS } from '../../areas/steast/plan';
 import type { DeckPlan } from '../../decks';
 
 const STAIR = { foot: true, stepped: true, thick: 0.32, beam: 0.12, half: [1.1, 1.1], rails: ['bars', 'bars'], abut: [false, false] } as const;
@@ -15,4 +16,5 @@ export const STAIRS: readonly DeckPlan[] = [
   },
   { ...STAIR, name: 'Stairs from the street to the footbridge at Bekkestua', line: [[-7716.3, 116.7, 63.95], [-7720.9, 111.95, 69], [-7721.6, 111.3, 69]] },
   { ...STAIR, stepped: undefined, name: 'The landing at the head of the stairs from the street at Bekkestua', half: [1.2, 1.2], shut: [true, false], openings: [[0, 0.15, 2.55]], line: [[-7721.4, 109.6, 69], [-7722.4, 110.5, 69], [-7724.55, 112.4, 69.02]], piers: [{ s: 1.4, at: [-0.7, 0.7], size: 0.11 }] },
+  ...FLIGHTS, // last, as those of Bekkestua are known by their places in the list
 ];

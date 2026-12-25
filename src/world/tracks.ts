@@ -8,7 +8,7 @@ import type { Platform } from './stops/layout';
 import { yard } from './areas/oslos/plan';
 import { inBox as sinsen } from './areas/sinsen/land';
 import { deckHeight } from './decks';
-import { buried, roof } from './land';
+import { buried, roof, placeAt } from './land';
 import { Cutting } from './metro/cutting';
 import { Bank } from './metro/bank';
 import { buffers, DERAILERS, drawBuffers, drawDerailer } from './metro/tramstops';
@@ -75,6 +75,11 @@ export const RAIL = 6;
 export const CEILING = 6.3, LID = 6.9;
 /** The lowest roof of a metro tube over its rails where the land lies shallow over it: room for an MX3000, 3.72 m high, with a little to spare. */
 export const LOWEST = 4.4;
+/**
+ * The roof of a metro tube with land `g` metres over its rails, where it goes a hand's breadth under LOWEST: that is all it takes to stay under
+ * a street, as at the mouth at Røa, rather than a heap of earth on it. Else undefined. The camera underground asks too (camera/tunnel.ts).
+ */
+export const squeezed = (g: number): number | undefined => { const v = g - (LID - CEILING) - 0.18; return v < LOWEST && v >= LOWEST - 0.2 ? v : undefined; };
 
 const STEEL = rgb('#4b5157'), DARK = rgb('#15181a'), RUST = rgb('#5d4a3e'), SHINE = rgb('#c3c8cc');
 /** The outside of tubes, decks and portals. */
@@ -603,9 +608,10 @@ export class Tracks {
       const key = edge * 1e5 + j; let v = memo.get(key);
       if (v === undefined) {
         const p = this.at(edge, j), left = this.edgeOf(p, -1, edge, 2.6).w, right = this.edgeOf(p, 1, edge, 2.6).w;
-        const g = Math.min(...[-left, 0, right].map((o) => { const [x, , z] = beside(p, o); return height(x, z) - p.y; }));
+        const q = inward(p), g = Math.min(...[-left, 0, right].map((o) => { const [x, , z] = beside(q, o); return height(x, z) - p.y; }));
         // CLEAN2: and LOWEST where the lid on that would stick out no more than a metre, as between the tracks at Hasle, rather than a high heap.
         v = g >= LOWEST - 0.4 ? Math.max(LOWEST, Math.min(CEILING, g - 1.1)) : CEILING;
+        v = squeezed(g) ?? v;
         // Under another track the lid lies under its ballast, or a train there would drive through it.
         for (const o of this.passing(p, 5)) v = Math.max(LOWEST, Math.min(v, o.up - 1.15));
         memo.set(key, v);
@@ -762,11 +768,11 @@ export class Tracks {
 
   /**
    * How much the land lacks to cover a tube's lid at a section: over 0 it is cut away (holes) and earth heaped there instead (heap). Half a
-   * metre over the middle is enough; over a low tram tube a hand's breadth from wall to wall is, or a bank there would come and go in patches.
+   * metre over the middle is enough, and so is a hand's breadth from wall to wall, as under Vækerøveien at Røa; over a low tram tube only that is, or a bank there would come and go in patches.
    */
   private uncovered(edge: number, c: Section, land: (o: number) => number): number {
-    if (!this.low.has(edge)) return OVER(c) + 0.5 - land(0);
-    return OVER(c) + 0.12 - Math.min(...[-c.left.w - 0.4, -c.left.w / 2, 0, c.right.w / 2, c.right.w + 0.4].map(land));
+    const thin = OVER(c) + 0.12 - Math.min(...[-c.left.w - 0.4, -c.left.w / 2, 0, c.right.w / 2, c.right.w + 0.4].map(land));
+    return this.low.has(edge) ? thin : Math.min(thin, OVER(c) + 0.5 - land(0));
   }
 
   /**
@@ -783,7 +789,7 @@ export class Tracks {
       return on < HEAP ? [[end === 'a' ? 0 : n * step, on] as const] : [];
     });
     if (!ends.length) return;
-    const ground = (p: Pose, o: number): number => { const [x, , z] = beside(p, o); return near.height(x, z) - p.y; };
+    const ground = (p: Pose, o: number): number => { const [x, , z] = beside(inward(p), o); return near.height(x, z) - p.y; };
     // The rim of the land that holes() cut: as it is drawn, for what has to meet it.
     const rim = (p: Pose, o: number): number => { const [x, , z] = beside(p, o); return (near.drawn ?? near.height)(x, z) - p.y; };
     const free = (p: Pose, o: number): boolean => { const [x, , z] = beside(p, o); return !near.road(x, z) && !near.building(x, z); };
@@ -888,7 +894,7 @@ export class Tracks {
         if (tunnel && low(c)) return 0;
         if (bridge && this.borne(r.edge) && deckHeight(c.p.x, c.p.z, c.p.y) === undefined) return 0; // STOPS: before the road's bridge begins there is no deck to cover a hole
         const { p, left, right } = c, h = [-left.w, 0, right.w].map((o) => { const [x, , z] = beside(p, o); return height(x, z) - p.y; });
-        return tunnel ? this.uncovered(r.edge, c, (o) => { const [x, , z] = beside(p, o); return height(x, z) - p.y; }) : Math.max(...h) + 0.15;
+        return tunnel ? this.uncovered(r.edge, c, (o) => { const [x, , z] = beside(inward(p), o); return height(x, z) - p.y; }) : Math.max(...h) + 0.15;
       };
       for (let k = 1; k < s.length; k++) {
         const a = s[k - 1], b = s[k], ra = rise(a), rb = rise(b);
@@ -982,6 +988,12 @@ function shut(out: Mesher, P: Foot, Q: Foot, rooms: readonly Room[], walled: boo
 }
 type Up = number | ((s: Section) => number);
 /** The underside and the top of a tube's roof, and the top of the earth heaped on it. */
+/** Where a tunnel's mouth opens straight into a cutting of a place with land of its own, as at Røa, its last cross-section lies on the edge between them: what land it has over it is asked for a little further in. */
+function inward(p: Pose): Pose {
+  const floor = (q: Pose): boolean => !!placeAt(q.x, q.z)?.floor(q.x, q.z); if (!floor(p)) return p;
+  for (const o of [-0.4, 0.4]) { const q = { ...p, x: p.x + p.dx * o, z: p.z + p.dz * o }; if (!floor(q)) return q; }
+  return p;
+}
 const UNDER = (s: Section): number => s.roof, OVER = (s: Section): number => s.roof + LID - CEILING, HEAPED = (s: Section): number => OVER(s) + 0.3;
 /** A quad between two cross-sections. Corners are [side, height, extra width]; seen from its front, `from` is on the left. */
 function strip(out: Mesher, a: Section, b: Section, from: readonly [1 | -1, Up, number?], to: readonly [1 | -1, Up, number?], c: RGB): void {

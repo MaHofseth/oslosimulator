@@ -4,25 +4,14 @@ import { PLAIN, type Works } from '../karljohan/kit';
 import { corners, type Height } from '../karljohansgate/houses';
 import { GLASS } from '../karljohansgate/textures';
 import { away, type Piece } from './line';
-import { DECAL, SIGN, type Name } from './textures';
+import { DECAL } from './textures';
 
 type Rails = readonly Piece[];
 const GRANITE = '#b9b6ae', BRONZE = '#7b8478';
 
-const word = (b: Works, f: Face, name: Name, y: number, high: number, css: string, out: number): void => { const { cell, wide } = SIGN[name], half = (high * wide) / 2; b.panel('decal', f, f.len / 2 - half, f.len / 2 + half, y, y + high, out, css, 1, cell); };
 
 /** What single houses have beyond the plain model, by number in OpenStreetMap. `p` is the footprint. */
 export const SPECIAL: Record<number, (b: Works, p: number[], at: { base: number; top: number }, y: Height) => void> = {
-  /** Sommerro, built for the electricity company (Bjercke and Eliassen, 1930s): a row of pale piers along the park, and the name over the door. */
-  88639599: (b, p, { base, top }, y) => {
-    const front = walls(corners(p)).filter((f) => f.dv > 0 && f.len > 9 && f.v < -355).sort((a, c) => a.u - c.u);
-    for (const f of front) {
-      const n = Math.round(f.len / 5.4), g = y(f.u + f.du * f.len / 2, -(f.v + f.dv * f.len / 2));
-      for (let i = 0; i <= n; i++) { const x = 0.5 + (i * (f.len - 1)) / n; b.bar(f, x - 0.45, x + 0.45, g - 1, base - 0.1, 0, 0.5, '#d8ccb6'); }
-      b.bar(f, 0, f.len, base - 0.35, base + 0.35, 0, 0.6, '#d8ccb6'); b.bar(f, 0, f.len, top - 0.1, top + 0.4, 0, 0.45, '#7a5244');
-    }
-    const f = front.reduce((a, c) => (c.len > a.len ? c : a)); word(b, f, 'SOMMERRO', base - 0.24, 0.5, '#8a6a34', 0.63);
-  },
   /** Indekshuset (John Engh, 1964): concrete posts all the way up. */
   669285221: (b, p, { base, top }) => {
     for (const f of walls(corners(p))) if (f.len > 9) { const n = Math.round((f.len - 0.6) / 1.95), q = (f.len - 0.6) / n; for (let i = 0; i <= n; i++) { const x = 0.3 + i * q; b.bar(f, x - 0.11, x + 0.11, base, top, 0, 0.1, '#b7b4ab'); } }

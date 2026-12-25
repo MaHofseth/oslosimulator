@@ -19,6 +19,7 @@ import { street } from '../street/look';
 import { canvas, red } from './karljohan/textures';
 import { setts, windows } from './karljohansgate/textures';
 import { pantiles } from './stortorvet/textures';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 };
 /** How long before it is seen a part is made, and the milliseconds a frame may spend on that. */
@@ -133,7 +134,7 @@ export class Akershus implements Area {
       const shade = p.done && p.box.distanceToPoint(camera) < SHADE; if (shade !== p.shade && p.done) { p.shade = shade; for (const m of p.casts) m.castShadow = shade; }
       if (!p.done && d < sight + AHEAD && d < best) { best = d; next = p; }
     }
-    if (next) this.toil(next, WORK);
+    if (next) this.toil(next, share(WORK));
   }
 }
 /** What lies flat on something else, or so close to it that its shadow would not be seen. */

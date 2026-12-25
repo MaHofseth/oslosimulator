@@ -20,6 +20,7 @@ import { ACROSS, BASAR, BOX, FOLKETS_HUS, KONGRESS, MIDDLE, PLAZA, SQUARE, at } 
 import { fountain, market, monuments, serving, squareRounds } from './youngstorget/square';
 import { slabs, sign } from './youngstorget/textures';
 import { lamps, paving, plant, streetRounds } from './youngstorget/torggata';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, /** Stalls, beds and tables, from the square or the street. */ CLOSE = 260, /** People about. */ CROWD = 120, WORK = 4;
 const LEAF: Record<Weather, string> = { clear: '#6a8745', rain: '#50693a', snow: '#dde4ea' };
@@ -116,7 +117,7 @@ export class Youngstorget implements Area {
   update(camera: THREE.Vector3, dt = 0, passing?: readonly Passing[]): void {
     const far = away(camera.x, camera.z);
     this.group.visible = far < afar(SIGHT[this.weather]); this.near.visible = far < CLOSE;
-    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(share(WORK)); }
     if (!this.strollers) return;
     if (far < CROWD) this.strollers.update(camera, dt, passing); else this.strollers.mesh.visible = false;
   }

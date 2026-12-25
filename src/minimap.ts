@@ -7,6 +7,9 @@ interface Place { x: number; z: number; dx: number; dz: number }
 interface Dot { x: number; z: number; r: number; color: string }
 
 /** Heading-up track map. The line ahead is drawn the way the points are set, so a choice shows before it is taken. */
+/** Milliseconds between drawings. */
+const EVERY = 30;
+
 export class Minimap {
   readonly canvas = document.createElement('canvas');
   /** The other trams about, as places along each. */
@@ -16,6 +19,7 @@ export class Minimap {
   private cells = new Map<string, Set<number>>();
   private size = 200;
   private known = new WeakMap<readonly Street[], Path2D>();
+  private drawn = -Infinity;
 
   constructor(private readonly net: NetworkData) {
     this.canvas.id = 'minimap';
@@ -33,8 +37,12 @@ export class Minimap {
     return set;
   }
 
+  /** So small a picture need not be made anew for every one of the game's. */
+  private get due(): boolean { const now = performance.now(); if (now - this.drawn < EVERY) return false; this.drawn = now; return true; }
+
   /** The tram being driven, with the way its points are set. */
   drawTram(service: Service): void {
+    if (!this.due) return;
     const { path, tram } = service, at = path.pose(tram.s), ahead: number[] = [at.x, at.z], dots: Dot[] = [];
     if (!service.loose) for (let s = tram.s + 8; s < Math.min(path.end, tram.s + RANGE); s += 8) { const p = path.pose(s); ahead.push(p.x, p.z); }
     if (service.points) { const p = path.pose(service.points.s); dots.push({ x: p.x, z: p.z, r: 9, color: '#ffc53d' }); }
@@ -43,7 +51,7 @@ export class Minimap {
   }
 
   /** The van, with the streets around it and the tram it looks after. */
-  drawCar(at: Place, streets: readonly (readonly Street[])[], tram: { p: number[]; color: string }): void { this.draw(at, streets, tram, this.marks); }
+  drawCar(at: Place, streets: readonly (readonly Street[])[], tram: { p: number[]; color: string }): void { if (this.due) this.draw(at, streets, tram, this.marks); }
 
   private streets(list: readonly Street[]): Path2D {
     let path = this.known.get(list);

@@ -16,6 +16,9 @@ import { paintGauges, paintPage, paintRadio, radioKey } from './print';
 import { inCab, blindGeometry, blocked, capRect, detail, glassOf, printed } from './shell';
 
 const BLINK = 0.36;
+/** What a desk shows that is switched off: a tram that stands still in fair weather. */
+const IDLE = { s: 0, v: 0, kmh: 0, notch: 0, effort: 0, mass: 0, weather: 'clear', doorsOpen: false, doors: 0, emergency: false, farebrems: false, holding: true, slipping: false, sanding: false, boost: false, passengers: 0, type: { maxPower: 1 } } as unknown as Tram;
+const NOWHERE = { limit: 0, road: false, doorSide: 1, line: '', text: '', fleet: '' } as unknown as Shown;
 interface Zone { action: string; label: string; hold?: boolean; m: THREE.Matrix4; half: THREE.Vector3 }
 
 export class Desk implements Controls {
@@ -41,6 +44,7 @@ export class Desk implements Controls {
   private readonly bright = new Map<string, number>();
   private clock = 0;
   private raising = 0;
+  private rested?: number;
   private liveKey = '';
   private slowKey = '';
 
@@ -121,12 +125,16 @@ export class Desk implements Controls {
 
   tick(dt: number): void { this.clock += dt; this.raising = Math.max(0, this.raising - dt); }
 
+  /** Nobody is at it and it is switched off, as the desk at the back is while the tram is driven from the front. Only drawn anew when the light outside has changed. */
+  rest(): void { const now = Math.round(dark.value * 40); if (now === this.rested) return; this.update(IDLE, NOWHERE, false, 9); this.rested = now; }
+
   update(tram: Tram, shown: Shown, stopRequest: boolean, dt: number): void {
+    const asleep = tram === IDLE; this.rested = undefined; this.glass.group.visible = !asleep;
     const s = this.set, { knobs, caps } = this.parts, closed = shut(tram), test = this.down.has('cab:test'), { points } = shown;
     this.tick(dt);
-    this.glass.update(tram.weather, dt);
+    if (!asleep) this.glass.update(tram.weather, dt);
     const fast = this.clock % 0.5 < 0.25, releasing = tram.doorsOpen && (tram.doors ?? 1) < 1 ? fast : tram.doorsOpen, stopped = danger(tram), side = (k: number) => !!this.blink && (s.hazard || s.turn === k);
-    const on: Record<string, boolean> = {
+    const on: Record<string, boolean> = asleep ? {} : {
       power: this.raising > 0 ? fast : true, fan: s.fan, defrost: s.defrost, light: s.light, traction: closed && !stopped, brake: (tram.holding ?? tram.v === 0) || tram.notch < 0 || stopped, stop: stopRequest && closed, tcu: tram.slipping && fast,
       // With a door switch, released is not yet open.
       doorsLit: tram.doorSwitch && tram.doorsOpen ? tram.doorSwitch.any(true) : !closed, pointsLit: !!points && !points.locked, hazard: s.hazard && !!this.blink, turnLeft: side(-1), turnRight: side(1), horn: this.down.has('horn'), radio: this.down.has('cab:radio'), boost: tram.boost, flash: this.down.has('cab:flash'), sand: !!tram.sanding,
@@ -160,8 +168,9 @@ export class Desk implements Controls {
       const t = this.at.get('cloth')!; this.cloth.visible = t > 0.02;
       if (this.cloth.visible) { this.cloth.geometry.dispose(); this.cloth.geometry = blindGeometry(this.plan, t); }
     }
-    const lamp = s.light ? 1.5 : 1;
-    for (const m of [this.materials.knobs, this.materials.faces, sl18().material.trim]) m.color.setRGB(lamp, lamp * (s.light ? 0.97 : 1), lamp * (s.light ? 0.91 : 1));
+    const lamp = s.light && !asleep ? 1.5 : 1;
+    for (const m of asleep ? [this.materials.knobs, this.materials.faces] : [this.materials.knobs, this.materials.faces, sl18().material.trim]) // which is the walls of the cab in use
+      m.color.setRGB(lamp, lamp * (s.light ? 0.97 : 1), lamp * (s.light ? 0.91 : 1));
     // A bulb behind each scale: in daylight they are as bright as the day, at night as the dimmer has it.
     const bright = [1, 0.75, 0.5, 0.3][s.dim]; this.materials.live.color.setScalar(day * (1 - dark.value) + 0.62 * bright * dark.value); this.materials.slow.color.setScalar(bright * (1 - 0.5 * dark.value));
 

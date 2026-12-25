@@ -5,14 +5,14 @@
 type Ctx = CanvasRenderingContext2D;
 export type Cover = 'tile' | 'slate' | 'metal' | 'gravel' | 'green';
 export const COVER: Record<Cover, { layer: number; u: number; v: number }> = {
-  tile: { layer: 15, u: 7.2, v: 1.8 }, // red or black clay and concrete tiles
-  slate: { layer: 16, u: 7.2, v: 1.8 },
-  metal: { layer: 17, u: 7.2, v: 1.8 }, // sheets with standing seams
-  gravel: { layer: 18, u: 24, v: 6 }, // roofing felt, some of it under gravel
-  green: { layer: 19, u: 24, v: 6 }, // sedum
+  tile: { layer: 19, u: 7.2, v: 1.8 }, // red or black clay and concrete tiles
+  slate: { layer: 20, u: 7.2, v: 1.8 },
+  metal: { layer: 21, u: 7.2, v: 1.8 }, // sheets with standing seams
+  gravel: { layer: 22, u: 24, v: 6 }, // roofing felt, some of it under gravel
+  green: { layer: 23, u: 24, v: 6 }, // sedum
 };
 /** The first layer that is a roof: snow lies on it, and no lamps are lit behind it. */
-export const ROOFING = 15;
+export const ROOFING = 19;
 
 const box = (c: Ctx, css: string, x: number, y: number, w: number, h: number): void => { c.fillStyle = css; c.fillRect(x, y, w, h); };
 /** The same random numbers every time. */

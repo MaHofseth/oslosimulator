@@ -8,8 +8,9 @@ import type { Lamps } from '../lights';
 import { Mesher, at } from '../mesh';
 import { SIGN } from '../signs';
 import { bellows, bogie, decal, dot, face, finish, saloonOf, floor, leaf, model, parts, poles, seat, stick, wall, weathered, widthAt, type Inside, type Parts, type Skin } from '../old/body';
-import { shell } from '../old/shell';
-import { DESK } from './desk';
+import { emblem } from '../old/emblem';
+import { partition, shell } from '../old/shell';
+import { DESK, PARTITION } from './desk';
 import { BESIDE, CAB, CORNER, HEAD, MIRROR, NAVY, NOSE, PANE, PANEL, ROWS, SCREEN, SILL } from './nose';
 import { BOGIES, CEILING, DOORS, HALF, HIGH, LENGTH, PROFILE, SECTIONS, SL95, floorAt } from './plan';
 
@@ -64,6 +65,9 @@ const WINDOWS = { right: [[2.7, 4.0], [4.2, 5.5], [5.9, 7.2], [9.3, 10.6], [12.5
 /** The middle of the tram mirrored, so that each side has the other's windows from the far end. */
 const panes = (side: number): (readonly [number, number])[] => { const [near, far] = side > 0 ? [WINDOWS.right, WINDOWS.left] : [WINDOWS.left, WINDOWS.right]; return [...near, ...far.map(([a, b]) => [LENGTH - b, LENGTH - a] as const)]; };
 
+/** The old emblem: low on the navy post between the second window and the third or the door, once a side at either end of the tram. By side and metres back. */
+export const EMBLEM = { at: [[1, 5.7], [-1, 5.86]], y: 1.6, r: 0.135 } as const;
+
 function section(i: 0 | 1): Parts {
   const p = parts(), { from, to, centre } = SECTIONS[i], z = (d: number) => d - centre, doors = DOORS.filter((d) => d.section === i && !d.single);
   const at0 = (side: number) => doors.filter((d) => !d.side || d.side === side);
@@ -87,17 +91,23 @@ function section(i: 0 | 1): Parts {
     const a = Math.max(start, PROFILE[k - 1][0]), b = Math.min(to, PROFILE[k][0]);
     if (b > a) for (const [c, d] of a < 1.4 ? [[a, 1.4], [1.4, b]] : [[a, b]]) floor(p.lit, z, c < 1.4 ? 0.95 : HALF - 0.05, [c, floorAt(c)], [d, floorAt(d)], C.floor);
   }
-  const roof = i ? from : 1.3, mid = z((roof + to) / 2), long = to - roof;
-  p.lit.box(HALF * 2 - 0.14, 0.03, long, C.ceiling, 0, CEILING + 0.015, mid);
-  for (const s of [1, -1]) p.lit.box(0.14, 0.03, long - 0.8, '#ffffff', s * 0.62, CEILING - 0.014, z((roof + to) / 2 + 0.2)).rod([s * 0.3, CEILING - 0.24, z(i ? from + 0.3 : 2.9)], [s * 0.3, CEILING - 0.24, z(to - 0.3)], 0.016, C.edge, 6);
+  // Divided over the cab's wall, as the driver sees only what is behind that (old/behind.ts).
+  const roof = i ? from : 1.3, parted = i ? [[roof, to]] : [[roof, DESK.back], [DESK.back, to]];
+  for (const [a, b] of parted) p.lit.box(HALF * 2 - 0.14, 0.03, b - a, C.ceiling, 0, CEILING + 0.015, z((a + b) / 2));
+  for (const s of [1, -1]) {
+    for (const [a, b] of parted) { const c = a === roof ? a + 0.6 : a, e = b === to ? b - 0.2 : b; p.lit.box(0.14, 0.03, e - c, '#ffffff', s * 0.62, CEILING - 0.014, z((c + e) / 2)); }
+    p.lit.rod([s * 0.3, CEILING - 0.24, z(i ? from + 0.3 : 2.9)], [s * 0.3, CEILING - 0.24, z(to - 0.3)], 0.016, C.edge, 6);
+  }
   for (const s of SL95.seats) if (s.section === i) seat(p.lit, s, floorAt(s.z + centre), C.cloth, C.shell, C.stripe);
   poles(p.lit, SL95, i, CEILING);
   for (const { d, leaf } of doors) for (const s of at0(1).some((q) => q.d === d) ? (at0(-1).some((q) => q.d === d) ? [1, -1] : [1]) : [-1]) {
     p.lit.box(0.09, 0.02, leaf * 2, C.edge, s * 1.2, floorAt(d) + 0.002, z(d)).box(0.16, 0.1, leaf * 2 + 0.1, C.low, s * 1.16, HEAD + 0.02, z(d));
     for (const e of [-1, 1]) p.lit.box(0.4, 0.75, 0.025, C.shell, s * 1.03, floorAt(d) + 0.5, z(d + e * (leaf + 0.14))).rod([s * 0.84, floorAt(d) + 0.95, z(d + e * (leaf + 0.14))], [s * 1.22, floorAt(d) + 0.95, z(d + e * (leaf + 0.14))], 0.016, C.edge, 6);
   }
-  if (!i) { // the cab's back wall, and the step inside the first door
-    p.lit.box(1.72, CEILING - HIGH, 0.05, C.wall, -0.4, (CEILING + HIGH) / 2, z(2.45)).box(0.05, CEILING - HIGH, 0.05, C.low, 0.46, (CEILING + HIGH) / 2, z(2.45));
+  if (!i) { // the cab's back wall, whose glass only those in the saloon see the shine of, and the step inside the first door
+    partition(p.lit, PARTITION, [-1.26, 0.46], [HIGH, CEILING], z(2.476), 0.05);
+    for (const [a, b] of PARTITION.panes) p.glass.face(b - a, PARTITION.top - PARTITION.sill, at((a + b) / 2, (PARTITION.top + PARTITION.sill) / 2, z(2.47)));
+    p.lit.box(0.05, CEILING - HIGH, 0.05, C.low, 0.46, (CEILING + HIGH) / 2, z(2.45));
     p.lit.box(0.3, 0.02, 0.9, C.edge, 1.12, 0.46, z(1.75)).box(0.02, 0.2, 0.9, C.low, 0.97, 0.53, z(1.75));
   }
 
@@ -105,8 +115,9 @@ function section(i: 0 | 1): Parts {
   for (const b of BOGIES) if (b > from && b < to) bogie(p.paint, z(b), { half: HALF, hex: C.cover });
   p.paint.box(2.2, 0.12, to - from - 0.8, C.rubber, 0, 0.33, z((from + to) / 2));
   for (const [a, b, h] of i ? [[12.6, 15.4, 0.2], [16.0, 17.3, 0.14], [17.8, 20.6, 0.2]] : [[1.9, 3.3, 0.12], [5.6, 8.6, 0.2], [8.9, 10.5, 0.15]]) p.paint.box(1.6, h, b - a, C.roof, 0, 3.36 + h / 2, z((a + b) / 2)).box(1.4, 0.02, b - a - 0.1, '#7e8a93', 0, 3.37 + h, z((a + b) / 2));
-  for (const s of [1, -1]) { // amber lamps along the sides, and the number by the bogie
+  for (const s of [1, -1]) { // amber lamps along the sides, the emblem, and the number by the bogie
     for (const d of i ? [12.35, 20.77] : [2.58, 10.8]) p.paint.box(0.03, 0.07, 0.11, C.amber, s * (HALF + 0.01), 1.22, z(d));
+    if (!i) for (const [e, d] of EMBLEM.at) if (e === s) emblem(p.paint, at(s * (HALF + 0.006), EMBLEM.y, z(d), 0, (s * Math.PI) / 2), EMBLEM.r, C.navy);
     if (!i) p.signs.face(0.95, 0.158, at(s * (HALF * widthAt(ROWS, 2.84) + 0.014), 2.84, z(s > 0 ? 4.1 : 3.4), 0, (s * Math.PI) / 2), SIGN.side);
   }
   return p;

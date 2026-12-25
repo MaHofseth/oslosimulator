@@ -9,6 +9,7 @@ import { Terrain } from '../terrain';
 import { canvas } from './karljohan/textures';
 import { Strollers, type Passing } from './karljohansgate/crowd';
 import { BOX, FENCE, SQUARE, fence, rounds, square } from './toyen/plan';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 700, rain: 420, snow: 300 }, /** The benches, from the square. */ CLOSE = 220, CROWD = 140, WORK = 4;
 const MIDDLE = SQUARE[0], away = (x: number, z: number): number => Math.hypot(Math.max(0, BOX[0] - x, x - BOX[2]), Math.max(0, BOX[1] - z, z - BOX[3]));
@@ -64,7 +65,7 @@ export class Toyen implements Area {
   update(camera: THREE.Vector3, dt = 0, passing?: readonly Passing[]): void {
     const far = away(camera.x, camera.z), here = Math.hypot(camera.x - MIDDLE[0], camera.z - MIDDLE[1]);
     this.group.visible = far < afar(SIGHT[this.weather]); this.near.visible = here < CLOSE;
-    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(share(WORK)); }
     if (!this.strollers) return;
     if (here < CROWD) this.strollers.update(camera, dt, passing); else this.strollers.mesh.visible = false;
   }

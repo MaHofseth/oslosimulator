@@ -7,8 +7,10 @@ import { rgb, type Mesher, type RGB, type Vec } from '../mesh';
 
 type Ctx = CanvasRenderingContext2D;
 /** The first layer in here, counted as in buildings.ts, and those lit like shops in the evening. */
-export const STREET = 20, /** The picture whose lowest fifth is a foot of grey stone on every house. */ STONED = 11, LIT: readonly [number, number] = [20, 23];
-const FOOT = 11, FIRST = 12, UPPER = 13, BRICK = 14, DOORS = 20, SHOPS = 21, SIGNS = 24, PLAIN = 3, TOP = 4;
+export const STREET = 24, /** The picture whose lowest fifth is a foot of grey stone on every house. */ STONED = 11, LIT: readonly [number, number] = [24, 27];
+/** The last picture of all: a row of garage doors, four to a picture. */
+export const GARAGES = 30, GARAGE = 2.6;
+const FOOT = 11, FIRST = 12, UPPER = 13, BRICK = 14, DOORS = 24, SHOPS = 25, SIGNS = 28, PLAIN = 3, TOP = 4;
 /** Kinds of fronts whose floors differ, see FRONTS in fronts.ts: the picture of the ground floor and of the one above it. */
 export const NINETIES = { layer: UPPER, foot: FOOT, first: FIRST, bay: 2.6, floor: 3.45, tone: 0.84, shop: 4.1 }, BRICKWORK = { layer: BRICK, bay: 2.6, floor: 3.45, tone: 1, shop: 4.1 };
 
@@ -78,8 +80,8 @@ export const pictures = (wares: (c: Ctx, name: (typeof WARES)[number]) => void):
   }),
 ];
 
-/** Kinds of pieces: a shop, a door, a gate, and the open way into a yard. */
-export const PIECE = { shop: 1, door: 2, gate: 3, yard: 4 } as const;
+/** Kinds of pieces: a shop, a door, a gate, the open way into a yard, and the door of a garage. */
+export const PIECE = { shop: 1, door: 2, gate: 3, yard: 4, garage: 5 } as const;
 export type Piece = [kind: number, x0: number, z0: number, x1: number, z1: number, css: string, wares?: number, sign?: number, cloth?: string];
 
 /** Draws one piece. `height` is the ground, `wall` the colour of the house there. */
@@ -94,6 +96,10 @@ export function streetfront(out: Mesher, [kind, x0, z0, x1, z1, css, wares = 0, 
   const post = (s0: number, s1: number, a: number, b: number, o: number, c: RGB): void => { sheet(s0, s1, a, b, o, c); side(s0, a, b, 0, o, c, true); side(s1, a, b, 0, o, c, false); };
   const cell = (layer: number, i: number): [number, readonly [number, number, number, number]] => [layer + (i >> 2), [(i % 4) / 4 + 0.002, 0.004, (i % 4) / 4 + 0.248, 0.996]];
 
+  if (kind === PIECE.garage) {
+    const w = Math.min(l - 0.24, 2.5), a = (l - w) / 2, c = (l + w) / 2, h = g + 2.05; sheet(a - 0.1, c + 0.1, foot, h + 0.1, 0.02, rgb('#d9d6cc')); sheet(a, c, foot, h, 0.04, paint);
+    for (let k = 1; k < 4; k++) sheet(a, c, g + (k * 2.05) / 4 - 0.02, g + (k * 2.05) / 4 + 0.02, 0.05, dark); return;
+  }
   if (kind !== PIECE.shop) {
     const w = Math.min(l - 0.3, kind === PIECE.door ? 1.5 : 2.7), a = (l - w) / 2, c = (l + w) / 2, h = g + (kind === PIECE.door ? 2.95 : 3.2), e0 = Math.max(0, a - 0.32), e1 = Math.min(l, c + 0.32);
     sheet(0, l, foot, h + 0.45, 0.02, wall); // over the windows of the wall's picture
@@ -117,4 +123,11 @@ export function streetfront(out: Mesher, [kind, x0, z0, x1, z1, css, wares = 0, 
   const c = rgb(cloth), under = rgb(cloth, 0.5), y1 = head + 0.02, y0 = y1 - 0.62, o = 1.25; // out over the pavement, with a hanging edge
   out.quad(at(0.05, y0, o), at(l - 0.05, y0, o), at(l - 0.05, y1, D + 0.07), at(0.05, y1, D + 0.07), c, PLAIN); out.quad(at(0.05, y1 - 0.03, D + 0.07), at(l - 0.05, y1 - 0.03, D + 0.07), at(l - 0.05, y0 - 0.03, o), at(0.05, y0 - 0.03, o), under, PLAIN);
   sheet(0.05, l - 0.05, y0 - 0.22, y0, o + 0.01, c); out.quad(at(l - 0.05, y0 - 0.22, o), at(0.05, y0 - 0.22, o), at(0.05, y0, o), at(l - 0.05, y0, o), under, PLAIN);
+}
+
+/** Doors of garages that fold up, in a wall of the house's colour: most are white, some as dark as the wall. */
+export function garages(c: Ctx, i: number): void {
+  box(c, '#e6e6e6', 0, 0, 256, 256); box(c, 'rgba(0,0,0,.3)', 17, 40, 222, 216); box(c, i === 2 ? '#9a9a9a' : WHITE, 22, 46, 212, 210);
+  for (let y = 46; y < 250; y += 52) { box(c, 'rgba(0,0,0,.42)', 22, y + 49, 212, 4); for (const x of [30, 82, 134, 186]) { box(c, 'rgba(0,0,0,.2)', x, y + 10, 42, 3); box(c, 'rgba(0,0,0,.2)', x, y + 10, 3, 30); } }
+  box(c, '#4a4d50', 116, 196, 24, 6); box(c, 'rgba(0,0,0,.4)', 17, 250, 222, 6);
 }

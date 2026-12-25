@@ -24,6 +24,8 @@ export interface SignalPost { index: number; x: number; y: number; z: number; dx
 export interface ChunkResult {
   kind: 'chunk'; id: number; key: string; weather: Weather;
   n: number; heights: Float32Array;
+  /** Streets of the town away from the lines, where one may drive but nobody else does. */
+  quiet?: { w: number; p: number[] }[];
   /** Streets wide enough for traffic. */
   streets: { w: number; p: number[]; o?: 1; low?: 1; l?: number[][]; /** Heights of a car road: see ChunkData. */ h?: number[] }[];
   /** Where bicycles stand. */

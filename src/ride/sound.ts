@@ -1,6 +1,7 @@
 /** A bicycle and a scooter as they sound to whoever rides them: tyres, wind, the ticking of the hub, a motor's whine, brakes and a bell. Synthesised. */
 import type { Weather } from '../sim/tram';
 import type { Make } from './physics';
+import { glide } from '../sound/glide';
 
 export interface RideHeard { make: Make; v: number; work: number; pedalling: boolean; braking: boolean; airborne: boolean; slide: number; /** Cobbles, 0 to 1. */ rough: number }
 
@@ -19,7 +20,7 @@ export class RideSound {
   }
   /** Once a frame while somebody rides. */
   update(r: RideHeard, weather: Weather): void {
-    const t = this.ctx.currentTime, v = Math.abs(r.v), fast = Math.min(1, v / 10), ground = r.airborne ? 0 : 1, scooter = r.make === 'scooter', to = (p: AudioParam, x: number, soon = 0.06) => p.setTargetAtTime(x, t, soon);
+    const t = this.ctx.currentTime, v = Math.abs(r.v), fast = Math.min(1, v / 10), ground = r.airborne ? 0 : 1, scooter = r.make === 'scooter', to = (p: AudioParam, x: number, soon = 0.06) => glide(p, x, t, soon);
     to(this.tyres.filter.frequency, (scooter ? 320 : 260) + v * (scooter ? 130 : 90) + r.rough * 300);
     to(this.tyres.gain.gain, ground * fast * (scooter ? 0.2 : 0.11) * (1 + r.rough * 1.6) * (weather === 'snow' ? 0.5 : 1));
     to(this.wind.filter.frequency, 300 + v * 60); to(this.wind.gain.gain, fast * fast * 0.1);

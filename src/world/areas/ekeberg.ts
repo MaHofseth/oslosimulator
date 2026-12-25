@@ -22,6 +22,7 @@ import { lamps, ruin } from './ekeberg/park';
 import { horse, school, shaft } from './ekeberg/school';
 import { boards, leaves, litter, rock, rubble, signs } from './ekeberg/textures';
 import { pantiles } from './stortorvet/textures';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 };
 /** How far off gardens and rails are drawn, how long before they are seen things are made, and the milliseconds a frame may spend on that. */
@@ -207,7 +208,7 @@ export class Ekeberg implements Area {
       if (p.state === 'done' || d > sight + AHEAD) continue;
       if (p.state === 'far') void this.load(p); else if (p.state === 'making' && d < best) { best = d; next = p; }
     }
-    if (next) this.toil(next, WORK);
+    if (next) this.toil(next, share(WORK));
   }
 }
 /** Tone mapping darkens; these bring things back to what they look like on a grey day. */

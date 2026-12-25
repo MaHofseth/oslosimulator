@@ -6,7 +6,7 @@
 import { Cut } from '../../cuts/cut';
 import { FINE_STEP, Site } from '../../cuts/site';
 import { Deck, out } from '../../decks';
-import { BED, BRANCH, CUTTING, DEEP, HOFF_CYCLES, HOFF_FOOT, HOFF_PATH, JAR_BRU, JAR_COVERED, JAR_TRACKS, LANE, SINSEN_COVERED, SINSEN_PATH, STREAM, ULLERN_CYCLES, ULLERN_TRACKS, ULLERNVEIEN } from './plan';
+import { BED, BRANCH, CUTTING, DEEP, HOFF_CYCLES, HOFF_FOOT, HOFF_PATH, JAR_BRU, JAR_COVERED, JAR_ROAD, JAR_TRACKS, LANE, SINSEN_COVERED, SINSEN_PATH, STREAM, ULLERN_CYCLES, ULLERN_TRACKS, ULLERNVEIEN } from './plan';
 import { SURVEYS, type Survey } from './survey';
 
 /**
@@ -20,8 +20,8 @@ export const LANE_CUT = new Cut({ name: 'The lane under Lilleakerbanen', kind: '
 export const BRANCH_CUT = new Cut({ name: 'The lane north from under Lilleakerbanen', kind: 'path', line: BRANCH, half: [2.3, 2.3], covered: [], inner: 2, clear: 3.2, none: [[-1, 0, 4.6], [1, 0, 1.5]], rail: 'bars' });
 export const TRACK_CUT = new Cut({ name: 'Lilleakerbanen under Ullernveien', kind: 'tram', line: ULLERN_TRACKS, half: [CUTTING, CUTTING], covered: [], inner: 4, clear: 5.5, meets: true, rail: 'bars' });
 export const PATH_CUT = new Cut({ name: 'Cycle path under Trondheimsveien', kind: 'path', line: SINSEN_PATH, half: [2.2, 2.2], covered: [SINSEN_COVERED], inner: 1.9, clear: 2.5, meets: true });
-/** Its floor lies a little under the rails, or it would hide the sleepers of the metro that shares them (tracks.ts). */
-export const JAR_CUT = new Cut({ name: 'The track to Jar under the square', kind: 'tram', line: JAR_TRACKS.map(([x, z, y]) => [x, z, y - 0.035] as const), half: [4.6, 4.6], covered: [JAR_COVERED], inner: 4.3, clear: 5.25, rail: 'bars' });
+/** Its floor lies a little under the rails, or it would hide the sleepers of the metro that shares them (tracks.ts). No railing where Jar bru goes over it. */
+export const JAR_CUT = new Cut({ name: 'The track to Jar under the square', kind: 'tram', line: JAR_TRACKS.map(([x, z, y]) => [x, z, y - 0.035] as const), half: [4.6, 4.6], covered: [JAR_COVERED], inner: 4.3, clear: 5.25, flush: [[-1, 25.4, 38.5], [1, 25.4, 38.5]], rail: 'bars' });
 // The lanes are cut as paths: a cutting for a road has two carriageways with a barrier between them (cuts/model.ts); the map's own lane is painted on their floor.
 
 /** The land of a survey: Kartverket's, with the changes `shape` makes to each of its points. */
@@ -105,10 +105,12 @@ export const SINSENTERRASSEN = new Plain([2830, -1840, 2950, -1740], [PATH_CUT],
 });
 
 // ---------- Jar ----------
-const jarBru = new Deck(JAR_BRU), jar = near(JAR_TRACKS, 9), square = near(JAR_TRACKS, 14);
+const overRoad = new Deck(JAR_ROAD), jarBru = [new Deck(JAR_BRU), overRoad], jar = near(JAR_TRACKS, 9), square = near(JAR_TRACKS, 14);
 /** Over the tunnel the square, at least a little above its roof; beside the cutting Kartverket's banks, but not below the rails. */
 export const JAR = new Surveyed(SURVEYS.jar, [JAR_CUT], (x, z, h, rail) => {
-  const u = under([jarBru], x, z); if (u !== undefined) return u;
+  // Bærumsveien goes through under the south part of the bridge, on Kartverket's own ground.
+  const r = overRoad.find(x, z, overRoad.beam + 1.5); if (r && overRoad.open(r.s)) return byRails(h, rail);
+  const u = under(jarBru, x, z); if (u !== undefined) return u;
   // and on over the top of the wall at the end of the tunnel
   const q = square.find(x, z); if (q && q.s > JAR_COVERED[0] && q.s < JAR_COVERED[1] + 4) return Math.max(h, q.y + JAR_CUT.plan.clear + 0.3);
   const t = jar.find(x, z); if (t && t.s > 4) return Math.max(h, t.y - 0.03);

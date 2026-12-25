@@ -58,6 +58,9 @@ for (const g of [...groups]) {
 }
 
 const osm = await loadOsm(), geo = geometry(osm.index), ways = roadways({ index: osm.index, geo });
+const WAYS = [...osm.index.values()].filter((q) => q.type === 'way' && q.tags); // the rest of the index is nodes, over a million of them with the whole city
+// Each way's line is worked out once: every bridge below looks at them all.
+{ const make = geo.line, had = new Map(); geo.line = (w) => { let l = had.get(w); if (!l) had.set(w, l = Object.freeze(make(w))); return l; }; }
 const line = (e) => e.p.flatMap((v, k) => (k % 2 ? [] : [[v, e.p[k + 1]]]));
 const cross = (a, b, c, d) => { const ux = b[0] - a[0], uz = b[1] - a[1], vx = d[0] - c[0], vz = d[1] - c[1], den = ux * vz - uz * vx; if (Math.abs(den) < 1e-9) return false; const t = ((c[0] - a[0]) * vz - (c[1] - a[1]) * vx) / den, u = ((c[0] - a[0]) * uz - (c[1] - a[1]) * ux) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1; };
 
@@ -66,7 +69,7 @@ const sites = groups.map((g) => {
   const tracks = g.edges.map((i) => line(net.edges[i]));
   // What passes under: roads and paths that cross a bridge's line. Tunnels deep under (Tåsentunnelen) are not the bridge's.
   const under = [];
-  for (const w of osm.index.values()) {
+  for (const w of WAYS) {
     const t = w.tags;
     if (w.type !== 'way' || !t?.highway || /^(construction|proposed|platform|corridor)$/.test(t.highway) || t.area === 'yes' || Number(t.layer ?? 0) < -1) continue;
     const p = geo.line(w);
@@ -107,9 +110,9 @@ const UNDER = [
   { name: 'The cycleway under Kolsåsbanen at Gjønnes', id: 1040317833, at: [-8585, 232] },
   { name: 'The footway under Kolsåsbanen at Haslum', id: 1040317840, at: [-9246, 395] },
   { name: 'The cycleway under Kolsåsbanen at Ringstabekk', id: 895186641, at: [-6591, -253] },
-  { name: 'The footway under Kolsåsbanen at Bjørnsletta', id: 156645992, at: [-5300, -843] },
+  { name: 'The footway under Kolsåsbanen at Bjørnsletta', id: 156645992, at: [-5300, -843], then: 'passing' },
   { name: 'The footway under Kolsåsbanen at Jar', id: 339220706, at: [-5716, -903] },
-  { name: 'The footway under Kolsåsbanen at Bjørnsletta', id: 1042039005, at: [-5134, -955] },
+  { name: 'The footway under Kolsåsbanen at Bjørnsletta', id: 1042039005, at: [-5134, -955], then: 'tunnel' },
   { name: 'The footway under Kolsåsbanen at Ullernåsen', id: 1042039029, at: [-4037, -1439] },
   { name: 'The footway under Kolsåsbanen at Montebello', id: 881429668, at: [-3483, -1775] },
   { name: 'The cycleway under Røabanen at Lijordet', id: 180446415, at: [-6206, -2599] },
@@ -119,27 +122,32 @@ const UNDER = [
   { name: 'The footway under Holmenkollbanen at Holmenkollen', id: 218301445, at: [-3671, -4672] },
 ];
 const open = net.edges.flatMap((e) => (e.third && !e.tunnel ? [line(e)] : []));
-const crosses = (p) => open.some((q) => q.slice(1).some((b, k) => p.slice(1).some((d, j) => cross(q[k], b, p[j], d))));
+const boxed = (p) => { let b = [Infinity, Infinity, -Infinity, -Infinity]; for (const [x, z] of p) b = [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)]; return b; }, apart = (a, b) => a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1];
+const bounds = open.map(boxed);
+const crosses = (p) => { const own = boxed(p); return open.some((q, i) => !apart(bounds[i], own) && q.slice(1).some((b, k) => p.slice(1).some((d, j) => cross(q[k], b, p[j], d)))); };
+/** The ways by the nodes at their ends, and the nodes by their places (as geo.pos has them), so that not every way in town is looked through for each bridge. */
+const ENDS = new Map(); for (const q of WAYS) if (q.tags.highway) for (const n of new Set([q.nodes[0], q.nodes.at(-1)])) { if (!ENDS.has(n)) ENDS.set(n, []); ENDS.get(n).push(q); }
+let nodes; const NODES = () => { if (!nodes) { nodes = new Map(); for (const q of WAYS) for (const n of q.nodes) { const p = geo.pos(n); if (p && !nodes.has(p.join())) nodes.set(p.join(), n); } } return nodes; };
 /** A way and the ways of the same kind it runs on into at either end, as far as `more` metres past its own ends. */
 function carried(w, more, far = false) {
   const foot = /footway|path|cycleway|steps|track|pedestrian/, same = (q) => q.type === 'way' && q.id !== w.id && (q.tags?.highway === w.tags.highway || (foot.test(w.tags.highway) && foot.test(q.tags?.highway ?? '')));
   // The way that goes on from an end the straightest, if over its first 8 m it turns less than 60 degrees.
   const on = (node, a, b) => {
     let best = { cos: 0.5, l: [] };
-    for (const q of osm.index.values()) if (same(q) && (q.nodes[0] === node || q.nodes.at(-1) === node)) {
-      const l = q.nodes[0] === node ? geo.line(q) : geo.line(q).reverse(), c = l.find((p) => Math.hypot(p[0] - l[0][0], p[1] - l[0][1]) > 8) ?? l.at(-1);
+    for (const q of ENDS.get(node) ?? []) if (same(q)) {
+      const l = q.nodes[0] === node ? geo.line(q) : geo.line(q).toReversed(), c = l.find((p) => Math.hypot(p[0] - l[0][0], p[1] - l[0][1]) > 8) ?? l.at(-1);
       const ux = b[0] - a[0], uz = b[1] - a[1], vx = c[0] - l[0][0], vz = c[1] - l[0][1];
       const cos = (ux * vx + uz * vz) / (Math.hypot(ux, uz) * Math.hypot(vx, vz) || 1); if (cos > best.cos) best = { cos, l };
     }
     return best.l;
   };
   const own = geo.line(w);
-  let before = on(w.nodes[0], own[1], own[0]).reverse(), after = on(w.nodes.at(-1), own.at(-2), own.at(-1));
+  let before = on(w.nodes[0], own[1], own[0]).toReversed(), after = on(w.nodes.at(-1), own.at(-2), own.at(-1));
   // L14 (`far`): on along the ways after those as far as `more`, and straight on past the last where the map's road stops short or turns
   // away, as at Holmenkollen, where Lillevannsveien's bridge way ends over the far track.
   if (far) {
     const length = (l) => l.slice(1).reduce((t, q, i) => t + Math.hypot(q[0] - l[i][0], q[1] - l[i][1]), 0);
-    const node = (l) => [...osm.index.values()].find((q) => q.type === 'way' && q.nodes.some((n) => { const p = geo.pos(n); return p && Math.hypot(p[0] - l.at(-1)[0], p[1] - l.at(-1)[1]) < 0.01; }))?.nodes.find((n) => { const p = geo.pos(n); return Math.hypot(p[0] - l.at(-1)[0], p[1] - l.at(-1)[1]) < 0.01; });
+    const node = (l) => NODES().get(l.at(-1).join());
     const grow = (l, a) => {
       let out = l.length > 1 ? l : [a.at(-1)];
       for (let i = 0; i < 4 && out.length > 1 && length(out) < more; i++) { const n = node(out), next = n === undefined ? [] : on(n, out.at(-2), out.at(-1)); if (next.length < 2) break; out = [...out, ...next.slice(1)]; }
@@ -147,7 +155,7 @@ function carried(w, more, far = false) {
       if (left > 2) out = [...out, [q[0] + ((q[0] - p[0]) / l2) * left, q[1] + ((q[1] - p[1]) / l2) * left]];
       return out;
     };
-    before = grow(before.reverse(), [own[1], own[0]]).reverse(); after = grow(after, [own.at(-2), own.at(-1)]);
+    before = grow(before.toReversed(), [own[1], own[0]]).toReversed(); after = grow(after, [own.at(-2), own.at(-1)]);
   }
   const all = [...before.slice(0, -1), ...own, ...after.slice(1)], d = dense(all, 2), first = d.findIndex((q) => Math.hypot(q[0] - own[0][0], q[1] - own[0][1]) < 0.01);
   const s0 = d[Math.max(0, first)][2], L = own.slice(1).reduce((t, q, i) => t + Math.hypot(q[0] - own[i][0], q[1] - own[i][1]), 0);
@@ -158,7 +166,7 @@ const box = (pts, by) => { const xs = pts.map((q) => q[0]), zs = pts.map((q) => 
 const wider = (b, west) => (west ? { x0: b.x0 - west, z0: b.z0, n: b.n + west / 5, nz: b.n, west } : b);
 const overs = OVER.map((o) => {
   let best;
-  for (const w of osm.index.values()) {
+  for (const w of WAYS) {
     const t = w.tags;
     if (w.type !== 'way' || !t?.highway || t.bridge !== 'yes' || /footway|path|steps|corridor|platform|cycleway/.test(t.highway) !== /cycleway/.test(o.name)) continue;
     if (o.way && w.id !== o.way) continue; // two ways meet over the track there
@@ -169,16 +177,73 @@ const overs = OVER.map((o) => {
   if (!best) throw new Error(`no bridge way at ${o.name}`);
   const { line: road, length } = carried(best.w, 30, o.far);
   // Footways beside it on bridges of their own: the deck reaches over them.
-  const beside = [...osm.index.values()].filter((q) => q.type === 'way' && q.id !== best.w.id && q.tags?.bridge === 'yes' && /footway|cycleway|path/.test(q.tags.highway) && crosses(geo.line(q)) && geo.line(q).every(([x, z]) => road.some((r) => Math.hypot(r[0] - x, r[1] - z) < 14)));
+  const beside = WAYS.filter((q) => q.type === 'way' && q.id !== best.w.id && q.tags?.bridge === 'yes' && /footway|cycleway|path/.test(q.tags.highway) && crosses(geo.line(q)) && geo.line(q).every(([x, z]) => road.some((r) => Math.hypot(r[0] - x, r[1] - z) < 14)));
   return { ...o, id: best.w.id, road, length, foot: /footway|path|cycleway/.test(best.w.tags.highway), w: ways.get(best.w.id)?.w ?? WIDTH[best.w.tags.highway.replace('_link', '')] ?? 7, beside: beside.map((q) => ({ id: q.id, line: geo.line(q) })), ...wider(box(road, 25), o.west ?? 0) };
 });
+/** The car roads on the ground, for the paths out of the tunnels to keep off: their lines and widths, by 100 m squares. */
+const carAt = new Map();
+for (const w of WAYS) {
+  const t = w.tags; if (w.type !== 'way' || !t?.highway || /footway|path|cycleway|steps|pedestrian|track|corridor|platform|construction|proposed/.test(t.highway) || (t.bridge && t.bridge !== 'no') || (t.tunnel && t.tunnel !== 'no')) continue;
+  const l = geo.line(w), r = (ways.get(w.id)?.w ?? (parseFloat(t.width) || WIDTH[t.highway.replace('_link', '')] || 6)) / 2;
+  for (let i = 1; i < l.length; i++) for (let a = Math.floor((Math.min(l[i][0], l[i - 1][0]) - 20) / 100); a <= Math.floor((Math.max(l[i][0], l[i - 1][0]) + 20) / 100); a++) for (let b = Math.floor((Math.min(l[i][1], l[i - 1][1]) - 20) / 100); b <= Math.floor((Math.max(l[i][1], l[i - 1][1]) + 20) / 100); b++) { const k = `${a},${b}`; if (!carAt.has(k)) carAt.set(k, []); carAt.get(k).push([l[i - 1], l[i], r]); }
+}
+/** Metres from a place to the edge of the nearest car road, less than 0 on it. */
+const kerb = ([x, z]) => { let d = 20; for (const [a, b, r] of carAt.get(`${Math.floor(x / 100)},${Math.floor(z / 100)}`) ?? []) { const ux = b[0] - a[0], uz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[1]) * uz) / (ux * ux + uz * uz || 1))); d = Math.min(d, Math.hypot(a[0] + ux * t - x, a[1] + uz * t - z) - r); } return d; };
+/**
+ * A path under the track and `more` metres on along the ways it really goes on by, however sharply they turn: most turn right outside the
+ * tunnel and climb along the road there. Carried straight on, as these were, their cuttings ran across the road, which then dipped into them
+ * (Sørkedalsveien at Borgen, 3 m). Of several ways the one that keeps furthest off the roads; and it ends before it comes onto one.
+ */
+const feetAt = new Map(), midAt = new Map(), tubeAt = new Map(); // the ways on foot by the nodes at their ends, by those they pass, from where they go on both ways, and those in tunnels
+for (const q of WAYS) if (q.type === 'way' && /footway|path|cycleway/.test(q.tags?.highway ?? '') && q.tags.tunnel === 'yes') for (const n of [q.nodes[0], q.nodes.at(-1)]) { if (!tubeAt.has(n)) tubeAt.set(n, []); tubeAt.get(n).push(q); }
+for (const q of WAYS) if (q.type === 'way' && /footway|path|cycleway|steps|track|pedestrian/.test(q.tags?.highway ?? '') && !/^(yes|building_passage)$/.test(q.tags.tunnel ?? '')) q.nodes.forEach((n, i) => {
+  const at = i && i < q.nodes.length - 1 ? midAt : feetAt; if (!at.has(n)) at.set(n, []);
+  if (at === feetAt) at.get(n).push(q); else for (const nodes of [q.nodes.slice(0, i + 1).reverse(), q.nodes.slice(i)]) at.get(n).push({ ...q, nodes });
+});
+function outside(w, more, half, then) { // `then`: where no way goes on from an end, along one that passes it, or through the next tunnel
+  const own = geo.line(w), len = (l) => l.slice(1).reduce((t, q, i) => t + Math.hypot(q[0] - l[i][0], q[1] - l[i][1]), 0);
+  const on = (node, line) => {
+    const found = [], go = (n, used, l) => {
+      const free = (m) => (m.get(n) ?? []).filter((q) => q.id !== w.id && !used.includes(q.id)), ends = free(feetAt), next = len(l) > more || used.length > 6 ? [] : ends.length || !then ? ends : free(then === 'tunnel' ? tubeAt : midAt);
+      if (!next.length) found.push(l);
+      for (const q of next) { const f = q.nodes[0] === n, g = geo.line(q); go(f ? q.nodes.at(-1) : q.nodes[0], [...used, q.id], [...l, ...(f ? g : [...g].reverse()).slice(1)]); }
+    };
+    go(node, [], [line.at(-1)]);
+    // As far as it stays off the roads, with its walls: the longest, and of those as long the one furthest from them.
+    const kept = found.map((l) => { const d = l.length > 1 ? dense(l, 1) : [], out = []; let room = 20; for (const q of d) { const k = kerb(q); const deep = then === 'tunnel' && tubed(q, w); if (q[2] > more || (q[2] > 1 && k < half + 0.3 && !deep)) break; if (!deep) room = Math.min(room, k); out.push(q); } return { l: out, room, far: out.at(-1)?.[2] ?? 0 }; });
+    return kept.sort((a, b) => Math.round((b.far - a.far) / 4) || b.room - a.room)[0]?.l ?? [];
+  };
+  const before = on(w.nodes[0], [...own].reverse()), after = on(w.nodes.at(-1), own);
+  // Rounded where it turns, so that its walls do not fold.
+  let all = dense([...before.slice(1).reverse().map((q) => [q[0], q[1]]), ...own, ...after.slice(1).map((q) => [q[0], q[1]])], 1).map(([x, z]) => [x, z]);
+  for (let round = 0; round < 2; round++) { const was = all; all = was.map((q, i) => { const r = Math.min(3, i, was.length - 1 - i), l = was.slice(i - r, i + r + 1); return [0, 1].map((c) => l.reduce((t, p) => t + p[c], 0) / l.length); }); }
+  const d = dense(all, 2), s0 = before.at(-1)?.[2] ?? 0; return { line: d.map((q) => [q[0], q[1], q[2] - s0]), length: len(own) };
+}
+/** Metres from the middle of a track to the wall of a path's cutting beside it, so that no train hangs over it. */
+const BESIDE = 2;
+/** Outside its tunnel (0 to `length` along) a path that the map has closer to a track than `least` is moved off it, less and less towards the tunnel (below Holstein, by half a metre). */
+function clear(path, length, least) {
+  const [[x0, z0]] = path, near = open.filter((l) => l.some(([x, z]) => Math.hypot(x - x0, z - z0) < 150));
+  return path.map(([x, z, s]) => {
+    let d = Infinity, ax = 0, az = 0;
+    for (const l of near) for (let i = 1; i < l.length; i++) {
+      const [a, b] = [l[i - 1], l[i]], ux = b[0] - a[0], uz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[1]) * uz) / (ux * ux + uz * uz || 1))), dx = x - a[0] - ux * t, dz = z - a[1] - uz * t, r = Math.hypot(dx, dz);
+      if (r < d) { d = r; ax = dx / (r || 1); az = dz / (r || 1); }
+    }
+    const out = Math.max(0, Math.min(1, (Math.max(-s, s - length) - 3) / 8)), by = Math.max(0, least - d) * out;
+    return [x + ax * by, z + az * by, s];
+  });
+}
+/** Whether a place on a path lies in a tunnel next to `w` too. */
+const tubed = ([x, z], w) => [w.nodes[0], w.nodes.at(-1)].flatMap((n) => [n, ...(feetAt.get(n) ?? []).flatMap((q) => [q.nodes[0], q.nodes.at(-1)])]).flatMap((n) => tubeAt.get(n) ?? []).some((q) => q.id !== w.id && dense(geo.line(q), 1).some((p) => Math.hypot(p[0] - x, p[1] - z) < 1));
 const unders = UNDER.map((u) => {
-  const w = osm.index.get(`way/${u.id}`), { line: got, length } = carried(w, 30);
+  const w = osm.index.get(`way/${u.id}`), wide = ways.get(w.id)?.w ?? (parseFloat(w.tags.width) || WIDTH[w.tags.highway] || 3), { line: got, length } = outside(w, 30, wide / 2 + 0.6, u.then);
   // Where the map's path goes on no further than 20 m past the tunnel, it is carried on straight as far, every 2 m.
   const on = (a, b, from, to, way) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, out = []; for (let d = from; d <= to; d += 2) out.push([b[0] + ((b[0] - a[0]) / l) * d, b[1] + ((b[1] - a[1]) / l) * d, b[2] + way * d]); return out; };
-  const head = got[0][2] > -20 ? on(got[1], got[0], 2, 20 + got[0][2], -1).reverse() : [], tail = got.at(-1)[2] < length + 20 ? on(got.at(-2), got.at(-1), 2, length + 20 - got.at(-1)[2], 1) : [];
-  const path = [...head, ...got, ...tail];
-  return { ...u, name: u.name, w: ways.get(w.id)?.w ?? (parseFloat(w.tags.width) || WIDTH[w.tags.highway] || 3), path, ...box(path.filter((q) => Math.hypot(q[0] - u.at[0], q[1] - u.at[1]) < 40), 12) };
+  const free = (l) => { const k = l.findIndex((q) => kerb(q) < wide / 2 + 0.9); return k < 0 ? l : l.slice(0, k); }; // but not onto a road
+  const head = got[0][2] > -20 ? free(on(got[1], got[0], 2, 20 + got[0][2], -1)).reverse() : [], tail = got.at(-1)[2] < length + 20 ? free(on(got.at(-2), got.at(-1), 2, length + 20 - got.at(-1)[2], 1)) : [];
+  const path = clear([...head, ...got, ...tail], length, wide / 2 + 0.6 + BESIDE);
+  return { ...u, name: u.name, w: wide, path, bore: [path.findIndex((q) => q[2] >= 0), Math.max(path.findLastIndex((q) => q[2] <= length), u.then === 'tunnel' ? path.findLastIndex((q) => tubed(q, w)) : 0)], ...box(path.filter((q) => Math.hypot(q[0] - u.at[0], q[1] - u.at[1]) < 40), 12) };
 });
 
 // Heights, fetched once.
@@ -222,7 +287,7 @@ for (const place of LEVELS) {
   if (have.grid?.length !== pts.length || have.x0 !== x0 || have.z0 !== z0 || have.nx !== nx) Object.assign(have, { x0, z0, nx, grid: (await sample('dtm1', pts)).map(r2) });
   const [a0, b0, a1, b1] = place.rails, far = place.reach + 15, near = ([x, z]) => x > a0 - far && x < a1 + far && z > b0 - far && z < b1 + far;
   have.ways ??= {};
-  for (const w of osm.index.values()) {
+  for (const w of WAYS) {
     if (w.type !== 'way' || w.tags?.railway !== 'subway' || w.tags.tunnel === 'yes' || have.ways[w.id]) continue;
     const line = geo.line(w); if (line.length < 2 || !line.some(near)) continue;
     const kept = dense(line, 1).filter(near).map(([x, z]) => [r2(x), r2(z)]), h = await sample('dtm1', kept);
@@ -262,7 +327,7 @@ const trams = (s) => {
 /** The outlines of the platforms a road crosses over, where its cutting is to go out behind them (`platforms` in GRADES.roads). */
 const platforms = (s) => {
   if (!GRADES.roads.find((r) => r.name === s.name)?.platforms) return '';
-  const l = [...osm.index.values()].filter((w) => w.type === 'way' && w.tags?.railway === 'platform').map((w) => geo.line(w)).filter((q) => q.length > 2 && q.some(([x, z]) => x > s.x0 && x < s.x0 + (s.n - 1) * 5 && z > s.z0 && z < s.z0 + (deep(s) - 1) * 5));
+  const l = WAYS.filter((w) => w.type === 'way' && w.tags?.railway === 'platform').map((w) => geo.line(w)).filter((q) => q.length > 2 && q.some(([x, z]) => x > s.x0 && x < s.x0 + (s.n - 1) * 5 && z > s.z0 && z < s.z0 + (deep(s) - 1) * 5));
   return l.length ? `    platforms: [${l.map((q) => `[${q.flatMap(([x, z]) => [r2(x), r2(z)]).join(', ')}]`).join(', ')}],\n` : '';
 };
 const rows = (s) => { const g = raw.sites[keyOf(s)].grid, out = []; for (let j = 0; j < deep(s); j++) out.push(g.slice(j * s.n, (j + 1) * s.n).map((v) => Math.round((v - 100) * 100)).join(' ')); return out.join('\n'); };
@@ -275,7 +340,7 @@ for (const s of overs) {
 for (const s of unders) {
   const h = raw.sites[keyOf(s)], at = ([x, z]) => `${r2(x)},${r2(z)}`;
   underBody += `  {\n    name: '${s.name}', id: ${s.id}, at: [${s.at.join(', ')}], w: ${s.w}, x0: ${s.x0}, z0: ${s.z0}, nx: ${s.n},\n    ground: \`\n${rows(s)}\`,\n    tracks: [${metro(s)}],\n${trams(s)}` +
-    `    path: [${s.path.map((q) => `${r2(q[0])}, ${r2(q[1])}, ${r2(h.dtm1[at(q)])}`).join(', ')}],\n  },\n`;
+    `    path: [${s.path.map((q) => `${r2(q[0])}, ${r2(q[1])}, ${r2(h.dtm1[at(q)])}`).join(', ')}],\n    bore: [${s.bore.join(', ')}],\n  },\n`;
 }
 // In each place of LEVELS: the land lifted as the rails are, the rails of each piece of track there as above, with whether it is a bridge,
 // and the platforms' outlines.
@@ -289,7 +354,7 @@ const levels = LEVELS.map((place) => {
     const k = e.y.map((_, m) => m).filter((m) => inBox(e.p[2 * m], e.p[2 * m + 1], 12)); if (k.length < 2) return [];
     return [`{ bridge: ${!!e.bridge}, rails: [${e.y.flatMap((y, m) => (m >= k[0] && m <= k.at(-1) ? [r2(e.p[2 * m]), r2(e.p[2 * m + 1]), r2(y)] : [])).join(', ')}] }`];
   });
-  const platforms = [...osm.index.values()].filter((w) => w.type === 'way' && w.tags?.railway === 'platform').map((w) => geo.line(w)).filter((l) => l.length > 2 && l.every(([x, z]) => inBox(x, z, 0)));
+  const platforms = WAYS.filter((w) => w.type === 'way' && w.tags?.railway === 'platform').map((w) => geo.line(w)).filter((l) => l.length > 2 && l.every(([x, z]) => inBox(x, z, 0)));
   return `  {\n    name: '${place.name}', x0: ${x0}, z0: ${z0}, nx: ${nx},\n    ground: \`\n${rows.join('\n')}\`,\n    tracks: [\n${tracks.map((t) => `      ${t},`).join('\n')}\n    ],\n    platforms: [${platforms.map((l) => `[${l.flatMap(([x, z]) => [r2(x), r2(z)]).join(', ')}]`).join(', ')}],\n  },\n`;
 }).join('');
 writeFileSync(OUT, `/**
@@ -314,8 +379,8 @@ export interface Over { name: string; id: number; at: readonly [number, number];
 export const OVERS: readonly Over[] = [
 ${overBody}];
 
-/** The paths under the open track in short tunnels: as above, and the path's line every 2 m as x, z and the bare ground (dtm1). */
-export interface Under { name: string; id: number; at: readonly [number, number]; w: number; x0: number; z0: number; nx: number; ground: string; tracks: readonly (readonly number[])[]; trams?: readonly (readonly number[])[]; path: readonly number[] }
+/** The paths under the open track in short tunnels: as above, and the path's line every 2 m as x, z and the bare ground (dtm1), with the first and the last of those points in the tunnel, where the ground is what lies on top of it (\`bore\`). */
+export interface Under { name: string; id: number; at: readonly [number, number]; w: number; x0: number; z0: number; nx: number; ground: string; tracks: readonly (readonly number[])[]; trams?: readonly (readonly number[])[]; path: readonly number[]; bore: readonly [number, number] }
 export const UNDERS: readonly Under[] = [
 ${underBody}];
 

@@ -1,4 +1,4 @@
-// Kolsåsbanen (line 3) from the junction with Røabanen at Smestad out to Kolsås, and Røabanen (line 2) from Røa out to Østerås, on
+// Kolsåsbanen (line 3) from the junction with Røabanen at Smestad out to Kolsås, and Røabanen (line 2) from Hovseter by Røa out to Østerås, on
 // Kartverket's ground. The map knows the land there only every 50 m. Kartverket's model of the bare ground (dtm1) has the floor of the
 // cuttings and the tops of the banks along the tracks, and the land beside; it is asked once, every metre along each track (with dom1, the
 // surface with the bridges on it, for the roads over the track) and every 10 m beside them, into data/raw/kolsas-dtm1.json.
@@ -11,12 +11,14 @@ import { ground } from './kept.mjs';
 const RAW = 'data/raw/kolsas-dtm1.json';
 /** Metres to each side of the tracks where the land is asked for, every 10 m. */
 const REACH = 150;
-/** Where Kolsåsbanen parts from Røabanen at Smestad (CUTTING.junction in metro.mjs), and where Røabanen comes out of the tunnel at Røa. */
-const JUNCTION = [-2884, -2348], ROA = -4790;
+/** Where Kolsåsbanen parts from Røabanen at Smestad (CUTTING.junction in metro.mjs), and where Røabanen's own ground ends past Hovseter (roabanen.mjs). */
+const JUNCTION = [-2884, -2348], ROA = -4430;
+/** North of this lies Holmenkollbanen, whose crossovers by Frognerseteren are as far west as Røa: none of this tool's. */
+const NORTHMOST = -4500;
 
 /**
  * Which of OSM's metro ways are this tool's: Kolsåsbanen west of the junction (by its name, or south of a line from the junction towards
- * Østerås), and Røabanen west of the tunnel at Røa, north of that line. By the middle of each way.
+ * Østerås), and Røabanen west of Hovseter, north of that line. By the middle of each way.
  */
 export function westWays(index, geo) {
   const side = (x, z) => z - (JUNCTION[1] + 0.2 * (JUNCTION[0] - x)); // > 0 on Kolsåsbanen's side
@@ -25,7 +27,7 @@ export function westWays(index, geo) {
     if (p.length < 2) return [];
     const [x, z] = p[Math.floor(p.length / 2)];
     if (x < JUNCTION[0] - 5 && (side(x, z) > 0 || w.tags.name === 'Kolsåsbanen')) return [{ w, p, line: 'kolsas' }];
-    if (x < ROA && side(x, z) < 0) return [{ w, p, line: 'osteras' }];
+    if (x < ROA && z > NORTHMOST && side(x, z) < 0) return [{ w, p, line: 'osteras' }];
     return [];
   });
 }
@@ -72,7 +74,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log(`written to ${RAW}, ${(JSON.stringify(out).length / 1e6).toFixed(2)} MB`);
 }
 
-const raw = ground('kolsas-dtm1.json');
+const all = ground('kolsas-dtm1.json');
+/** What was fetched, but for the ways and land past NORTHMOST that an earlier run took in. */
+const raw = all && { ...all, ways: all.ways.filter((w) => w.pts[Math.floor(w.pts.length / 2)][1] > NORTHMOST), land: all.land.filter(([, z]) => z > NORTHMOST) };
 export const kolsasRaw = () => raw;
 
 /** The steepest the rails may be: the T-bane climbs up to 5.5 % (Røabanen's 5.4 % between Smestad and Makrellbekken, STEEP in roabanen.mjs). */

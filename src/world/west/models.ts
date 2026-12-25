@@ -83,9 +83,8 @@ export const MODELS: readonly Model[] = [
   { // The foot of the new quarter at Skøyen: five floors in light bands that go round every corner.
     ways: [1021631372], make(b, p) { banded(b, p, 21.5, 5, 0.8, '#e6dfcf'); },
   },
-  { // The tower of Skøyen: sixty-five metres, sixteen floors, the same bands.
-    ways: [881429738], make(b, p) { banded(b, rounded(p, 6), 64.5, 17, 1, '#e9e3d6'); },
-  },
+  // The tower of Skøyen keeps its place in the map, but areas/lmwest/skoyentower.ts draws it.
+  { ways: [881429738], make() {} },
   { // Hoffsveien 1D, glass and steel under a thin white roof that goes far out over its walls, and a blank white slab beside the rails.
     ways: [88600724], make(b, p) {
       const { y, low } = b.foot(p), top = y + 23.7, s = facing(p, -2893, -697); b.bare(p, low - 1, y + 0.3, '#8f9294'); b.wrap(p, y + 0.3, top, 7, 2, '#c3cbd0'); b.slab(p, top, top + 0.7, 1.9, '#f1f0ec');

@@ -13,6 +13,7 @@ import { SL18_ARM, armOver, type ArmPlace } from './pantograph';
 import { SL18, type Plan } from './plan';
 import { AMBER, BLIND, GREEN, LIME, WHITE, type Ink } from './signs';
 import { LEAF, sl18 } from './sl18';
+import type { Behind } from './old/behind';
 import { Desk } from './old/controls';
 import { Cosy } from './old/saloon';
 import { SL95_INSIDE } from './sl95/inside';
@@ -45,6 +46,7 @@ export interface Model {
   leaves: { paint: THREE.BufferGeometry; glass: THREE.BufferGeometry }[]; wide: number;
   /** The shell of the cab, in the cab's own frame. */
   trim: THREE.BufferGeometry;
+  /** Where the wall behind the driver is, if one sees the saloon through it. */ behind?: Behind;
   material: ReturnType<typeof sl18>['material'];
 }
 /** What the player can do in the cab: the SL18's desk (cab.ts) or that of an older tram (old/desk.ts). */
@@ -53,6 +55,7 @@ export interface Controls {
   /** Set where a screen of its own says all that there is to know of the next stop. */
   readonly tells?: boolean;
   pick(world: THREE.Ray): CabControl | undefined; hover(action: string | undefined): void; press(action: string | undefined, down: boolean): void;
+  /** Nobody is at it, and it is dead: lamps out, needles down. Cheap to call again and again. */ rest?(): void;
   tick(dt: number): void; update(tram: Tram, shown: Shown, stopRequest: boolean, dt: number): void;
 }
 /** The finer inside for whoever walks about. */
@@ -69,8 +72,8 @@ export interface TramKind {
   glow?: { front: readonly [number, number]; rear: readonly [number, number] };
   /** Where its headlights are, in metres back from the nose, for a driver who flashes them. The SL18's are known to driver.ts. */
   flash?: () => THREE.Matrix4[];
-  /** Doors that fold inwards instead of sliding along the side. */
-  folds?: boolean;
+  /** Doors that swing inwards, each leaf in one piece from its own edge of the opening, instead of sliding along the side. */
+  swings?: boolean;
   /** How it is dressed as the Christmas tram, if it ever is. */
   christmas?: () => Dress;
   /** Made by those that have them of their own; the SL18's are made in vehicle.ts. */
@@ -93,7 +96,7 @@ export const KINDS: Record<Kind, TramKind> = {
     view: { x: 1.46, y: 2.3, d: 0.6, down: 0.09, out: 0.05, angle: 42, sections: SL95_PLAN.sections }, desk: (mirror) => new Desk(SL95_DESK, mirror), inside: (sections) => new Cosy(SL95_INSIDE, sections, sl95.build().parts),
   },
   sl79: {
-    kind: 'sl79', plan: SL79_PLAN, drive: SL79, numbers: [101, 40], model: sl79.build, lamps: sl79.LAMPS, flash: sl79.flash, glow: { front: [0.58, 1.09], rear: [0.8, 1.1] }, folds: true, christmas: sl79Dress, arm: armOver(0, SL79_PLAN.sections[0].centre, 4.1), ink: AMBER,
+    kind: 'sl79', plan: SL79_PLAN, drive: SL79, numbers: [101, 40], model: sl79.build, lamps: sl79.LAMPS, flash: sl79.flash, glow: { front: [0.58, 1.09], rear: [0.8, 1.1] }, swings: true, christmas: sl79Dress, arm: armOver(0, SL79_PLAN.sections[0].centre, 4.1), ink: AMBER,
     view: { x: 1.42, y: 2.3, d: 0.45, down: 0.1, out: 0.05, angle: 42, sections: SL79_PLAN.sections }, desk: (mirror) => new Desk(SL79_DESK, mirror), inside: (sections) => new Cosy(SL79_INSIDE, sections, sl79.build().parts),
     shunt: (mirror) => new Desk(SHUNT_DESK, mirror),
   },

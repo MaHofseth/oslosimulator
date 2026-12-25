@@ -8,6 +8,7 @@ import { Mesher } from '../mesh';
 import { banks, bridges, ends, falls, waterOf } from './akerselva/model';
 import { BENDS, PLANS } from './akerselva/plan';
 import { riverMaterial, tintRiver } from './akerselva/water';
+import { share } from '../turns';
 
 /** Bends in each piece that is drawn as one, and how near the camera must come for the river to be made, and to be seen. */
 const PIECE = 60, NEAR = 1300, SIGHT: Record<Weather, number> = { clear: 900, rain: 520, snow: 380 };
@@ -20,6 +21,7 @@ export class Akerselva implements Area {
   private readonly water = riverMaterial();
   private readonly pieces: { x: number; z: number; r: number; group: THREE.Group }[] = [];
   private work?: Generator<void>;
+  private ready = false;
   private weather: Weather = 'clear';
 
   setWeather(w: Weather): void { this.weather = w; this.look.setWeather(w); tintRiver(this.water, w); }
@@ -49,7 +51,7 @@ export class Akerselva implements Area {
 
   update(camera: THREE.Vector3): void {
     const away = Math.min(...BENDS.filter((_, i) => i % 10 === 0).map((q) => Math.hypot(q.x - camera.x, q.z - camera.z)));
-    if (away < afar(NEAR)) { this.work ??= this.make(); this.work.next(); }
+    if (away < afar(NEAR)) { this.work ??= this.make(); if (!this.ready && share(2)) this.ready = !!this.work.next().done; }
     this.group.visible = away < afar(SIGHT[this.weather]);
     for (const p of this.pieces) p.group.visible = Math.hypot(p.x - camera.x, p.z - camera.z) - p.r < afar(SIGHT[this.weather]);
   }

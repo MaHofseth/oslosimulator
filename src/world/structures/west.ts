@@ -14,8 +14,9 @@ import type { Site } from '../cuts/site';
 import { DECKS, out, type DeckPlan, type Station } from '../decks';
 import { CONCRETE, DeckLook, Works, drawDeck, geometry } from '../decks/model';
 import { Mesher, rgb, type Vec } from '../mesh';
-import { BED, DEEP, HOFF_CYCLES, HOFF_FOOT, HOFF_PATH, JAR_BRU, ULLERN_CYCLES, ULLERNVEIEN } from './west/plan';
+import { BED, DEEP, HOFF_CYCLES, HOFF_FOOT, HOFF_PATH, JAR_BRU, JAR_ROAD, ULLERN_CYCLES, ULLERNVEIEN } from './west/plan';
 import { BRANCH_CUT, FURULUND, HOFF, JAR, JAR_CUT, LANE_CUT, PATH_CUT, SINSENTERRASSEN, STREAM_CUT, TRACK_CUT, ULLERN } from './west/land';
+import { share } from '../turns';
 
 const NEAR = 800, SIGHT: Record<Weather, number> = { clear: 700, rain: 450, snow: 320 };
 const WATER = rgb('#34453f'), DARK = rgb('#161616');
@@ -26,6 +27,7 @@ class Place implements Area {
   readonly solids: THREE.Object3D[] = [];
   private look?: DeckLook;
   private work?: Generator<void>;
+  private ready = false;
   private weather: Weather = 'clear';
   private readonly water = riverMaterial();
 
@@ -45,7 +47,7 @@ class Place implements Area {
   }
   setWeather(w: Weather): void { this.weather = w; this.look?.setWeather(w); tintRiver(this.water, w); }
   update(camera: THREE.Vector3): void {
-    const away = Math.hypot(camera.x - this.at[0], camera.z - this.at[1]); if (away < afar(NEAR)) { this.work ??= this.make(); this.work.next(); }
+    const away = Math.hypot(camera.x - this.at[0], camera.z - this.at[1]); if (away < afar(NEAR)) { this.work ??= this.make(); if (!this.ready && share(2)) this.ready = !!this.work.next().done; }
     this.group.visible = away < afar(SIGHT[this.weather]);
   }
 }
@@ -81,7 +83,7 @@ export function structures(): Area {
     new Place([-4018, -390], FURULUND, [LANE_CUT, BRANCH_CUT], []),
     new Place([-3925, -612], ULLERN, [TRACK_CUT], [ULLERNVEIEN, ULLERN_CYCLES]),
     new Place([2885, -1795], SINSENTERRASSEN, [PATH_CUT], []),
-    new Place([-5970, -915], JAR, [JAR_CUT], [JAR_BRU]),
+    new Place([-5970, -915], JAR, [JAR_CUT], [JAR_BRU, JAR_ROAD]),
   ];
   const group = new THREE.Group(); group.add(...all.map((p) => p.group));
   return { group, solids: [], setWeather: (w) => { for (const p of all) p.setWeather(w); }, update: (c) => { for (const p of all) p.update(c); } };

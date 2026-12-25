@@ -22,6 +22,7 @@ import { Sitters } from './lokka/sitters';
 import { EXTRA, SPECIALS, type Special } from './lokka/special';
 import { dressPlace, dressTables, parasols, pavements, rounds, tables, type Table } from './lokka/street';
 import { decals } from './lokka/textures';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, SMALL = 230;
 /** Houses nearer than this have depth in their windows and all their mouldings; the rest are flat. */
@@ -209,7 +210,7 @@ export class Lokka implements Area {
     if (away > afar(SIGHT[this.weather]) + 120) { this.group.visible = false; return; }
     this.group.visible = true;
     if (!this.started) void this.start();
-    if (this.soon || this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
+    if (this.soon || this.work) this.toil(share(away < NEAR ? NEAR_WORK : FAR_WORK));
     for (const p of this.parts) { const d = Math.max(0, camera.distanceTo(p.sphere.center) - p.sphere.radius); p.group.visible = p.when.includes(this.weather) && d >= p.from && d < Math.min(p.to, afar(SIGHT[this.weather])); }
     if (this.strollers && away < 60) this.strollers.update(camera, dt, passing); else if (this.strollers) this.strollers.mesh.visible = false;
     if (this.besides && away < 260) this.besides.update(camera, dt, passing); else if (this.besides) this.besides.mesh.visible = false;

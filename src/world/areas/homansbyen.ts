@@ -24,6 +24,7 @@ import { eaves, house, outline, plain, survey, type Built } from './lokka/houses
 import { dressTables, tables } from './lokka/street';
 import { crown, type Home } from './sentrum/fronts';
 import { bins, dressBins, dressWires, hung } from './sentrum/street';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, SMALL = 170;
 /** Houses nearer than this have depth in their windows and all their mouldings; the rest are flat. */
@@ -172,7 +173,7 @@ export class Homansbyen implements Area {
     if (away > afar(SIGHT[this.weather]) + 120) { this.group.visible = false; return; }
     this.group.visible = true;
     if (!this.started) void this.start();
-    if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
+    if (this.work) this.toil(share(away < NEAR ? NEAR_WORK : FAR_WORK));
     for (const p of this.parts) { const d = Math.max(0, camera.distanceTo(p.sphere.center) - p.sphere.radius); p.group.visible = d >= p.from && d < Math.min(p.to, afar(SIGHT[this.weather])) && p.when.includes(this.weather); }
   }
 }

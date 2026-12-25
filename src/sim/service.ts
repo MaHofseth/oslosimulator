@@ -155,6 +155,8 @@ export class Service {
     const from = this.tram.s - STOP_MARGIN;
     return this.path.stops.find((a) => a.s >= from && a.s > this.doneTo && !this.passes(a.site));
   }
+  /** Where somebody has asked to get off. */
+  private wanted?: StopSite;
   /** The platform it was set down at. */
   private placed?: StopSite;
   private place(front: number): void { this.placed = this.path.stops.find((a) => Math.abs(a.s - front) <= STOP_MARGIN)?.site; }
@@ -286,7 +288,7 @@ export class Service {
     const { tram } = this;
     if (tram.doorsOpen) this.toggleDoors();
     tram.emergency = tram.farebrems = this.stopRequested = false;
-    tram.setNotch(0);
+    tram.setNotch(0); tram.cruise = undefined;
     this.called.clear(); this.seen.clear();
     this.loose = loose;
     this.path.elsewhere = (s) => loose.pose(tram.s - s);
@@ -448,8 +450,10 @@ export class Service {
       this.doneTo = stop.s;
     }
 
+    // Whoever wanted off at a stop that was passed rings again for the next.
+    if (this.stopRequested && !tram.doorsOpen && this.current?.site !== this.wanted) { this.stopRequested = false; this.alighting = this.whoGetsOff(); }
     if (!this.stopRequested && this.current && !this.served && this.toStop < this.alighting.ahead && this.gettingOff > 0) {
-      this.stopRequested = true;
+      this.stopRequested = true; this.wanted = this.current.site;
       this.onStopRequest();
     }
 

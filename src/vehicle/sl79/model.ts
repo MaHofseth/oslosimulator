@@ -11,9 +11,12 @@ import type { Lamps } from '../lights';
 import { Mesher, at } from '../mesh';
 import { SIGN } from '../signs';
 import { bellows, bogie, decal, dot, face, finish, saloonOf, leaf, model, parts, poles, seat, stick, tipUp, wall, weathered, widthAt, type Inside, type Parts, type Skin } from '../old/body';
-import { shell } from '../old/shell';
+import { emblem } from '../old/emblem';
+import { partition, shell } from '../old/shell';
+import { buttons } from './buttons';
+import { GAP, guard } from './guard';
 import { BOGIES, CEILING, DOORS, FLOOR, HALF, HINGE, LENGTH, OUTER, SECTIONS, SL79, STEP, TAPER, TOP_STEP, sideAt } from './plan';
-import { DESK } from './desk';
+import { DESK, PARTITION } from './desk';
 import { BAND, BESIDE, CAB, HEAD, HOPPER, MIRROR, NAVY, NOSE, PANE, RAIL, ROWS, SCREEN, SILL } from './nose';
 
 const LATE = {
@@ -25,6 +28,8 @@ type Coat = typeof LATE;
 const FIRST: Coat = { ...LATE, first: true, arm: '#2b2f33', blue: '#3a8fd6', skirt: '#414a57', white: '#ece8d8', door: '#3a8fd6', strip: '#3a4350', roofs: '#3a8fd6', bumper: '#ece8d8' };
 /** The cream line under the windows of the first coat. */
 export const LINE = [1.56, 1.7] as const;
+/** The old emblem on the later coat: only on the side with the doors, on a piece of the band between two windows. The left was plain. */
+export const EMBLEM = { at: [3.775, 18.275], y: 1.34, r: 0.16 } as const;
 /** Its headlamps, and the same with red in them at the back. */
 const SQUARE = { s: 0.6, y: 1.12, w: 0.3, h: 0.17 };
 const CORNER = NOSE.round(TAPER.to), END = NOSE.reach.at(-1)!;
@@ -36,6 +41,7 @@ function end(p: Parts, on: THREE.Matrix4, tail: boolean, C: Coat): void {
   const quarter = [NOSE.round(0.35), NOSE.round(0.66)] as const, screen = C.first && tail ? [LINE[1], SCREEN.y[1]] as const : SCREEN.y;
   const colour = (s: number, y: number): Skin => {
     const a = Math.abs(s), there = s * side > 0;
+    if ((a < GAP.s && y < GAP.top) || (a < CORNER && y < GAP.foot)) return 'hole'; // open below the bumper, down between the corners
     if (a < SCREEN.s && inside(y, screen)) return 'glass';
     if (a < SCREEN.s + 0.05 && inside(y, screen, 0.04)) return C.rubber;
     if (there && inside(a, hole) && inside(y, [SILL, HEAD])) return 'hole';
@@ -46,12 +52,12 @@ function end(p: Parts, on: THREE.Matrix4, tail: boolean, C: Coat): void {
     if (C.first && !tail && a < CORNER && inside(y, LINE)) return C.strip; // it ends where the front begins
     return outside(C, there ? 1 : -1, y, a > hole[1] || (tail && a > CORNER + 0.1 && a < hole[0]));
   };
-  const half = [0, 0.22, 0.45, 0.66, SCREEN.s, SCREEN.s + 0.05, NOSE.reach[3], NOSE.reach[4], CORNER, CORNER + 0.1, NOSE.round(TAPER.from), hole[0] - 0.05, ...hole, hole[1] + 0.05, ...(tail ? quarter : BESIDE.s).flatMap((v) => [v - 0.04, v, v + 0.04]), END].filter((s) => s <= END);
+  const half = [0, 0.22, 0.45, 0.66, GAP.s, SCREEN.s, SCREEN.s + 0.05, NOSE.reach[3], NOSE.reach[4], CORNER, CORNER + 0.1, NOSE.round(TAPER.from), hole[0] - 0.05, ...hole, hole[1] + 0.05, ...(tail ? quarter : BESIDE.s).flatMap((v) => [v - 0.04, v, v + 0.04]), END].filter((s) => s <= END);
   face(p, NOSE, on, [...half, ...half.map((s) => -s)], colour, (_, y) => (tail && y > FLOOR && y < CEILING ? (y < 1.7 ? C.low : C.wall) : undefined));
-  // Bumper with its two small lamps, and the coupler below. The first one is hardly more than a band.
+  // Bumper with its two small lamps, and what is under it. The first one is hardly more than a band.
   for (let k = -4; k < 4; k++) { const s = (k + 0.5) * 0.235; stick(p.paint, NOSE, on, s, C.first ? 0.82 : 0.8, [0.245, C.first ? 0.17 : 0.15, 0.09], C.bumper, C.first ? -0.015 : 0.035); }
   if (!C.first) for (const s of [-0.72, 0.72]) { stick(p.paint, NOSE, on, s, 0.8, [0.2, 0.085, 0.02], C.black, 0.085); dot(p.lit, NOSE, on, s - 0.04, 0.8, 0.026, tail ? C.red : '#9fb0bb', 0.097); }
-  p.paint.add(new THREE.BoxGeometry(0.5, 0.2, 0.5), C.black, on.clone().multiply(at(0, 0.42, 0.4))).add(new THREE.BoxGeometry(0.14, 0.12, 0.34), C.grid, on.clone().multiply(at(0, 0.44, 0.1)));
+  guard(p.paint, on, tail, C.skirt);
   // The round-cornered black box of the display above the glass.
   for (const [w, h, out] of [[1.44, 0.28, 0.02], [1.36, 0.35, 0.018]] as const) p.paint.add(new THREE.BoxGeometry(w, h, 0.1), C.black, on.clone().multiply(at(0, 3.05, 0.25 - out + 0.02)));
   p.signs.face(1.3, 0.27, on.clone().multiply(at(0, 3.05, 0.197, 0, Math.PI)), SIGN.front);
@@ -120,7 +126,10 @@ function section(i: 0 | 1, C: Coat): Parts {
     }
     if (skew) p.lit.box(0.14, 0.03, long, C.tread, skew.x - 0.085, STEP - 0.015, z(d), 0, skew.yaw);
     for (const e of [-1, 1]) {
-      { const far = skew && (i ? e > 0 : e < 0) ? out - 0.1 : out + 0.02; p.lit.box(far - TOP_STEP + 0.02, FLOOR - 0.3, 0.03, C.low, (far + TOP_STEP - 0.02) / 2, (FLOOR + 0.3) / 2, z(d + e * (leaf + 0.09))); }
+      {
+        const far = skew && (i ? e > 0 : e < 0) ? out - 0.1 : out + 0.02; // Less far out at the bottom, where the side goes in: its end stood out through it there.
+        for (const [y0, y1, x] of [[0.3, 0.64, Math.min(far, OUTER - 0.04)], [0.64, FLOOR, far]] as const) p.lit.box(x - TOP_STEP + 0.02, y1 - y0, 0.03, C.low, (x + TOP_STEP - 0.02) / 2, (y0 + y1) / 2, z(d + e * (leaf + 0.09)));
+      }
       if (skew && (i ? e > 0 : e < 0)) continue; // there the end of the body closes it
       p.lit.box(0.56, 0.86, 0.04, C.shell, 0.92, FLOOR + 0.45, z(d + e * (leaf + 0.11))).rod([0.64, FLOOR + 0.95, z(d + e * (leaf + 0.11))], [1.18, FLOOR + 0.95, z(d + e * (leaf + 0.11))], 0.018, C.edge, 6);
     }
@@ -131,8 +140,10 @@ function section(i: 0 | 1, C: Coat): Parts {
   for (const s of [1, -1]) p.lit.box(0.16, 0.03, long - 0.4, '#ffffff', s * 0.5, CEILING - 0.015, mid).rod([s * 0.3, 2.72, z(first + 0.5)], [s * 0.3, 2.72, z(last - 0.6)], 0.016, C.edge, 6);
   for (const s of SL79.seats) if (s.section === i) (s.tip ? tipUp : seat)(p.lit, s, FLOOR, C.cloth, C.shell, C.stripe);
   poles(p.lit, SL79, i, CEILING);
-  // The wall behind the driver, with the grey cabinet.
-  if (!i) p.lit.box(1.34, 1.2, 0.05, C.cabinet, -0.52, FLOOR + 0.6, z(2.15)).box(1.3, 0.84, 0.02, '#4c5a62', -0.52, 2.5, z(2.15)).box(0.05, 2.08, 0.05, C.low, 0.13, FLOOR + 1.04, z(2.15));
+  // The wall behind the driver, grey below and glass above, whose shine only those in the saloon see.
+  if (!i) partition(p.lit, { ...PARTITION, hex: C.cabinet }, [-1.19, 0.15], [FLOOR, CEILING], z(2.156), 0.05);
+  if (!i) for (const [a, b] of PARTITION.panes) p.glass.face(b - a, PARTITION.top - PARTITION.sill, at((a + b) / 2, (PARTITION.top + PARTITION.sill) / 2, z(2.15)));
+  if (!i) p.lit.box(0.05, 2.08, 0.05, C.low, 0.13, FLOOR + 1.04, z(2.15));
 
   // Underneath and on the roof: resistors in their grids, and cables over the joint.
   const under = [i ? from + 0.8 : 4.9, i ? 17.3 : to - 0.8] as const;
@@ -150,17 +161,21 @@ function section(i: 0 | 1, C: Coat): Parts {
     p.signs.face(0.95, 0.155, at(HALF * widthAt(ROWS, 3.05) + 0.012, 3.05, z(2.6), 0, Math.PI / 2), SIGN.side);
     mirrors(p.paint, on, C);
   } else p.signs.face(0.95, 0.155, at(-HALF * widthAt(ROWS, 3.05) - 0.012, 3.05, z(13), 0, -Math.PI / 2), SIGN.side);
+  buttons(p.paint, i, z, C.first);
   if (C.first) extras(p, i, z, C);
+  else {
+    const d = EMBLEM.at[i], on = (dx: number, out: number) => at(HALF + out, EMBLEM.y, z(d) - dx, 0, Math.PI / 2);
+    emblem(p.paint, on(0, 0.006), EMBLEM.r, C.navy);
+    for (const e of [-1, 1]) p.paint.face(0.03, NAVY[1] - NAVY[0], on(e * 0.21, 0.004), undefined, C.blue); // it has a panel to itself
+  }
   for (const s of [1, -1]) for (const d of i ? [12, 19.9] : [2, 10.2]) p.paint.box(0.03, 0.12, 0.07, d < 5 || d > 15 ? C.amber : C.red, s * (HALF + 0.01), 1.9, z(d));
   return p;
 }
-/** What else the first coat had on its sides: the company's round badge with the fjord in it, the number behind the joint, and an air intake below the driver's window. */
+/** Side and metres back, by section. */
+export const FIRST_EMBLEM = [[[1, 4.6], [-1, 8.9]], [[1, 17.6], [-1, 16.8]]] as const;
+/** What else the first coat had on its sides: the company's round emblem on both sides, the number behind the joint, and an air intake below the driver's window. */
 function extras(p: Parts, i: 0 | 1, z: (d: number) => number, C: Coat): void {
-  for (const [side, d] of i ? [[1, 17.6], [-1, 16.8]] : [[1, 4.6], [-1, 8.9]]) {
-    const on = (out: number) => at(side * (HALF + out), 1.22, z(d), 0, side * (Math.PI / 2));
-    p.paint.add(new THREE.CircleGeometry(0.21, 28), C.white, on(0.006)).add(new THREE.CircleGeometry(0.18, 24, Math.PI * 1.06, Math.PI * 0.88), C.blue, on(0.009));
-    for (const [x, h] of [[-0.09, 0.07], [-0.02, 0.11], [0.06, 0.06]]) p.paint.add(new THREE.CircleGeometry(h, 3, Math.PI / 2), C.blue, on(0.009).multiply(at(x, -0.02, 0)));
-  }
+  for (const [side, d] of FIRST_EMBLEM[i]) emblem(p.paint, at(side * (HALF + 0.006), 1.22, z(d), 0, side * (Math.PI / 2)), 0.21, '#2b72b8', C.white);
   if (i) p.signs.face(0.3, 0.19, at(-HALF * widthAt(ROWS, 2.3) - 0.008, 2.3, z(11.76), 0, -Math.PI / 2), SIGN.fleet);
   else for (let k = 0; k < 7; k++) p.paint.box(0.012, 0.016, 0.42, C.strip, -HALF - 0.002, 1.04 + k * 0.045, z(2.75));
 }
@@ -198,13 +213,13 @@ export const firstFlash = (): THREE.Matrix4[] => [-SQUARE.s, SQUARE.s].map((s) =
 export const flash = (): THREE.Matrix4[] => [-0.58, 0.58].map((s) => NOSE.frame(s, 1.09, 0.05));
 
 /** For the light in its saloon. The room begins behind the nose, as one gets on beside the driver. */
-const LEAF = { pane: [1.0, 2.66], rim: 0.13 } as const;
+const LEAF = { pane: [1.24, 2.7], rim: 0.14 } as const; // one tall pane to a leaf, by the photographs
 export const ROOM: Inside = { ceiling: CEILING, wall: HALF - 0.04, lamp: 0.5, door: LEAF, entry: 0.35 };
 const made = new Map<Coat, Model>();
 function paint(C: Coat): Model {
   let m = made.get(C);
   if (m) return m;
-  const door = { sill: SILL + 0.02, head: HEAD, ...LEAF, hex: C.door, edge: C.rubber, inner: C.door };
+  const door = { sill: SILL + 0.02, head: HEAD, ...LEAF, hex: C.door, edge: C.rubber, inner: C.door, seal: C.rubber };
   made.set(C, m = model([finish(section(0, C), (z) => z < CAB - SECTIONS[0].centre, weathered, saloonOf(SL79, 0, ROOM)), finish(section(1, C), undefined, weathered, saloonOf(SL79, 1, ROOM))], bellows(SL79, ROWS, CEILING, { fold: '#4a5054', groove: '#15181a', floor: C.floor }, 11),
     [leaf(-1, ROWS, HALF, door), leaf(1, ROWS, HALF, door)], shell(DESK), weathered, DESK));
   return m;

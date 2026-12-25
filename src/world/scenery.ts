@@ -3,6 +3,7 @@ import { inside as fortress } from './areas/akershus/ground';
 import { built } from './land';
 import { canopyOf } from './greenery';
 import { inside, type Index2d } from './index2d';
+import { plainOf } from './plain';
 import { bilinear, type Cell, type Terrain } from './terrain';
 
 /** How far from the track the map has houses and trees: REACH in tools/world.mjs, and PLACES come on top. Beyond that the view is made up. */
@@ -32,6 +33,15 @@ export function streetEnds(roads: ChunkData['roads'], x0: number, z0: number, si
 }
 const within = (list: Area[], x: number, z: number) => list.some((a) => inside(x, z, a.p) && !a.o.some((o) => inside(x, z, o)));
 
+/** Whether a place lies less than `by` metres from a line. */
+function near(p: readonly number[], x: number, z: number, by: number): boolean {
+  for (let i = 2; i < p.length; i += 2) {
+    const ux = p[i] - p[i - 2], uz = p[i + 1] - p[i - 1], t = Math.max(0, Math.min(1, ((x - p[i - 2]) * ux + (z - p[i - 1]) * uz) / (ux * ux + uz * uz || 1)));
+    if (Math.hypot(p[i - 2] + ux * t - x, p[i - 1] + uz * t - z) < by) return true;
+  }
+  return false;
+}
+
 /**
  * Judges how built-up a place is from the mapped houses, and continues the town, gardens or woods beyond the mapped
  * strip so that the view does not end in bare ground. The houses it adds are not real, and none are near the track.
@@ -39,6 +49,7 @@ const within = (list: Area[], x: number, z: number) => list.some((a) => inside(x
 export class Scenery {
   private readonly distance = new Map<number, number>();
   private readonly bins = new WeakMap<Cell, Float32Array>();
+  private readonly beyond = new WeakMap<Cell, Float32Array>();
 
   constructor(net: NetworkData, private readonly terrain: Terrain) {
     const r = Math.ceil(FAR / RASTER);
@@ -70,26 +81,44 @@ export class Scenery {
     const { size } = this.terrain, n = Math.round(size / BIN), x0 = c.i * size, z0 = c.j * size;
     this.bins.set(c, out = new Float32Array(n * n));
     for (let b = 0, k = 0; b < n; b++) for (let a = 0; a < n; a++, k++) if (!c.data || this.toTrack(x0 + (a + 0.5) * BIN, z0 + (b + 0.5) * BIN) > REACH - 20) out[k] = -1;
-    for (const b of c.data?.buildings ?? []) {
+    this.weigh(c, c.data?.buildings ?? [], out);
+    return out;
+  }
+
+  /** The same where the lines are far and the town is filled in all the same (`plain`); -1 elsewhere. */
+  private outer(c: Cell): Float32Array {
+    let out = this.beyond.get(c);
+    if (out) return out;
+    const { size } = this.terrain, full = !!c.data?.plain;
+    this.beyond.set(c, out = this.mass(c).map((m) => (full && m < 0 ? 0 : -1)));
+    if (full) this.weigh(c, [...c.data!.buildings, ...plainOf(c.data, c.i * size, c.j * size).buildings], out);
+    return out;
+  }
+
+  private weigh(c: Cell, houses: ChunkData['buildings'], out: Float32Array): void {
+    const { size } = this.terrain, n = Math.round(size / BIN), x0 = c.i * size, z0 = c.j * size;
+    for (const b of houses) {
       const k = Math.min(n - 1, Math.max(0, Math.floor((b.p[1] - z0) / BIN))) * n + Math.min(n - 1, Math.max(0, Math.floor((b.p[0] - x0) / BIN)));
       if (out[k] < 0) continue;
       let area = 0;
       for (let i = 0, j = b.p.length - 2; i < b.p.length; j = i, i += 2) area += b.p[j] * b.p[i + 1] - b.p[i] * b.p[j + 1];
       out[k] += (Math.abs(area / 2) * Math.min(b.h, 22)) / BIN / BIN;
     }
-    return out;
   }
 
   /** Building mass around a cell's 50 m grid points, carried on outwards from the mapped strip. */
   density(c: Cell): Float32Array {
-    const { size } = this.terrain, n = Math.round(size / BIN), out = new Float32Array((n + 1) ** 2), near: { x: number; z: number; m: number }[] = [];
+    const { size } = this.terrain, n = Math.round(size / BIN), out = new Float32Array((n + 1) ** 2), near: { x: number; z: number; m: number; /** Away from the lines, where only what is there too asks for it. */ far?: true }[] = [];
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       const o = this.terrain.cells.get(`${c.i + a}_${c.j + b}`);
       if (o) this.mass(o).forEach((m, k) => { if (m >= 0) near.push({ x: (a * n + (k % n) + 0.5) * BIN, z: (b * n + Math.floor(k / n) + 0.5) * BIN, m }); });
+      if (o?.data?.plain) this.outer(o).forEach((m, k) => { if (m >= 0) near.push({ x: (a * n + (k % n) + 0.5) * BIN, z: (b * n + Math.floor(k / n) + 0.5) * BIN, m, far: true }); });
     }
     for (let b = 0, k = 0; b <= n; b++) for (let a = 0; a <= n; a++, k++) {
       let sum = 0, weight = 0;
+      const by = this.toTrack(c.i * size + a * BIN, c.j * size + b * BIN) <= REACH;
       for (const q of near) {
+        if (by && q.far) continue;
         const w = 1 / ((q.x - a * BIN) ** 2 + (q.z - b * BIN) ** 2 + 3600) - 1 / (size * size + 3600);
         if (w > 0) { sum += w * q.m; weight += w; }
       }
@@ -115,11 +144,11 @@ export class Scenery {
     const { size } = this.terrain, n = Math.round(size / BIN), x0 = c.i * size, z0 = c.j * size, density = this.density(c), areas = c.data?.areas ?? [];
     const buildings: ChunkData['buildings'] = [], trees: number[] = [], of = (...t: string[]): Area[] => areas.filter((a) => t.includes(a.t));
     const at = (x: number, z: number) => density[Math.round((z - z0) / BIN) * (n + 1) + Math.round((x - x0) / BIN)];
-    const water = [...(c.data?.sea ?? []).map((p) => ({ p, o: [] })), ...of('w')], open = of('s', 'p'), parks = of('g'), woods = of('f');
+    const yards = plainOf(c.data, x0, z0), water = [...(c.data?.sea ?? []).map((p) => ({ p, o: [] })), ...of('w')], open = [...of('s', 'p'), ...[...yards.asphalt, ...yards.stones].map((p) => ({ p, o: [] }))], parks = of('g'), woods = of('f');
 
     const taken: [number, number, number][] = [], L = 36;
     // Where the map stops, a street runs up to a house or a clump of trees instead of ending in the open.
-    for (const { x, z, dx, dz, w: wide } of c.data ? streetEnds(c.data.roads, x0, z0, size) : []) {
+    for (const { x, z, dx, dz, w: wide } of c.data && !c.data.plain ? streetEnds(c.data.roads, x0, z0, size) : []) {
       if (this.toTrack(x, z) < REACH - 60 || height(x, z) < 1.5 || fortress(x, z) || built(x, z)) continue;
       const m = at(Math.min(x, x0 + size - 1), Math.min(z, z0 + size - 1)), block = m > 1.6, w = block ? 12 + hash(x, z) * 3 : 6.5, d = block ? 6.5 : 4.5, px = x + dx * (d + 7), pz = z + dz * (d + 7);
       const spot = (a: number, b: number): [number, number] => [px + dx * b - dz * a, pz + dz * b + dx * a]; // a to the side, b onwards
@@ -132,7 +161,7 @@ export class Scenery {
         if (clear(a, b, 1)) trees.push(...spot(a, b));
       }
     }
-    for (let x = x0 + L / 2; x < x0 + size; x += L) for (let z = z0 + L / 2; z < z0 + size; z += L) {
+    if (!c.data?.plain) for (let x = x0 + L / 2; x < x0 + size; x += L) for (let z = z0 + L / 2; z < z0 + size; z += L) {
       const r = hash(x, z), q = hash(z, x), px = x + (r - 0.5) * 12, pz = z + (q - 0.5) * 12, m = at(x, z);
       if (this.toTrack(px, pz) < REACH + 25 || height(px, pz) < 1.5 || r > m / 1.6 || fortress(px, pz) || built(px, pz)) continue;
       const block = m > 2.6, w = block ? 13 + r * 3 : 4.5 + r * 2, d = block ? 8 + q * 3 : 4 + q, turn = (block ? 0 : Math.floor(q * 4) * 0.4) + hash(c.i, c.j) * 1.5;
@@ -142,7 +171,7 @@ export class Scenery {
       taken.push([px, pz, w + 3]);
     }
     const { known } = canopyOf(c.data, x0, z0, size); // beside the metro the real trees are known
-    const blocked = (x: number, z: number) => height(x, z) < 0.8 || index.road(x, z, 2.5) || index.building(x, z) || within(water, x, z) || within(open, x, z);
+    const blocked = (x: number, z: number) => height(x, z) < 0.8 || yards.tracks.some((p) => near(p, x, z, 4)) || index.road(x, z, 2.5) || index.building(x, z) || within(water, x, z) || within(open, x, z);
 
     const T = 15;
     for (let x = x0 + T / 2; x < x0 + size; x += T) for (let z = z0 + T / 2; z < z0 + size; z += T) {

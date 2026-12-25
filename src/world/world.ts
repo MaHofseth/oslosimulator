@@ -25,7 +25,7 @@ type GroundMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 /** The pictures on the ground are let go of once on the graphics card, as they are big; when the browser takes the card away and gives it back, they are gone. */
 const LOST = 'lost';
 interface Chunk {
-  key: string; group: THREE.Group; n: number; heights: Float32Array; streets: ChunkResult['streets']; bikes?: ChunkResult['bikes']; signals: SignalPost[]; solids: THREE.Object3D[];
+  key: string; group: THREE.Group; n: number; heights: Float32Array; streets: ChunkResult['streets']; /** Those and the ones without traffic. */ roads: ChunkResult['streets']; bikes?: ChunkResult['bikes']; signals: SignalPost[]; solids: THREE.Object3D[];
   /** Not yet in the scene. */
   waiting: number;
   /** The weather its ground was painted for, or LOST once the graphics card no longer has the picture. */
@@ -49,7 +49,7 @@ export const FINE = 1400, FAR_RES = 256;
 /** How far round a place ready() waits for chunks at most. */
 export const READY = 1700;
 /** Chunks let go of at most in one prune, every eighth picture: a jump across town at Very far is done within a second or so. */
-const DROPS = 12;
+const DROPS = 12, /** Milliseconds of a picture for it. */ DROPPING = 1.2;
 const BYTES_PER_FRAME = 1.5e6, IN_FLIGHT = 3;
 
 /** The streamed city: ground, houses, trees, and everything along the rails except platforms and depots. */
@@ -103,7 +103,7 @@ export class World {
   constructor(net: NetworkData, private readonly opts: { anisotropy: number; baseUrl: string }) {
     this.size = net.chunkSize;
     this.known = new Set(net.chunks);
-    const cutting = new Cutting(net), bank = new Bank(net); digging((x, z) => cutting.floor(x, z) ?? bank.floor(x, z)); // the floor of the metro's cuttings is the land there
+    const cutting = new Cutting(net), bank = new Bank(net); digging((x, z) => cutting.floor(x, z) ?? bank.floor(x, z), (x, z) => cutting.under(x, z)); // the floor of the metro's cuttings is the land there
     pave(net, (key) => this.chunks.get(key)?.streets); // the car roads at their own heights (street/bed.ts)
     walks.open(this.size, (key) => this.send({ type: 'walks', id: 0, key }));
     this.materials = new Materials(opts.anisotropy);
@@ -155,6 +155,8 @@ export class World {
 
   /** Streets in the chunk at a place; none while it is not loaded. Pieces overlap a little from chunk to chunk. */
   streets(x: number, z: number): ChunkResult['streets'] { return this.chunks.get(`${Math.floor(x / this.size)}_${Math.floor(z / this.size)}`)?.streets ?? NONE; }
+  /** And with them those of the town away from the lines, which have no traffic. */
+  roads(x: number, z: number): ChunkResult['streets'] { return this.chunks.get(`${Math.floor(x / this.size)}_${Math.floor(z / this.size)}`)?.roads ?? NONE; }
   /** Where bicycles stand in the chunk at a place. */
   bikes(x: number, z: number): ChunkResult['bikes'] { return this.chunks.get(`${Math.floor(x / this.size)}_${Math.floor(z / this.size)}`)?.bikes; }
 
@@ -263,7 +265,8 @@ export class World {
       o.frustumCulled = false;
       this.fresh.push(o);
     }
-    if (this.tick % 8 === 0) this.prune();
+    this.sweep();
+    if (this.tick % 4 === 0) this.prune();
     // Looking for what is missing goes through hundreds of squares, so not in every picture.
     if ((hurry > 1 || this.tick % 4 === 1) && this.asked.size < IN_FLIGHT && this.queue.length < 60) for (const [kind, key] of this.wanted(IN_FLIGHT - this.asked.size)) this.ask(kind, key, kind === 'tile' ? undefined : this.resOf(key));
   }
@@ -336,19 +339,19 @@ export class World {
   private prune(): void {
     const far = (key: string, size: number, range: number) => { const [i, j] = key.split('_').map(Number); return this.points().every((p) => this.away(i, j, size, p) > range); };
     // A few at a time, so that a smaller radius after a change of weather or draw distance costs no picture much.
-    let left = DROPS;
-    for (const key of [...this.chunks.keys()]) if (left > 0 && far(key, this.size, this.far.drop)) { this.dropChunk(key); left--; }
-    for (const key of this.tiles.keys()) if (far(key, TILE, SHARP_RANGE)) this.dropTile(key);
+    const until = performance.now() + DROPPING; let left = DROPS;
+    for (const key of [...this.chunks.keys()]) if (left > 0 && performance.now() < until && far(key, this.size, this.far.drop)) { this.dropChunk(key); left--; }
+    for (const key of this.tiles.keys()) if (performance.now() < until && far(key, TILE, SHARP_RANGE)) this.dropTile(key);
   }
 
   private receive(r: Result): void {
     if (r.kind === 'walks') return walks.add(r.key, r.walks);
     if (r.kind === 'error' && !r.id) return walks.add(r.key);
-    const res = this.asked.get(r.id)?.res ?? COARSE;
+    const was = this.asked.get(r.id), res = was?.res ?? COARSE;
     this.asked.delete(r.id);
     if (r.kind === 'error') {
       console.warn(`World: ${r.message}`);
-      this.failed.set((this.known.has(r.key) ? 'chunk' : 'tile') + r.key, performance.now() + 20000); // try again later
+      this.failed.set((was?.kind ?? 'chunk') + r.key, performance.now() + 20000); // try again later
       return;
     }
     if (r.kind === 'chunk') { if (this.chunks.has(r.key)) r.texture.close(); else this.addChunk(r, res); return; }
@@ -380,7 +383,7 @@ export class World {
     group.position.set(i * this.size, 0, j * this.size);
     // Sharp tiles share the chunk's exact triangles; the offset makes them win cleanly.
     const ground: GroundMesh = new THREE.Mesh(geometry(r.ground), street(paved({ map: this.texture(r.texture), roughness: 1, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 })));
-    const c: Chunk = { key: r.key, group, n: r.n, heights: r.heights, streets: r.streets, bikes: r.bikes, signals: r.signals, solids: [], waiting: 0, ground, weather: r.weather, res };
+    const c: Chunk = { key: r.key, group, n: r.n, heights: r.heights, streets: r.streets, roads: r.quiet?.length ? [...r.streets, ...r.quiet] : r.streets, bikes: r.bikes, signals: r.signals, solids: [], waiting: 0, ground, weather: r.weather, res };
     this.chunks.set(r.key, c);
     walks.add(r.key, r.walks); lamps.set(r.key, r.lamps);
     if (r.nooks) nookMap.set(r.key, i * this.size, j * this.size, r.nooks, (u, v) => bilinear(r.heights, r.n, this.size, u, v));
@@ -429,16 +432,23 @@ export class World {
     } });
   }
 
+  /** What is out of the picture for good, and still has to be cleared from the graphics card. */
+  private readonly litter: THREE.Object3D[] = [];
+  /** A few at a time: a whole square at once held the picture up when driving fast. */
+  private sweep(): void {
+    for (const until = performance.now() + 0.6; this.litter.length && performance.now() < until;) {
+      const o = this.litter.pop()!;
+      if (o instanceof THREE.InstancedMesh) o.dispose(); // the tree shape itself is shared
+      else (o as THREE.Mesh).geometry.dispose();
+    }
+  }
   private dropChunk(key: string): void {
     const c = this.chunks.get(key)!;
     this.chunks.delete(key); lamps.drop(key); nookMap.drop(key);
     const left = this.queue.filter((q) => q.chunk === c);
     for (const q of left) q.show(); // adds it, so that the loop below can dispose of it
     for (const q of left) this.queue.splice(this.queue.indexOf(q), 1);
-    for (const o of [...c.group.children]) {
-      if (o instanceof THREE.InstancedMesh) o.dispose(); // the tree shape itself is shared
-      else (o as THREE.Mesh).geometry.dispose();
-    }
+    this.litter.push(...c.group.children);
     c.ground.material.map?.dispose(); c.ground.material.dispose();
     c.group.removeFromParent();
     for (const s of c.solids) { const k = this.solids.indexOf(s); if (k >= 0) this.solids.splice(k, 1); }

@@ -1,8 +1,11 @@
 import { Kind, lamps } from '../../shade/lamps';
 import * as THREE from 'three';
 import * as A from './atlas';
+import { mast } from '../areas/steast/canopy';
 import { hut, shed } from './hut';
 import { EDGE, hash, random, surface, type Frame, type Item, type Platform } from './layout';
+import { lamp as shade } from '../areas/stwest/platform';
+import { shades } from './station';
 import { ascents, backFence, canopy, nameBoard, roundel } from './stationwork';
 import { floor, railing, SHORT, type Design, type Floor } from './special';
 
@@ -206,6 +209,8 @@ export function buildPlatform(p: Platform, a: Area, atlas: A.Atlas): void {
         break;
       }
       case 'lamp': {
+        if (p.ways && shades(p.site.name)) { shade(at); break; }
+        if (p.ways && mast(at)) break;
         const top = p.design?.lamp ?? 5, color = p.design ? STEEL : GREY;
         s.post(i, r, 0, top, p.design ? 0.08 : 0.055, color); s.box(i, r - 0.35, top, 0, 0.8, 0.06, 0.07, color, 1); s.box(i, r - 0.75, top - 0.02, 0, 0.45, 0.08, 0.2, color, 1); s.box(i, r - 0.75, top - 0.07, 0, 0.36, 0.02, 0.14, '#fff6dc');
         break;

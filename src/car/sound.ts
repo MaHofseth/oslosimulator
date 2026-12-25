@@ -1,6 +1,7 @@
 /** The fagleder's van as it sounds: engine, turbo, tyres, wind, skids and horn. Synthesised; what is heard follows engine.ts. */
 import type { Weather } from '../sim/tram';
 import { Engine, IDLE_RPM, TOP_RPM, type Drive } from './engine';
+import { glide } from '../sound/glide';
 
 export interface CarHeard extends Drive {
   /** Up and down, m/s, for thumps over kerbs. */ vy: number;
@@ -83,7 +84,7 @@ export class CarSound {
     this.last = t;
     const before = engine.load;
     for (let left = dt; left > 1e-6; left -= 0.02) engine.step(Math.min(0.02, left), car);
-    const to = (p: AudioParam, v: number, soon = 0.05) => p.setTargetAtTime(v, t, soon);
+    const to = (p: AudioParam, v: number, soon = 0.05) => glide(p, v, t, soon);
 
     const { rpm, load, turbo } = engine, cranking = engine.crank > 0;
     const revs = Math.max(0, Math.min(1, (rpm - IDLE_RPM) / (TOP_RPM - IDLE_RPM))), v = Math.abs(car.v), speed = Math.min(1, v / 30);

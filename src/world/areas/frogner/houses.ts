@@ -46,7 +46,7 @@ export const HOMES: readonly Home[] = [
   { id: 88639604, floors: 4, css: '#e6cfa6', trim: '#e2d8c4', buff: true, stripe: '#dfd3bb', band: '#5b2d28', storey: 3.5, balcony: { every: 6, from: 1 }, signs: ['RESTAURANT', 'FRISØR'], show: ['cafe', 'fashion'], awning: '#4c5350' }, // 1B (P)
   { id: 88639590, floors: 4, css: '#e6d8a8', trim: '#f0e6c4', base: '#dccf9f', storey: 3.5, pane: 'dark' }, // 3 (P)
   { id: 134563624, floors: 4, css: '#d4b98e', trim: '#eadfc9', buff: true, base: '#c2b193', storey: 3.5, slate: SLATE, dormer: 2, corner: 'balcony', balcony: { every: 5, from: 2 } }, // Drammensveien 42 (G)
-  { id: 88639599, floors: 6, css: '#c49a88', trim: '#d8ccb6', wall: 'brick', modern: true, base: '#d3c6af', storey: 3.6, shop: 5.6, bay: 2.7, pane: 'white' }, // Sommerro, once Oslo Lysverker (P)
+  { id: 88639599, floors: 5, css: '#a4938b', trim: '#d6cbb4', wall: 'brick', modern: true, base: '#d6cbb4', storey: 3.2, shop: 5.6 }, // Sommerro: a model of its own (sommerro.ts), and its height here for the houses beside it (P)
   { id: 253145762, floors: 2, css: '#a9a69d', trim: '#b7b4ab', modern: true, grid: true, front: '#57554f', band: '#8f8b82', storey: 3.3, bay: 2.2, pane: 'slab', signs: ['GALLERI', 'BOKHANDEL'], show: ['slab', 'books'] }, // Indekshuset (P)
   { id: 1040016659, floors: 2, css: '#a9a69d', trim: '#b7b4ab', modern: true, grid: true, front: '#57554f', band: '#8f8b82', storey: 3.3, bay: 2.2, pane: 'slab', signs: ['RENSERI'], show: ['slab'] }, // (P)
   { id: 669285220, floors: 1, css: '#a9a69d', trim: '#b7b4ab', modern: true, grid: true, front: '#57554f', band: '#8f8b82', storey: 3.3, bay: 2.2, pane: 'slab', signs: ['KAFÉ', 'INTERIØR', 'APOTEK'], show: ['cafe', 'fashion', 'dim'] }, // (P)

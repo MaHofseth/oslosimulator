@@ -36,6 +36,18 @@ export interface Place { survey: Survey; site: Site; cuts: readonly Cut[]; deck:
 
 /** Kartverket's land is used within so many metres of a bridge's deck, and the map's from so far on, between them some of each. */
 const NEAR = 16, FAR = 34;
+/**
+ * And as near as that to these streets, by the bridge whose middle is at `at`. Within `half` metres of them the land is Kartverket's as it is, with no
+ * bank from the track on it: Østensjøveien at Bryn comes off its own bridge right beside the metro's, with a wall between them.
+ */
+const ALSO: readonly { at: readonly [number, number]; half: number; line: readonly (readonly [number, number])[] }[] = [
+  { at: [4941.57, 1178.05], half: 7, line: [[4969, 1184], [4972, 1189], [4977, 1195], [4981, 1202], [4987, 1207], [4993, 1212]] },
+];
+/** Metres from a line of points. */
+const beside = (l: readonly (readonly [number, number])[], x: number, z: number): number => {
+  let d = Infinity; for (let i = 1; i < l.length; i++) { const [ax, az] = l[i - 1], ux = l[i][0] - ax, uz = l[i][1] - az, t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz))); d = Math.min(d, Math.hypot(ax + ux * t - x, az + uz * t - z)); }
+  return d;
+};
 /** Metres from the nearest of some points, and the height of that point. */
 const reach = (l: readonly P[], x: number, z: number): number => nearest(l, x, z)?.d ?? Infinity;
 
@@ -66,9 +78,13 @@ function floorOf(way: Way, span: readonly P[], lorry = false, near = NEAR): Spot
 /** Kartverket's land near the bridge, going over into the map's further off, whatever the map has there. */
 class Bank extends Site {
   private readonly heights: Float32Array;
+  private readonly also: (typeof ALSO)[number] | undefined;
+  /** Kartverket's heights, before the track's bank. */
+  private readonly bare: Float32Array;
   constructor(s: Survey, heights: readonly number[], cuts: readonly Cut[], private readonly span: readonly P[], /** Of this bridge only. */ private readonly own: readonly P[], private readonly rails: readonly P[]) {
     super(s.x0, s.z0, s.nx, heights.map((y) => Math.round((y - 100) * 100)).join(' '), cuts);
-    this.heights = Float32Array.from(heights); this.cols = s.nx;
+    this.heights = Float32Array.from(heights); this.cols = s.nx; this.also = ALSO.find((o) => Math.hypot(o.at[0] - s.at[0], o.at[1] - s.at[1]) < 1);
+    this.bare = this.also ? Float32Array.from(s.ground.trim().split(/\s+/), (v) => 100 + Number(v) / 100) : this.heights;
   }
   private readonly cols: number;
   /** By the track on its bank the land keeps to the rails, wherever it goes over into the map's, whose points are too far apart for two tracks at heights of their own (Tvetenveien). */
@@ -77,10 +93,10 @@ class Bank extends Site {
     const out = Math.max(0, r.d - 2.6) * 0.8; const low = Math.min(h, r.y - 0.03 + out); return reach(this.own, x, z) < 3.8 ? low : Math.max(low, r.y - 0.03 - out);
   }
   private shape(x: number, z: number, coarse: number): number {
-    const b = this.box, edge = Math.min(x - b[0], b[2] - x, z - b[1], b[3] - z) / 10;
-    const w = Math.max(0, Math.min(1, edge, (FAR - reach(this.span, x, z)) / (FAR - NEAR)));
+    const b = this.box, edge = Math.min(x - b[0], b[2] - x, z - b[1], b[3] - z) / 10, street = this.also ? beside(this.also.line, x, z) : Infinity;
+    const w = Math.max(0, Math.min(1, edge, (FAR - Math.min(reach(this.span, x, z), street)) / (FAR - NEAR)));
     if (w <= 0) return coarse;
-    const { heights: g, cols: nx } = this, nz = g.length / nx, fx = Math.max(0, Math.min(nx - 1.001, (x - b[0]) / FINE_STEP)), fz = Math.max(0, Math.min(nz - 1.001, (z - b[1]) / FINE_STEP));
+    const { cols: nx } = this, g = this.also && street < this.also.half ? this.bare : this.heights, nz = g.length / nx, fx = Math.max(0, Math.min(nx - 1.001, (x - b[0]) / FINE_STEP)), fz = Math.max(0, Math.min(nz - 1.001, (z - b[1]) / FINE_STEP));
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * nx + i, h = (g[k] * (1 - u) + g[k + 1] * u) * (1 - v) + (g[k + nx] * (1 - u) + g[k + nx + 1] * u) * v;
     return coarse + (h - coarse) * w;
   }

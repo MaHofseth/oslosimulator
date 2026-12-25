@@ -1,8 +1,10 @@
 // The city around the tracks, cut into 500 m chunks.
 import { tileOf } from './geo.mjs';
+import { ROADS } from './bogstad.mjs';
 import { thin } from './greenery.mjs';
 import { area, inside, underground } from './osm.mjs';
 import { LINKS, PLACES, along, wallColour } from './places.mjs';
+import { writeFileSync } from 'node:fs';
 import { WIDTH, aside, middles } from './widths.mjs';
 import { bedSpots, clearRails, gentleStreets, liftRails, noPeaks, carRoads, lifts, profiles, refit } from './roadbed.mjs';
 
@@ -13,6 +15,7 @@ const FLAT = 16, BLEND = 45; // terrain is at rail level within FLAT metres, unt
 const NARROW = 5.5; // streets below this say so, as they would be taken for drives
 const SUNK = 0.35; // the ground inside a depot site lies this far below the rails
 const BED = 0.02; // and beside the metro's, which lie on ballast
+const LID = 7; // the top of the tunnels' tube over their rails (LID in src/world/tracks.ts), and a little
 const COVER = 7.7; // the least ground over the rails of the metro's tunnels, which their tube's lid stays under
 const SHOULDER = 0.08; // how steeply that ground falls off beside the tube where a street goes over it
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -20,30 +23,36 @@ const flat = (pts) => pts.flatMap(([x, z]) => [r1(x), r1(z)]);
 
 /** Kartverket's 50 m grid, with gaps filled from the nearest known heights. */
 export function heightGrid({ x0, z0, step, nx, nz, grid, track = [] }) {
-  const known = grid.map((v) => v != null), full = grid.map((v) => v ?? 0);
-  let edge = [];
-  const seen = [...known];
-  known.forEach((k, i) => { if (k) edge.push(i); });
-  while (edge.length) { // grow outwards ring by ring
-    const next = new Map();
-    for (const i of edge) {
-      const x = i % nx, z = (i - x) / nx;
-      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const p = x + a, q = z + b, j = q * nx + p;
-        if (p < 0 || q < 0 || p >= nx || q >= nz || seen[j]) continue;
-        const s = next.get(j) ?? [0, 0];
-        s[0] += full[i]; s[1]++; next.set(j, s);
+  const grown = (grid) => {
+    const known = grid.map((v) => v != null), full = grid.map((v) => v ?? 0);
+    let edge = [];
+    const seen = [...known];
+    known.forEach((k, i) => { if (k) edge.push(i); });
+    while (edge.length) { // grow outwards ring by ring
+      const next = new Map();
+      for (const i of edge) {
+        const x = i % nx, z = (i - x) / nx;
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const p = x + a, q = z + b, j = q * nx + p;
+          if (p < 0 || q < 0 || p >= nx || q >= nz || seen[j]) continue;
+          const s = next.get(j) ?? [0, 0];
+          s[0] += full[i]; s[1]++; next.set(j, s);
+        }
       }
+      for (const [j, [sum, n]] of next) { full[j] = sum / n; seen[j] = true; }
+      edge = [...next.keys()];
     }
-    for (const [j, [sum, n]] of next) { full[j] = sum / n; seen[j] = true; }
-    edge = [...next.keys()];
-  }
+    return { known, full };
+  };
+  let { known, full } = grown(grid);
   const cell = (x, z) => {
     const fx = Math.max(0, Math.min(nx - 1.001, (x - x0) / step)), fz = Math.max(0, Math.min(nz - 1.001, (z - z0) / step));
     return [Math.floor(fx), Math.floor(fz), fx % 1, fz % 1];
   };
   return {
     track,
+    /** From now on a grid that knows more; what was filled in stays as it was where `keep` says so. */
+    learn(more, keep = () => false) { const had = full; ({ known, full } = grown(more.map((v, i) => (v != null && grid[i] == null && keep(x0 + (i % nx) * step, z0 + Math.floor(i / nx) * step) ? had[i] : v)))); },
     at(x, z) { const [a, b, u, v] = cell(x, z), i = b * nx + a; return (full[i] * (1 - u) + full[i + 1] * u) * (1 - v) + (full[i + nx] * (1 - u) + full[i + nx + 1] * u) * v; },
     covered(x, z) { const [a, b] = cell(x, z), i = b * nx + a; return known[i] && known[i + 1] && known[i + nx] && known[i + nx + 1]; },
   };
@@ -170,10 +179,10 @@ const HEIGHTS = { 621094377: 29, 621094376: 29, 1255962939: 5, 1030903481: 4.4, 
 /** Height of a building over the ground: as mapped, else from its storeys, else guessed from its size. */
 export const heightOf = ({ id, tags: t }, size) => { const levels = parseFloat(t['building:levels']); return HEIGHTS[id] ?? (parseFloat(t.height) || (levels ? levels * 3.3 + 1.2 : size < 60 ? 3 : size < 180 ? 7 : 15)); };
 
-/** What a list of houses (storo.mjs and its like) says of a front, see `buildings` in src/map.ts: tags f, g, gc, r, rs, rc and b with `x:` before them. */
-const fine = (t) => Object.fromEntries(['f', 'g', 'r', 'rs', 'gc', 'rc', 'b', 't'].filter((k) => t[`x:${k}`]).map((k) => { const v = t[`x:${k}`]; return [k, k === 't' ? JSON.parse(v) : k === 'b' ? v.split(',').map((q) => (q[0] === '#' ? q : +q)) : /c$/.test(k) ? v : +v]; }));
+/** What a list of houses (storo.mjs and its like) says of a front, see `buildings` in src/map.ts: tags f, g, gc, r, rs, rc, y, b, t and s with `x:` before them. */
+const fine = (t) => Object.fromEntries(['f', 'g', 'r', 'rs', 'gc', 'rc', 'y', 'b', 't', 's'].filter((k) => t[`x:${k}`]).map((k) => { const v = t[`x:${k}`]; return [k, k === 't' || k === 's' ? JSON.parse(v) : k === 'b' ? v.split(',').map((q) => (q[0] === '#' ? q : +q)) : /c$/.test(k) ? v : +v]; }));
 
-export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heights, skip, yards, cellars = [], low = new Set(), ways = new Map(), houses = [] }) {
+export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heights, skip, yards, cellars = [], low = new Set(), ways = new Map(), houses = [], city, more = [], roadHeights }) {
   const { line, polygons, closed } = geo, notes = [];
   // Distance to the track on a 10 m raster: good enough to decide what belongs to the world.
   const samples = [];
@@ -246,6 +255,8 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
   }
   const bare = new Set([...deep].filter((k) => !reached.has(k))); // only the ground over a tunnel, for the tunnel to be drawn in
   for (const k of bare) reached.add(k);
+  for (const k of more) reached.add(k); // CITY: filled all over, see tools/city.mjs. What is there already stays as it is
+  city = city && new Set([...city].filter((k) => reached.has(k)));
   const coast = coastline(index, geo), chunks = new Map(), wetRings = new Map();
   for (const k of [...reached].sort()) {
     const [i, j] = k.split('_').map(Number), x = i * SIZE, z = j * SIZE;
@@ -357,9 +368,33 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
     const finer = (x, z) => { if ((heights.near?.(x, z)?.w ?? 0) > 0) return 1; for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) for (const o of rails.get(cell20(x + a * 20, z + b * 20)) ?? []) if (edges[o.e].third && Math.hypot(o.x - x, o.z - z) < BLEND) return 1; return 0; };
     const over = (x, z) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of cuts.get(cell20(x + a * 20, z + b * 20)) ?? []) if (Math.hypot(o.x - x, o.z - z) < 12) return true; return false; }; // over the cutting
     const rail = (x, z) => { let d = Infinity, y; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of rails.get(cell20(x + a * 20, z + b * 20)) ?? []) { const r = Math.hypot(o.x - x, o.z - z); if (r < d) { d = r; y = o.y - o.bed; } } return { d, y }; };
+    // The road to Bogstad lies at the height Kartverket measured along the middle of it (tools/bogstad.mjs).
     // By the roads over the metro the game draws Kartverket's land itself, not the ramp down to the rails that this grid has there: the roads are laid on that, or they bend where the two meet.
-    const real = (x, z) => { const h = on(x, z), q = heights.drawn?.(x, z); return q ? h + (q.h - h) * q.e : h; };
-    const roads = carRoads({ index, geo, ways, low, near: (e, pts) => closestAlong(pts) <= REACH || LINKS.has(e.id) }), laid = profiles(roads, real, rail, over), beds = bedSpots(laid, rail, on, finer);
+    const land = (x, z) => { const h = on(x, z), q = heights.drawn?.(x, z); return q ? h + (q.h - h) * q.e : h; };
+    // A road lies where it really lies: at Kartverket's own height along it (tools/roadheights.mjs), not at that of this grid, which is
+    // coarse, and pulled down to the rails for 45 m round them, so that streets beside the metro and over the mouths of its tunnels dipped
+    // by metres. Only at the trams' rails, which it shares the street with, does it follow them, and never does it lie under a tunnel's lid.
+    const lids = new Map(); for (const s of samples) if (edges[s.e].third && edges[s.e].tunnel && !own(edges[s.e], s.k, 0)) { const c = cell20(s.x, s.z); if (!lids.has(c)) lids.set(c, []); lids.get(c).push(s); }
+    const spans = new Map(); for (const s of samples) if (edges[s.e].third && edges[s.e].bridge) { const c = cell20(s.x, s.z); if (!spans.has(c)) spans.set(c, []); spans.get(c).push(s); }
+    const near = (m, x, z, r, ok = () => true) => { let d = Infinity, at; for (let a = -Math.ceil(r / 20); a <= Math.ceil(r / 20); a++) for (let b = -Math.ceil(r / 20); b <= Math.ceil(r / 20); b++) for (const o of m.get(cell20(x + a * 20, z + b * 20)) ?? []) if (ok(o)) { const q = Math.hypot(o.x - x, o.z - z); if (q < d) { d = q; at = o; } } return { d, at }; };
+    const real = (x, z) => {
+      const m = heights.road?.(x, z); if (m !== undefined) return m; // measured along the road itself (tools/bogstad.mjs)
+      const t = roadHeights?.at(x, z); if (t === undefined) return land(x, z);
+      const span = near(spans, x, z, 7); if (span.d < 7 && t > span.at.y - 4) return undefined; // under a bridge of the metro the survey has the bank on either side: the road runs straight on
+      // It follows the rails where it lies about level with them, or where they share the street; a street up on a wall beside them, or down below it, keeps its own height.
+      const by = (o, from, to) => {
+        if (!o.at) return 1;
+        const w = Math.max(0, Math.min(1, (o.d - from) / (to - from))), most = 3.2 - 2 * Math.max(0, Math.min(1, (o.d - 4.7) / 3.3));
+        return 1 - (1 - w) * Math.max(0, Math.min(1, (most + 0.4 - Math.abs(t - o.at.y + (o.at.bed ?? 0))) / 0.8));
+      };
+      const w = Math.min(by(near(opens, x, z, 12, (o) => !edges[o.e].third), 4, 12), by(near(rails, x, z, 12, (o) => edges[o.e].third), 3, 12));
+      const h = w < 1 ? land(x, z) * (1 - w) + t * w : t, lid = near(lids, x, z, 5);
+      return lid.d < 5 ? Math.max(h, lid.at.y + LID) : h;
+    };
+    const roads = carRoads({ index, geo, ways, low, near: (e, pts) => ROADS.has(e.id) || (!e.fresh && (closestAlong(pts) <= REACH || LINKS.has(e.id))) || !!city && pts.some(([x, z]) => city.has(`${Math.floor(x / SIZE)}_${Math.floor(z / SIZE)}`)) }); // CITY: the land follows the streets that are only painted on it too
+    if (process.env.ROAD_LINES) writeFileSync(process.env.ROAD_LINES, JSON.stringify(roads.map((r) => ({ id: r.id, p: r.pts.map((q) => q.map((v) => Math.round(v * 10) / 10)) })))); // for tools/roadheights.mjs
+    if (roadHeights) for (const r of roads) roadHeights.add(r.id, r.pts);
+    const laid = profiles(roads, real, rail, over, (id) => !!roadHeights?.has(id)), beds = bedSpots(laid, rail, on, finer);
     lift = lifts(laid);
     // Nor do they move the land heaped over the metro's tunnels.
     const heaped = new Set(); for (const [x, z, , least] of spots) if (least) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) heaped.add(key(Math.floor(x / G) + a, Math.floor(z / G) + b));
@@ -418,6 +453,8 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
   };
   // EAST: a tunnel's mouth in the wall of the house over it (Trosterud senter, src/world/metro/lids.ts) is not track that runs through it.
   const portal = (s) => { const e = edges[s.e], end = s.k === 0 ? 'a' : s.k === e.xz.length - 1 ? 'b' : undefined; return !!end && !!e.next?.[end]?.some((l) => edges[l.edge].tunnel); };
+  // What is beyond the reach of tracks and places goes to tools/city.mjs, in the chunks that are to be filled all over.
+  const at0 = ([[x, z]]) => `${Math.floor(r1(x) / SIZE)}_${Math.floor(r1(z) / SIZE)}`, beyond = (h) => { const k = at0(h.outer); if (city.has(k)) (chunks.get(k).far ??= { houses: [], roads: [] }).houses.push(h); };
   const areas = [];
   let through = 0, total = 0;
   for (const e of index.values()) {
@@ -427,7 +464,7 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
     if (e.type === 'node') {
       if (t.natural !== 'tree') continue;
       const [x, z] = geo.pos(e.id);
-      if (dist([x, z]) > REACH) continue;
+      if (dist([x, z]) > REACH && !city?.has(`${Math.floor(x / SIZE)}_${Math.floor(z / SIZE)}`)) continue;
       let d = Infinity;
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const s of tiles.get(key(Math.floor(x / 20) + a, Math.floor(z / 20) + b)) ?? []) d = Math.min(d, Math.hypot(s.x - x, s.z - z));
       if (d > 2.6) chunks.get(`${Math.floor(x / SIZE)}_${Math.floor(z / SIZE)}`)?.trees.push(r1(x), r1(z));
@@ -435,7 +472,8 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
     }
     if (t.building && t.building !== 'no' && t.building !== 'roof' && !t.indoor && !(t.building === 'corridor' && t['building:min_level']) && !skip.has(e.id)) for (const { outer, holes } of polygons(e)) {
       const size = area(outer);
-      if (size < 12 || closest(outer) > REACH) continue;
+      if (size < 12) continue;
+      if (e.fresh || closest(outer) > REACH || (city?.has(at0(outer)) && bare.has(at0(outer)))) { if (city) beyond({ e, outer, holes, size, h: heightOf(e, size) }); continue; }
       if (trackIn(outer) && !holes.length) { through++; notes.push(`building ${e.type} ${e.id} left out: a track runs through it`); continue; }
       const h = heightOf(e, size);
       const office = /office|commercial|retail|civic|public|hotel|government|university|train_station/.test(t.building) || !!t.office;
@@ -451,10 +489,13 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
       const lane = ways.get(e.id), w = lane?.w ?? (parseFloat(t.width) || WIDTH[t.highway.replace('_link', '')]), pts = lane ? aside(line(e), lane) : line(e), crossing = t.footway === 'crossing';
       const road = crossing ? t['crossing:markings'] !== 'no' && pts.some((p) => toTrack(p) < 60 || read(main, p) < 60) && { t: 'x', w: 3, ...(/^(unmarked|informal|no)$/.test(t.crossing) && !t['crossing:markings'] && t.crossing_ref !== 'zebra' && { u: 1 }) }
         : w && { t: /footway|path|cycleway|steps|pedestrian/.test(t.highway) ? 'f' : 'r', w, ...(lane && w < NARROW && { k: 1 }), ...(lane && middles(lane) && { l: middles(lane) }), ...(lane && /^(sett|cobblestone|unhewn_cobblestone)/.test(t.surface ?? '') && { q: 1 }) };
-      if (road && pts.length > 1 && (closestAlong(pts) <= REACH || LINKS.has(e.id))) into(pts, 15, (c, box) => { const way = road.t !== 'r' ? 0 : t.oneway === '-1' ? -1 : t.oneway === 'yes' || t.junction === 'roundabout' || t.junction === 'circular' ? 1 : 0;
+      const near = ROADS.has(e.id) || (!e.fresh && (closestAlong(pts) <= REACH || LINKS.has(e.id)));
+      if (city && !near && !crossing && t.footway !== 'sidewalk' && road && pts.length > 1) into(pts, 15, (c, box) => { for (const p of clipLine(pts, ...box)) (c.far ??= { houses: [], roads: [] }).roads.push({ e, t: road.t, w, p }); });
+      if (road && pts.length > 1 && near) into(pts, 15, (c, box) => { const way = road.t !== 'r' ? 0 : t.oneway === '-1' ? -1 : t.oneway === 'yes' || t.junction === 'roundabout' || t.junction === 'circular' ? 1 : 0;
         for (const p of clipLine(pts, ...box)) { const f = flat(way < 0 ? [...p].reverse() : p), h = road.t === 'r' ? lift(e.id, f) : undefined; c.roads.push({ ...road, p: f, ...(way && { o: 1 }), ...(h && { h }) }); } });
     }
     const kind = t.natural === 'water' ? 'w'
+      : t.golf === 'green' ? 'e' : t.golf === 'rough' ? 'm' : t.golf === 'bunker' ? 's' // Bogstad golfbane
       : /^(park|garden)$/.test(t.leisure) || /^(grass|cemetery|flowerbed|village_green|meadow)$/.test(t.landuse) ? 'g'
       : /^(wood|scrub)$/.test(t.natural) || t.landuse === 'forest' ? 'f'
       : t.leisure === 'pitch' || t.leisure === 'playground' ? 's'
@@ -492,5 +533,6 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
   // How well does the 10 m grid follow the rails?
   const gaps = open.filter((s) => !s.cut && !s.bank && !(edges[s.e].depot && sunk(s.x, s.z))).map((s) => height(s.x, s.z) - s.y + s.bed).sort((a, b) => a - b);
   notes.push(`${total} buildings, ${through} left out; ground against rail: ${gaps[0].toFixed(2)} to ${gaps.at(-1).toFixed(2)} m, 1 % ${gaps[Math.floor(gaps.length * 0.01)].toFixed(2)}, 99 % ${gaps[Math.floor(gaps.length * 0.99)].toFixed(2)}`);
+  if (city) for (const [k, c] of chunks) if (!city.has(k)) delete c.far;
   return { chunks, bare, chunkSize: SIZE, notes, height, groundUnder: (ring) => Math.min(...ring.map(([x, z]) => height(x, z))) };
 }

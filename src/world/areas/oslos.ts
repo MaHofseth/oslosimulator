@@ -16,6 +16,7 @@ import { concourse, fittings, paving, roofs, stairs } from './oslos/platform';
 import { COLUMNS, MASSES, SOUTH, block, galleri, posthuset, station } from './oslos/station';
 import { buffers, cuttings, overStreet, overhead, portalsOfTunnels, tracks, type Piece } from './oslos/track';
 import { PARKED, Runner, parked } from './oslos/trains';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 950, rain: 500, snow: 350 }, MIDDLE = [1850, 1150] as const, SIZE = 640, MADE = 150;
 /** Work for one frame in milliseconds: a little while it is all still far away, more once it is close. */
@@ -163,7 +164,7 @@ export class OsloS implements Area {
     this.group.visible = away < afar(this.sight);
     if (away > afar(this.sight) + MADE) return;
     if (!this.started) void this.start();
-    if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
+    if (this.work) this.toil(share(away < NEAR ? NEAR_WORK : FAR_WORK));
     for (const p of this.parts) p.mesh.visible = Math.hypot(camera.x - p.at.x, camera.y - p.at.y, camera.z - p.at.z) - p.r < Math.min(p.sight, afar(this.sight));
     this.glow.opacity = dark.value * 0.5; if (this.shine && dark.value < 0.05) this.shine.visible = false;
     if (this.group.visible) this.runner?.update(dt);

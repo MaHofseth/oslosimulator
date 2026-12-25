@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { mirrorPicture, reflection } from '../reflection';
 
 const W = 224, H = 320, FAR = 110;
 
 /** The two door mirrors, drawn in turn, one a frame. */
 export class CarMirrors {
-  private readonly target = new THREE.WebGLRenderTarget(W * 2, H, { type: THREE.HalfFloatType });
-  readonly material = new THREE.MeshBasicMaterial({ map: this.target.texture, fog: false });
+  private readonly target = mirrorPicture(W * 2, H);
+  readonly material = reflection(this.target);
   private readonly cameras: THREE.PerspectiveCamera[];
   private readonly clear = new THREE.Color();
   private next = 0;

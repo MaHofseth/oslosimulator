@@ -223,11 +223,11 @@ describe('the metro', () => {
     for (const l of facing) expect(signals.filter((s) => s.approach.edge === l.edge && s.approach.dir === l.dir).length, `${l.edge}`).toBe(led.includes(l) ? 0 : 1);
   });
 
-  it('has platforms as high as the train floor, or those of the scenery at Majorstuen, Storo and Forskningsparken', () => {
+  it('has platforms as high as the train floor, or those of the scenery at Majorstuen, Storo, Forskningsparken and Røa', () => {
     const platforms = layout(net);
     for (const s of stations) {
       expect(s.to - s.from, s.name).toBeGreaterThan(50);
-      if (s.own) { expect(['Majorstuen', 'Storo', 'Forskningsparken']).toContain(s.name); continue; }
+      if (s.own) { expect(['Majorstuen', 'Storo', 'Forskningsparken', 'Røa']).toContain(s.name); continue; }
       const p = platforms.find((q) => q.site === s)!;
       expect(p, s.name).toBeDefined();
       expect(p.length).toBeGreaterThan(50);

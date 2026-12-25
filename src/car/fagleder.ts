@@ -53,7 +53,7 @@ export class Fagleder implements VanView {
   /** Back on the very nearest street, whatever runs there, or on the tracks if there is none. */
   recover(to: Spot = this): void {
     this.around.gather(to, 'now');
-    const at = nearestStreet((x, z) => this.city.streets(x, z), to, (at) => this.level(at.x, at.z, at)) ?? this.track(to);
+    const at = nearestStreet((x, z) => (this.city.roads ? this.city.roads(x, z) : this.city.streets(x, z)), to, (at) => this.level(at.x, at.z, at)) ?? this.track(to);
     // Along the street until nothing is in the way.
     const clear = (x: number, z: number, y: number) => HULL.at.every((f) => !this.ground.touch(x + at.dx * f, z + at.dz * f, HULL.r + 0.15, y + 0.4, y + 2));
     let { x, z } = at;

@@ -6,6 +6,7 @@
  * answers with it, for everyone who asks how high the ground is, and the worker draws the ground finer where it moves it (laid.ts). No graphics.
  */
 import type { ChunkData, NetworkData } from '../../map';
+import type { Cut } from '../cuts/cut';
 import { streetHeight } from '../decks';
 import { paving, placeAt, SITES } from '../land';
 import { behind } from '../areas/sinsen/rails';
@@ -23,7 +24,13 @@ const REACH = 15;
 /** Metres along a road over which it comes back to the land where something made by hand stands on it, and the step of its tables. */
 const RETURN = 12, STEP = 1;
 /** Within these metres of the middle of a track in a street the land is at the rails' height, and from FREE on the road's own. */
-const RAIL = 1.7, FREE = 3.5;
+const RAIL = 1.7, FREE = 3.5, BESIDE = 3;
+/** Metres past its edge that a road still lies at its own height beside rails that lie lower, on top of a wall, so that the edge itself does not hang down over it; no more, for some platforms stand right against a street (Kastellet). */
+const KERB = 0.06;
+/** And how much lower the land there must lie for the ground to be cut along that edge. */
+const DROP = 0.5;
+/** Metres outside that edge where it is cut again, at the foot of the wall, so that the earth between them stays behind the wall. */
+const FOOT = 0.1;
 /** Rails further than this above or below the road are on something else: a bridge, or a cutting. */
 const APART = 1;
 /** STOPS: beside rails that lie lower a road raises the land no higher than they are within CLEAR metres of their middle, and from there by RISE metres for each metre out, as far as FAR. */
@@ -68,10 +75,12 @@ export class Rails {
     // How many tracks in the open end at a place: where one stops at a tunnel's mouth or a bridge, its lines go on PAST metres.
     const ends = new Map<string, number>(), end = (e: NetworkData['edges'][number], k: number): string => `${Math.round(e.p[k * 2] * 10)},${Math.round(e.p[k * 2 + 1] * 10)}`;
     for (const e of net.edges) if (!e.tunnel && !e.bridge) for (const k of [0, e.y.length - 1]) ends.set(end(e, k), (ends.get(end(e, k)) ?? 0) + 1);
+    // Where a track comes out of a tunnel straight into a cutting of a place with land of its own, as at Røa, its first point lies on the edge between them, and has walls if the next one has.
+    const held = (e: NetworkData['edges'][number], k: number): boolean => { if (walled(e, k)) return true; const n = e.y.length - 1; if ((k && k !== n) || n < 2 || !e.next?.[k ? 'b' : 'a']?.some((l) => net.edges[l.edge]?.tunnel)) return false; const q = k ? n - 1 : 1; return !!placeAt(e.p[q * 2], e.p[q * 2 + 1])?.floor(e.p[q * 2], e.p[q * 2 + 1]) && walled(e, q); };
     for (const e of net.edges) {
       if (e.tunnel || e.bridge) continue;
       const out = (k: number, o: number): [number, number] => { const a = Math.max(0, k - 1), b = Math.min(e.y.length - 1, k + 1), dx = e.p[b * 2] - e.p[a * 2], dz = e.p[b * 2 + 1] - e.p[a * 2 + 1], l = Math.hypot(dx, dz) || 1; return [e.p[k * 2] - (dz / l) * o, e.p[k * 2 + 1] + (dx / l) * o]; };
-      for (let k = 0; k + 1 < e.y.length; k += LONG) { const q = Math.min(e.y.length - 1, k + LONG); if (walled(e, k) && walled(e, q)) continue; for (const o of [-CLEAR, CLEAR]) {
+      for (let k = 0; k + 1 < e.y.length; k += LONG) { const q = Math.min(e.y.length - 1, k + LONG); if (held(e, k) && held(e, q)) continue; for (const o of [-CLEAR, CLEAR]) {
         const seg = [...out(k, o), ...out(q, o)], ux = seg[2] - seg[0], uz = seg[3] - seg[1], l = Math.hypot(ux, uz) || 1;
         if (k === 0 && ends.get(end(e, 0)) === 1) { seg[0] -= (ux / l) * PAST; seg[1] -= (uz / l) * PAST; }
         if (q === e.y.length - 1 && ends.get(end(e, q)) === 1) { seg[2] += (ux / l) * PAST; seg[3] += (uz / l) * PAST; }
@@ -81,8 +90,8 @@ export class Rails {
       for (let k = 1; k < e.y.length; k++) {
         const seg = [e.p[k * 2 - 2], e.p[k * 2 - 1], e.y[k - 1] - low, e.p[k * 2], e.p[k * 2 + 1], e.y[k] - low];
         // 1 for the metro's, and 2 and 4 where the open track ends at its first and its second point: at a tunnel's mouth, or where walls begin.
-        const kind = (e.third ? 1 : 0) + (k === 1 ? (ends.get(end(e, 0)) === 1 ? 2 : 0) : walled(e, k - 1) ? 2 : 0) + (k === e.y.length - 1 ? (ends.get(end(e, k)) === 1 ? 4 : 0) : walled(e, k) ? 4 : 0);
-        if (!walled(e, k) || !walled(e, k - 1)) for (let i = Math.floor((Math.min(seg[0], seg[3]) - FAR) / CELL); i <= Math.floor((Math.max(seg[0], seg[3]) + FAR) / CELL); i++)
+        const kind = (e.third ? 1 : 0) + (k === 1 ? (ends.get(end(e, 0)) === 1 ? 2 : 0) : held(e, k - 1) ? 2 : 0) + (k === e.y.length - 1 ? (ends.get(end(e, k)) === 1 ? 4 : 0) : held(e, k) ? 4 : 0);
+        if (!held(e, k) || !held(e, k - 1)) for (let i = Math.floor((Math.min(seg[0], seg[3]) - FAR) / CELL); i <= Math.floor((Math.max(seg[0], seg[3]) + FAR) / CELL); i++)
           for (let j = Math.floor((Math.min(seg[1], seg[4]) - FAR) / CELL); j <= Math.floor((Math.max(seg[1], seg[4]) + FAR) / CELL); j++) { const l = this.low.get(key(i, j)); if (l) l.push(...seg, kind); else this.low.set(key(i, j), [...seg, kind]); }
         for (let i = Math.floor((Math.min(seg[0], seg[3]) - FREE) / CELL); i <= Math.floor((Math.max(seg[0], seg[3]) + FREE) / CELL); i++)
           for (let j = Math.floor((Math.min(seg[1], seg[4]) - FREE) / CELL); j <= Math.floor((Math.max(seg[1], seg[4]) + FREE) / CELL); j++) { const l = this.cells.get(key(i, j)); if (l) l.push(...seg); else this.cells.set(key(i, j), seg.slice()); }
@@ -122,15 +131,15 @@ export class Rails {
     }
     return best;
   }
-  /** The nearest rails within FREE metres about as high as y: how far, and how high. */
-  near(x: number, z: number, y: number): { d: number; y: number } | undefined {
+  /** The nearest rails within FREE metres about as high as y, or within `apart` of it: how far, and how high. */
+  near(x: number, z: number, y: number, apart = APART): { d: number; y: number } | undefined {
     const l = this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
     if (!l) return undefined;
     let best: { d: number; y: number } | undefined;
     for (let i = 0; i < l.length; i += 6) {
       const ux = l[i + 3] - l[i], uz = l[i + 4] - l[i + 1], t = Math.max(0, Math.min(1, ((x - l[i]) * ux + (z - l[i + 1]) * uz) / (ux * ux + uz * uz || 1)));
       const ex = l[i] + ux * t - x, ez = l[i + 1] + uz * t - z, d = Math.sqrt(ex * ex + ez * ez), h = l[i + 2] + (l[i + 5] - l[i + 2]) * t; // not hypot, which is slow
-      if (d < FREE && Math.abs(h - y) < APART && (!best || d < best.d)) best = { d, y: h };
+      if (d < FREE && Math.abs(h - y) < apart && (!best || d < best.d)) best = { d, y: h };
     }
     return best;
   }
@@ -143,7 +152,7 @@ interface Lane { p: number[]; s: Float64Array; half: number; core: number; reach
 export class Bed {
   private readonly lanes: Lane[] = [];
   private readonly cells = new Map<number, number[]>(); // lane, segment
-  private readonly seen: Float64Array; private readonly at: Float64Array;
+  private readonly seen: Float64Array; private readonly at: Float64Array; /** Metres a place lies past the end of a road, 0 beside it. */ private readonly past: Float64Array;
 
   /** `rails` are those of street track. */
   constructor(roads: readonly Road[], private readonly rails?: Rails, /** STOPS: the land kept low round the metro's platforms. */ private readonly shelves?: Shelves) {
@@ -183,7 +192,7 @@ export class Bed {
           for (let b = Math.floor((Math.min(az, bz) - reach) / CELL); b <= Math.floor((Math.max(az, bz) + reach) / CELL); b++) { const l = this.cells.get(key(a, b)); if (l) l.push(lane, i); else this.cells.set(key(a, b), [lane, i]); }
       }
     }
-    this.seen = new Float64Array(this.lanes.length).fill(Infinity); this.at = new Float64Array(this.lanes.length);
+    this.seen = new Float64Array(this.lanes.length).fill(Infinity); this.at = new Float64Array(this.lanes.length); this.past = new Float64Array(this.lanes.length);
   }
 
   /** The roads near a place: how wide, how far, and how high each wants to be there. */
@@ -286,6 +295,13 @@ export class Bed {
           put(side(a, b, () => r.core, 1)); put(side(a, b, () => r.core, -1));
           for (const [i, out] of [[a, -1], [b, 1]] as const) if ((i === 0 || i === n - 1) && !joined(r.p[i * 2], r.p[i * 2 + 1])) put(cap(i, r.core, out));
         }
+        // Beside rails that lie lower it has no shoulder: the land goes down from the very edge of the carriageway, which would else hang down with it (Voksenlia).
+        if (this.rails) for (const k of [0, 1]) {
+          const low = (i: number, x: number, z: number, y: number): boolean => { const q = Math.max(1, i), o = (r.half + 0.2) * (k ? -1 : 1), c = this.rails!.cap(x + nx[q] * o, z + nz[q] * o); return c !== undefined && y - c > DROP; };
+          const on = new Uint8Array(n + 1);
+          for (let i = 1; i < n; i++) if (low(i, r.p[i * 2 - 2], r.p[i * 2 - 1], at(r.s[i - 1], r.y)) || low(i, (r.p[i * 2 - 2] + r.p[i * 2]) / 2, (r.p[i * 2 - 1] + r.p[i * 2 + 1]) / 2, at((r.s[i - 1] + r.s[i]) / 2, r.y)) || low(i, r.p[i * 2], r.p[i * 2 + 1], at(r.s[i], r.y))) for (let q = Math.max(1, i - 1); q <= Math.min(n - 1, i + 1); q++) on[q] = 1;
+          for (let i = 1; i < n; i++) { if (!on[i]) continue; const a = i - 1; while (on[i + 1]) i++; for (const out of [KERB / 2, KERB + FOOT]) put(side(a, i, () => r.half + out, k ? -1 : 1)); }
+        }
         // The foot of a bank, where a plane from the shoulder to the land would miss it by more than a little.
         for (const k of [0, 1]) for (const [a, b] of runs(TALL, [k])) put(side(a, b, (i) => r.core + Math.max(BANK, Math.min(r.reach - r.core, off[k][i] * SPREAD)), k ? -1 : 1));
       }
@@ -365,12 +381,12 @@ export class Bed {
     // By the rails the land lies no higher than a bank would: its squares, 5 or 10 m wide, may slope over them.
     if (this.rails) { const c = this.rails.cap(x, z); if (c !== undefined && land > c) land = c; this.inside = this.rails.close; }
     if (!l) return land;
-    const { lanes, seen, at } = this, used: number[] = [];
+    const { lanes, seen, at, past } = this, used: number[] = [];
     for (let i = 0; i < l.length; i += 2) {
       const k = l[i], q = l[i + 1], { p, s } = lanes[k], ax = p[q * 2 - 2], az = p[q * 2 - 1], ux = p[q * 2] - ax, uz = p[q * 2 + 1] - az;
-      const t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz || 1))), ex = ax + ux * t - x, ez = az + uz * t - z, d = Math.sqrt(ex * ex + ez * ez);
+      const f = ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz || 1), t = Math.max(0, Math.min(1, f)), ex = ax + ux * t - x, ez = az + uz * t - z, d = Math.sqrt(ex * ex + ez * ez);
       if (seen[k] === Infinity) used.push(k);
-      if (d < seen[k]) { seen[k] = d; at[k] = s[q - 1] + (s[q] - s[q - 1]) * t; }
+      if (d < seen[k]) { seen[k] = d; at[k] = s[q - 1] + (s[q] - s[q - 1]) * t; past[k] = (f < 0 && q === 1) || (f > 1 && q === s.length - 1) ? Math.abs(f - t) * (s[q] - s[q - 1]) : 0; }
     }
     // Each road wants its own height out to its shoulders, and less so down its bank; where several do, the wider and the nearer count most.
     let sum = 0, weights = 0, most = 0;
@@ -380,14 +396,15 @@ export class Bed {
       const f = at[k] / STEP, i = Math.min(r.y.length - 2, Math.floor(f)), u = Math.min(1, f - i), y = r.y[i] + (r.y[i + 1] - r.y[i]) * u, own = r.own[i] + (r.own[i + 1] - r.own[i]) * u;
       const bank = Math.max(BANK, Math.min(r.reach - r.core, Math.abs(y - land) * SPREAD)), full = smooth((r.core + bank - d) / bank), w = full * own; this.beside = Math.max(this.beside, full);
       if (w <= 0) continue;
-      const e = Math.max(0, d - r.half), v = w * Math.exp(-FADE * e) * (1 + (r.weight - 1) * Math.exp(-WIDE * e));
-      sum += v * y; weights += v; most = Math.max(most, w); if (d < r.half) this.paved = Math.max(this.paved, w);
+      // Past its end it is off the road: the end of a wide road, level all round, made a step in a narrower one that goes on from there.
+      const e = Math.max(0, d - r.half, past[k]), v = w * Math.exp(-FADE * e) * (1 + (r.weight - 1) * Math.exp(-WIDE * e));
+      sum += v * y; weights += v; most = Math.max(most, w); if (d < r.half + KERB) this.paved = Math.max(this.paved, w);
     }
     if (!weights) { this.rails?.cap(x, z); this.inside = !!this.rails?.close; return land; } // by the rails the land is drawn as closely as on a road
     this.inside = most > 0.999; this.most = most;
     let h = land + (sum / weights - land) * most * free(x, z);
     // Street track keeps its own height, and the road meets it.
-    const rail = this.rails?.near(x, z, h);
+    const rail = this.rails?.near(x, z, h, this.paved > 0 ? APART : BESIDE); // beside the carriageway also where the road dives under the rails further on (Bestumveien at Furulund)
     if (rail) h += (rail.y - h) * smooth((FREE - rail.d) / (FREE - RAIL)) * most;
     // STOPS: and beside its carriageway it does not bury rails that lie lower.
     if (this.paved < 1) { const c = this.rails?.cap(x, z); this.inside ||= !!this.rails?.close; if (h > land && c !== undefined && h > c) { const t = Math.max(land, c), was = h; h = t + (h - t) * this.paved; this.kept = was - h; } }
@@ -397,6 +414,11 @@ export class Bed {
 
 /** Metres either way that a road is smoothed over in a place with land of its own, as tools/roadbed.mjs does with the map's, and how much more a spot on the floor of a cutting counts. */
 const HALF = 24, PIN = 40, EDGE = 10, /** And metres of a cutting that the ends of a deck may leave open under a road that goes over it. */ AJAR = 3;
+/** Whether a road goes over a path in a cutting, and not down into it: more across than along it, and well above its floor. */
+const across = ({ cut, s, y }: { cut: Cut; s: number; y: number }, [, , dx, dz]: readonly number[], road: number): boolean => {
+  if (cut.plan.kind !== 'path' || road - y < 1) return false;
+  const q = cut.deck.at(s); return Math.abs(q.dx * dx + q.dz * dz) < 0.75 * Math.hypot(dx, dz);
+};
 /**
  * Where a road runs through a place with finer land of its own (land.ts), it lies on that land, smoothed along it, and on the floor of any
  * cutting it runs into, but where a deck takes it over the cutting it lies as high as the deck, so that the land meets the bridge (STOPS). The map's profile is for the map's land. It changes from one to the other over the EDGE metres in which that land
@@ -421,9 +443,9 @@ function placed(y: Float32Array, m: number, point: (k: number) => readonly numbe
   }
   for (let k = 0; k < m; k++) {
     const [x, z] = point(k), place = placeAt(x, z); if (!place) continue;
-    const over = deck[k], f = Number.isNaN(over) ? place.floor(x, z) : { y: over };
+    const over = deck[k], cut = Number.isNaN(over) ? place.floor(x, z) : undefined, f = !cut ? (over === over ? { y: over } : undefined) : across(cut, point(k), y[k]) ? undefined : cut;
     for (const { box: b } of SITES) part[k] = Math.max(part[k], Math.min(EDGE, x - b[0], b[2] - x, z - b[1], b[3] - z) / EDGE); // where two such places overlap, a road out of the one is still in the other (STOPS)
-    if (f) { raw[k] = f.y; pin[k] = 1; part[k] = 1; } else raw[k] = place.surface(x, z, y[k]);
+    if (f) { raw[k] = f.y; pin[k] = 1; part[k] = 1; } else raw[k] = cut ? y[k] : place.surface(x, z, y[k]);
     if (first < 0) first = k; last = k;
   }
   if (first < 0) return undefined;

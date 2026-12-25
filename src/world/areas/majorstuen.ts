@@ -30,6 +30,7 @@ import { decals } from './majorstuen/textures';
 import { crown, type Home } from './sentrum/fronts';
 import { Sheet, type Sheets } from './vestbanen/quay';
 import { paint, stone, type Paving } from './vestbanen/stone';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 };
 /** Houses nearer than this have depth in their windows and all their mouldings; furniture is not drawn further off than SMALL, trees are. */
@@ -202,7 +203,7 @@ export class Majorstuen implements Area {
     if (away > sight + 120) { this.group.visible = false; return; }
     this.group.visible = true;
     if (!this.started) void this.start();
-    if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
+    if (this.work) this.toil(share(away < NEAR ? NEAR_WORK : FAR_WORK));
     const shut = hidden(camera.x, camera.y, camera.z);
     for (const p of this.parts) { const d = Math.max(0, camera.distanceTo(p.sphere.center) - p.sphere.radius); p.group.visible = !(shut && p.back >= shut) && d >= p.from && d < Math.min(p.to, sight) && p.when.includes(this.weather); }
     if (this.folk) { this.folk.mesh.visible = away < 90; if (away < 90) this.folk.update(camera, dt, passing); }

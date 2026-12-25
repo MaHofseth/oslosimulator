@@ -201,8 +201,9 @@ export class CarModel {
     for (const w of this.wipers) w.rotation.z = 0.04 + 1.6 * Math.sin(Math.min(1, this.wipe / 1.3) * Math.PI) ** 2;
     const text = JSON.stringify(o.panel) + o.beacon;
     if (text !== this.shown) { this.shown = text; this.dial(o.panel, o.beacon); }
-    this.map.needsUpdate = true;
+    if (this.clock - this.mapped > 0.03) { this.mapped = this.clock; this.map.needsUpdate = true; } // the map is not drawn more often either (minimap.ts)
   }
+  private mapped = -1;
 
   private dial({ kmh, gear, near, tram }: Panel, beacon: boolean): void {
     const c = this.cluster.getContext('2d')!, font = (w: number, s: number) => { c.font = `${w} ${s}px "Helvetica Neue", Arial, sans-serif`; };

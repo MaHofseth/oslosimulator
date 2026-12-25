@@ -9,6 +9,7 @@
  * tones climb with the speed: at some 47 km/h the strongest are 390 and 975 Hz, 6 and 15 times the field's 65 Hz.
  */
 import type { Shelf } from '../../sound/shelf';
+import { glide } from '../../sound/glide';
 
 /** Wheel across, m; motor turns to one of the wheel; pairs of poles. The gear is worked out from the tones and the speed. */
 export const WHEEL = 0.84, GEAR = 6.6, POLE_PAIRS = 2;
@@ -132,13 +133,13 @@ export class MetroSound {
   /** Once a frame while it is heard; `quiet` lets everything die away. */
   update(h: MetroHeard, quiet = false): void {
     const t = this.ctx.currentTime, last = this.last, dt = last ? Math.max(0, Math.min(0.1, t - last.t)) : 0;
-    const to = (p: AudioParam, v: number, soon = 0.06) => p.setTargetAtTime(quiet ? 0 : v, t, soon);
+    const to = (p: AudioParam, v: number, soon = 0.06) => glide(p, quiet ? 0 : v, t, soon);
     const v = Math.abs(h.v), m = motors(v, h.loose ? 0 : h.work), sp = Math.min(1.2, v / 16), w = h.loose ? 0 : h.within;
     to(this.shoe.gain.gain, h.third && !h.loose ? 0.03 * sp * (1 + 0.6 * w) : 0);
     // The blocks groan lower as it slows, and on a dry rail squeal just before it stands.
-    this.groan.filter.frequency.setTargetAtTime(240 * (0.7 + v * 0.3), t, 0.05);
+    glide(this.groan.filter.frequency, 240 * (0.7 + v * 0.3), t, 0.05);
     to(this.groan.gain.gain, v > 0.03 ? 0.06 * m.blocks : 0);
-    this.squeal.osc.frequency.setTargetAtTime(3300 + Math.sin(t * 11) * 70, t, 0.03);
+    glide(this.squeal.osc.frequency, 3300 + Math.sin(t * 11) * 70, t, 0.03);
     to(this.squeal.gain.gain, h.wet || v < 0.05 ? 0 : 0.007 * m.blocks * Math.max(0, 1 - Math.abs(v - 0.6) / 0.6), 0.04);
 
     // The compressor fills the reservoirs now and then, and when it stops the dryer blows out.
@@ -146,7 +147,7 @@ export class MetroSound {
     const pumping = (this.clock + 62) % COMPRESSOR.every < COMPRESSOR.runs;
     if (this.pumping && !pumping && !quiet) this.hiss(5200, 1800, 0.05, 0.7, t);
     this.pumping = pumping;
-    this.compressor.osc.frequency.setTargetAtTime(98 + Math.sin(t * 3.1) * 1.5, t, 0.05);
+    glide(this.compressor.osc.frequency, 98 + Math.sin(t * 3.1) * 1.5, t, 0.05);
     to(this.compressor.gain.gain, pumping ? 0.05 : 0, 0.4);
 
     if (last && !quiet) this.events(h, last, t, w);

@@ -18,6 +18,7 @@ import { CUTS, RING3 } from './storo/cuts';
 import { SITE } from './storo/land';
 import { bushes, crossings, gantry, noise, signal, station, tracks } from './storo/model';
 import { BRIDGE, DRAWN } from './storo/plan';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, MIDDLE = [2830, -2990] as const, SIZE = 190, /** The station and the tracks, which lie low. */ CLOSE = 330;
 /** Milliseconds of building for one frame. */
@@ -111,7 +112,7 @@ export class Storo implements Area {
   update(camera: THREE.Vector3): void {
     const far = Math.hypot(camera.x - MIDDLE[0], camera.z - MIDDLE[1]) - SIZE, sight = afar(SIGHT[this.weather]);
     this.group.visible = far < sight; this.near.visible = far < CLOSE;
-    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    if (far < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(share(WORK)); }
   }
   private toil(budget: number): void {
     const t0 = performance.now(); let t = t0;

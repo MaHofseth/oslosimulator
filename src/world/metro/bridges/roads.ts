@@ -4,6 +4,7 @@
  * (GRADES in tools/metro.mjs). No graphics, nothing but data and arithmetic: decks.ts takes the decks from here, land.ts the rest.
  */
 import type { DeckPlan, Pier, Spot3 } from '../../decks';
+import { DRESS } from '../../areas/steast/plan';
 import { OVERS, type Over } from './survey';
 
 /** A track's half width with room beside it: from the middle of the outer track to the wall of its cutting. */
@@ -171,11 +172,14 @@ function road(o: Over, most = 8): Road {
     if (o.tracks.every((tr) => points(tr).every((r) => Math.hypot(r.x - x, r.z - z) > CLEAR + Math.max(left, right)))) piers.push({ s, at: [-left / 2, right / 2], size: 0.45, head: 0.6 });
   }
   const deck: DeckPlan = {
-    name: `${o.name.replace(/ over the track.*$/, '')} over the metro`, line: spots, half: [left, right], span, beam: BEAM, thick: o.thick, walk: !o.foot, foot: o.foot || undefined,
-    rails: o.foot ? ['bars', 'bars'] : ['wall', 'wall'], marks: o.foot ? undefined : [{ at: 0, dash: [3, 3] }], piers: piers.length ? piers : undefined,
+    name: `${o.name.replace(/ over the track.*$/, '')} over the metro`, line: spots, half: SPLAY[o.name] ?? [left, right], span, beam: BEAM, thick: o.thick, walk: !o.foot, foot: o.foot || undefined,
+    rails: o.foot ? ['bars', 'bars'] : ['wall', 'wall'], marks: o.foot ? undefined : [{ at: 0, dash: [3, 3] }], piers: piers.length ? piers : undefined, ...DRESS[o.id],
   };
   return { over: o, deck, tracks, half, island: island || undefined };
 }
+
+/** Where a road forks on its bridge, the deck is as wide as both arms: metres along, to the left and to the right. */
+const SPLAY: Readonly<Record<string, DeckPlan['half']>> = { 'Traktorveien over Lambertseterbanen': [[0, 9.2, 4], [15, 9.2, 4], [23, 4, 4], [57, 4, 4]] };
 
 /** How steeply a footway's deck runs to the height of a deck it joins. */
 const JOIN = 0.07;

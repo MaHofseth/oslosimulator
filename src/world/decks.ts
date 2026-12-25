@@ -9,11 +9,13 @@ import { FORSKNINGSPARKEN } from './areas/forskningsparken/plan';
 import { GAUSTAD } from './areas/gaustad/plan';
 import { MAJORSTUEN } from './areas/majorstuen/plan';
 import { OSLOS } from './areas/oslos/plan';
+import { ROA } from './areas/roa/plan';
 import { SAETER } from './areas/saeter/plan';
 import { SINSEN } from './areas/sinsen/plan';
 import { SKOYEN } from './areas/skoyen/plan';
 import { STORO } from './areas/storo/plan';
 import { MOUTH } from './structures/mouth/plan';
+import { TOWN } from './structures/town/plan';
 import { STRUCTURES as WEST } from './structures/west/plan';
 import { ROAD_DECKS as METRO } from './metro/bridges/roads';
 import { STAIRS } from './metro/bridges/stairs';
@@ -63,6 +65,8 @@ export interface DeckPlan {
   walk?: boolean;
   /** One of a knot of roads that run into each other, as at a roundabout: its railings stop where another of them carries on beside it. */
   knot?: boolean;
+  /** Colour of a railing of bars, 0 to 255 each, if it is not of plain steel. */
+  tint?: readonly [number, number, number];
   /** A closed line, round a roundabout, has an island of grass in it, rising so many metres from its kerb to the middle. */
   island?: number;
 }
@@ -240,7 +244,7 @@ export const out = (q: Station, side: number, up = 0): readonly [number, number,
 
 // ---------- where they are ----------
 /** Every deck in town. Each part of town writes its own in a plan.ts without graphics, and adds it here. */
-const PLANS: readonly (readonly DeckPlan[])[] = [SINSEN, GAUSTAD, OSLOS, STORO, MAJORSTUEN, FORSKNINGSPARKEN, SAETER, SKOYEN, AKERSELVA, MOUTH, WEST, METRO, STAIRS];
+const PLANS: readonly (readonly DeckPlan[])[] = [SINSEN, GAUSTAD, OSLOS, STORO, MAJORSTUEN, FORSKNINGSPARKEN, ROA, SAETER, SKOYEN, AKERSELVA, MOUTH, WEST, TOWN, METRO, STAIRS];
 const CELL = 20, grid = new Map<string, Deck[]>(), cell = (x: number, z: number): string => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
 export const DECKS: readonly Deck[] = PLANS.flat().map((p) => {
   const d = new Deck(p), seen = new Set<string>();
@@ -286,6 +290,8 @@ export function ceiling(x: number, z: number, y: number): number | undefined {
   }
   return best;
 }
+/** Whether a place lies on or under one of these, or so many metres beside it: grass and trees there would come up through its road. */
+export function decked(x: number, z: number, by: number): boolean { return here(x, z).some((d) => !!d.find(x, z, d.beam + by)); }
 /** Whether a piece of street on the map runs along one of these, and so is not to be painted on the ground. */
 export function carried(ax: number, az: number, bx: number, bz: number, foot = false): boolean {
   const l = Math.hypot(bx - ax, bz - az) || 1;

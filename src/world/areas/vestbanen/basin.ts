@@ -11,6 +11,7 @@ import { box, furnish, HOUSES, Yard, type Block, type Room } from './quayside';
 import { Shape } from './shape';
 import { lettering } from './signs';
 import { paint, PATTERNS, setGround, stone, type Paving } from './stone';
+import { share } from '../../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 };
 const MIDDLE = new THREE.Vector3(90, 2, 980), REACH = 330;
@@ -99,7 +100,7 @@ export class Basin {
     if (away > afar(SIGHT[this.weather]) + 120) { this.group.visible = false; return; }
     this.group.visible = away < afar(SIGHT[this.weather]);
     if (!this.started) void this.start();
-    if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
+    if (this.work) this.toil(share(away < NEAR ? NEAR_WORK : FAR_WORK));
     this.boats.update(camera, dt);
   }
 }

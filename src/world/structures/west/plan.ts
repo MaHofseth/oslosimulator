@@ -86,11 +86,17 @@ export const JAR_TRACKS: Line = [
 export const JAR_COVERED = [38.5, 96.8] as const;
 /** Jar bru: Vollsveien over the tracks, as Kartverket's model of the surface (dom1) has its deck, from the square's corner on the north to where it goes on over Bærumsveien. */
 export const JAR_BRU: DeckPlan = {
-  name: 'Jar bru, Vollsveien over the tracks', line: [[-5941.8, -903, 77.25], [-5941.8, -908.5, 77.34], [-5941.8, -918, 77.48], [-5941.7, -929.5, 77.6], [-5941.7, -936, 77.64]],
+  name: 'Jar bru, Vollsveien over the tracks', line: [[-5941.8, -903, 77.25], [-5941.8, -908.5, 77.34], [-5941.8, -918, 77.48], [-5941.7, -929.5, 77.6], [-5941.7, -933, 77.62]],
   half: [5.4, 5.4], span: [9.8, 21.3], thick: 0.6, beam: 0.35, rails: ['bars', 'bars'], marks: [{ at: 0, dash: [3, 3] }],
 };
 
-export const STRUCTURES: readonly DeckPlan[] = [HOFF_CYCLES, HOFF_FOOT, HOFF_PATH, ULLERNVEIEN, ULLERN_CYCLES, JAR_BRU];
+/** The same bridge on over Bærumsveien, which lies 6 m lower; between the two it stands on a bank. */
+export const JAR_ROAD: DeckPlan = {
+  name: 'Jar bru, Vollsveien over Bærumsveien', line: [[-5941.7, -933, 77.62], [-5941.7, -937.2, 77.64], [-5941.65, -947.5, 77.73], [-5941.6, -958.3, 77.8], [-5941.6, -962.5, 77.8]],
+  half: [5.4, 5.4], span: [5.4, 24.4], thick: 0.6, beam: 0.35, rails: ['bars', 'bars'], marks: [{ at: 0, dash: [3, 3] }],
+};
+
+export const STRUCTURES: readonly DeckPlan[] = [HOFF_CYCLES, HOFF_FOOT, HOFF_PATH, ULLERNVEIEN, ULLERN_CYCLES, JAR_BRU, JAR_ROAD];
 
 /**
  * Every bridge and short tunnel on the tram lines west of x = 400 and north of z = -300, as the map and OpenStreetMap have them, and where
@@ -110,6 +116,7 @@ export const LIST: readonly Structure[] = [
   { name: 'Sinsenlinja over the cycle path at Sinsenterrassen', x: 2880, z: -1795, kind: 'bridge', by: 'here', cut: 'Cycle path under Trondheimsveien' },
   { name: 'The track to Jar under the square at Jar', x: -5978, z: -915, kind: 'tunnel', by: 'here', cut: 'The track to Jar under the square' },
   { name: 'Jar bru, Vollsveien over the tracks', x: -5942, z: -918, kind: 'over', by: 'here', deck: JAR_BRU.name },
+  { name: 'Jar bru, Vollsveien over Bærumsveien', x: -5942, z: -948, kind: 'over', by: 'here', deck: JAR_ROAD.name },
   { name: 'The Øraker tunnel', x: -5562, z: -884, kind: 'tunnel', by: 'tracks.ts' },
   { name: 'Storo bru', x: 2822, z: -2980, kind: 'bridge', by: 'areas/storo', deck: 'Storo bru' },
   { name: 'Trondheimsveien with the tram over the railway at Sinsen', x: 3048, z: -2007, kind: 'bridge', by: 'areas/sinsen', deck: 'Trondheimsveien towards town over the railway' },

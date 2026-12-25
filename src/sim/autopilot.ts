@@ -16,6 +16,7 @@ const FREE: Traffic = { room: Infinity, wait: false };
  */
 export function autopilot(service: Service, traffic: Traffic = FREE): void {
   const { tram, path } = service, { type } = tram;
+  if (tram.emergency && tram.v === 0) tram.emergency = false; // stopped by the train protection: on again once the way is clear
   if (tram.doorsOpen) {
     tram.setNotch(-5);
     if (service.boarding === 0 && !traffic.wait) service.toggleDoors();
@@ -46,7 +47,7 @@ export function autopilot(service: Service, traffic: Traffic = FREE): void {
   if (target === 0) { tram.setNotch(-5); return; }
   const want = Math.max(-type.maxBrake, Math.min(GENTLE, (target - tram.v) * 1.2)); // the tram sees to the slope itself
   if (want < 0) tram.setNotch((want / type.maxBrake) * 5);
-  else tram.setNotch(Math.min(Math.round((want / type.maxAccel) * 5), Math.floor((traction(tram.weather, tram.v, type) / type.maxAccel) * 5))); // no wheelspin
+  else tram.setNotch(Math.min(Math.round((want / type.maxAccel) * 5), Math.floor((traction(tram.weather, tram.v, type) / type.maxAccel) * 5)), true); // no wheelspin
 }
 
 const timetables = new WeakMap<Network, Map<string, number[]>>();

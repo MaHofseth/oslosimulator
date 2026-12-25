@@ -94,6 +94,11 @@ export const letter = (a: Atlas, l: string): Rect => a.want(`letter|${l}`, 128, 
 export const plate = (a: Atlas, name: string): Rect => a.want(`plate|${name}`, 496, 78, (c, w, h) => { fill(c, BLUE, w, h); c.fillStyle = '#fff'; text(c, name, 14, 56, 48, w - 28, 500); }, 0.75);
 /** White name on black or charcoal, as at Bjørvika and on the newest shelters. */
 export const darkPlate = (a: Atlas, name: string): Rect => a.want(`dark|${name}`, 330, 72, (c, w, h) => { fill(c, '#26292b', w, h); c.fillStyle = '#fff'; text(c, name, w / 2, 51, 46, w - 24, 600, 'center'); }, 0.75);
+/** The boards of the line to Frognerseteren: the name in white on black with the height of the rails above the sea, and under it where the train goes. */
+export const uphill = (a: Atlas, name: string, height: number, to = ''): Rect => a.want(`uphill|${name}|${height}|${to}`, 400, 90, (c, w, h) => {
+  fill(c, '#1f2224', w, h); c.fillStyle = '#fff'; text(c, name, 12, 49, 42, w - 130, 600); text(c, `${height} moh.`, w - 10, 24, 17, 100, 500, 'right');
+  if (!to) return; fit(c, '#e9ebea', 0, 62, w, h - 62); c.fillStyle = INK; text(c, 'Retning', 12, 81, 12, 60, 500); text(c, to, 74, 83, 20, w - 90, 600);
+}, 0.75);
 const badge = (c: CanvasRenderingContext2D, line: string, x: number, y: number, w: number, h: number) => { fit(c, '#fff', x, y, w, h); c.fillStyle = INK; text(c, line, x + w / 2, y + h * 0.82, h * 0.86, w - 2, 700, 'center'); };
 
 type Calls = { line: string; to: string }[];

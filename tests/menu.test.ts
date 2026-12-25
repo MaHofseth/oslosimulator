@@ -5,7 +5,7 @@ import { beside, boxOf, covered, crowd, keyStations, pads, settled, tight, withi
 import { withMetro } from '../src/sim/metrolines';
 import { bases } from '../src/car/bases';
 import type { NetworkData } from '../src/map';
-import { along, board, drive, HOME, metroOf, bothOf, metroLineOf, metroLines, modeOf, nearest, onMetro, pickAny, pickStop, railOf, restore, roam, siteOf, startIndex, startsOf, step, take, tramLines, turn, type Start } from '../src/pick';
+import { anyOf, along, board, drive, HOME, metroOf, bothOf, metroLineOf, metroLines, modeOf, nearest, onMetro, pickAny, pickStop, railOf, restore, roam, siteOf, startIndex, startsOf, step, take, tramLines, turn, type Start } from '../src/pick';
 import { festive, nameOf, typeOf, vehicleOf, VEHICLES } from '../src/livery';
 import { farther } from '../src/camera/outside';
 import { frame } from '../src/showroom';
@@ -143,6 +143,25 @@ describe('trams and metro together', () => {
       expect(take(net, to, 'free')).toEqual(roam(net, to));
     }
     expect(metroLineOf(net, take(net, both, metroLines(net)[0].id))).toBe(metroLines(net)[0]);
+  });
+  it('lets the van drop in at every tram stop and every metro station', () => {
+    const van: Start = { ...fresh, what: 'car' };
+    expect(anyOf(net, van)).toBe(true); expect(anyOf(net, fresh)).toBe(false); expect(anyOf(net, both)).toBe(true);
+    for (const [list, deeper] of [[names, false], [stations, true]] as const) for (const name of list) {
+      const to = pickAny(net, van, name, deeper), mode = modeOf(net, from, to);
+      expect(to.what).toBe('car'); expect(mode.kind).toBe('car'); expect(begins(to), name).toBe(name);
+      if (mode.kind === 'car' && mode.site !== undefined) expect(metro(mode.site), name).toBe(deeper); else expect(deeper, name).toBe(false);
+      expect(pickAny(net, to, name, deeper)).toBe(to); // picked again it stays
+      const saved = restore(net, from, JSON.parse(JSON.stringify({ ...to, stop: siteOf(net, to.site)?.name, hall: siteOf(net, to.station)?.name })));
+      expect(saved.site, name).toBe(to.site);
+      // Out of the van a tram never stands on the metro, nor the metro in the street.
+      for (const last of ['free', '12']) {
+        const tram = board(net, to, false, last), rode = modeOf(net, from, { ...tram, metro: true, tbane: 'free' });
+        const at = modeOf(net, from, tram); if (at.kind === 'free' && at.site !== undefined) expect(metro(at.site), name).toBe(false);
+        expect(rode.kind === 'free' && metro(rode.site), name).toBe(true);
+        if (deeper) expect(rode.kind === 'free' && siteOf(net, rode.site)!.name).toBe(name);
+      }
+    }
   });
   it('is not for the van, and is remembered', () => {
     expect(bothOf(net, both)).toBe(true); expect(bothOf(net, { ...both, what: 'car' })).toBe(false);

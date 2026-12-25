@@ -10,6 +10,6 @@ export const SL95_INSIDE: Fittings = {
     const { from, to } = SL95.sections[i];
     for (const s of [1, -1]) for (let d = Math.max(from + 0.6, 2.9); d < Math.min(to - 0.5, LENGTH - 2.9); d += 1.3) if (!SL95.doors.some((q) => Math.abs(q.d - d) < q.leaf + 0.7 && (!q.side || q.side === s))) m.box(0.07, 0.12, 1, '#54595c', s * (HALF - 0.09), SL95.floor(0, d) + 0.1, z(d));
     for (const e of i === 1 ? [] : [i ? LENGTH - 2.5 : 2.5]) { const w = i ? -1 : 1; // the wall of the cab from behind
-      m.box(0.6, 0.8, 0.014, '#1b262c', w * -0.42, 2.0, z(e) + w * 0.03).box(0.03, 0.18, 0.03, '#a9aeb0', w * 0.0, 1.5, z(e) + w * 0.04).box(0.3, 0.22, 0.016, '#f3f4ef', w * -1.0, 1.9, z(e) + w * 0.03).box(0.1, 0.44, 0.1, '#c8322b', w * -1.12, HIGH + 0.35, z(e) + w * 0.09); }
+      m.box(0.3, 0.22, 0.016, '#f3f4ef', w * -0.9, 1.5, z(e) + w * 0.01).box(0.1, 0.44, 0.1, '#c8322b', w * -1.12, HIGH + 0.35, z(e) + w * 0.09); }
   },
 };

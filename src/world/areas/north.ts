@@ -19,6 +19,7 @@ import { YELLOW, mill, senter, station } from './north/sandaker';
 import { signs } from './north/textures';
 import { YARD, marcus } from './north/torshov';
 import type { Height } from './storgata/kit';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 };
 /** Work for one frame in milliseconds: a little while a place is still far away, more once it is close. */
@@ -116,7 +117,7 @@ export class North implements Area {
       p.group.visible = away < afar(SIGHT[this.weather]);
       if (away > afar(SIGHT[this.weather]) + 120) continue;
       if (!p.started) void this.start(p);
-      if (p.work) this.toil(p, away < NEAR ? NEAR_WORK : FAR_WORK);
+      if (p.work) this.toil(p, share(away < NEAR ? NEAR_WORK : FAR_WORK));
     }
     this.hill.update(camera, this.weather);
   }

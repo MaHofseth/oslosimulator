@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { Flesh } from '../src/hands/flesh';
+import { Moving } from '../src/hands/hand';
 import { AGAIN, Kit, PUFF, refuse, SIP, THINGS, WAVE, type ThingId } from '../src/hands/kit';
 import { meeting, type Town } from '../src/hands/meet';
 import { FALL, land, SPEED, Spray, type Landing } from '../src/hands/spray';
@@ -208,5 +210,34 @@ describe('waving', () => {
     for (let n = 0; n < 3; n++) { waves.start(); expect(waves.now).toBe(0); }
     expect(waves.turn(-1)).toBe(false); expect(waves.chosen).toBeUndefined(); waves.turn(-1); expect(waves.chosen).toBe(WAVES.length - 1);
     waves.turn(1); waves.start(); waves.keep(); expect(waves.name).toBe(WAVES[waves.now].name);
+  });
+});
+
+describe('the skin of the hand', () => {
+  const size = Flesh.size(), index = Flesh.index;
+  it('is closed: every edge has a bit of skin on either side, but for the nails and the end up the sleeve', () => {
+    const sides = new Map<string, number>(), motion = new Motion(), { geometry } = new Moving(motion), z = geometry.attributes.position, nails = size - 5 * 7 * 9;
+    for (let t = 0; t < index.length; t += 3) for (let k = 0; k < 3; k++) { const a = index[t + k], b = index[t + ((k + 1) % 3)], key = a < b ? `${a} ${b}` : `${b} ${a}`; sides.set(key, (sides.get(key) ?? 0) + 1); }
+    let open = 0;
+    for (const [key, n] of sides) { const [a, b] = key.split(' ').map(Number); if (a >= nails || b >= nails) continue; if (n !== 2 && Math.hypot(z.getX(a), z.getY(a), z.getZ(a)) < 0.035) open++; }
+    expect(open).toBe(0);
+  });
+  it('neither tears nor is drawn out in any wave, and reaches the tip of every finger', () => {
+    const at = new Float64Array(63);
+    WAVES.forEach((w, i) => {
+      const motion = new Motion(), waves = new Waves(), moving = new Moving(motion), pos = moving.geometry.attributes.position, nor = moving.geometry.attributes.normal;
+      waves.chosen = i; waves.start();
+      for (let t = 0, n = 0; t < w.long; t += 1 / 60, n++) {
+        waves.step(1 / 60); motion.step(1 / 60, waves);
+        if (n % 12) continue;
+        moving.shape(motion);
+        let long = 0, bad = 0;
+        for (let e = 0; e < index.length; e += 3) long = Math.max(long, Math.hypot(pos.getX(index[e]) - pos.getX(index[e + 1]), pos.getY(index[e]) - pos.getY(index[e + 1]), pos.getZ(index[e]) - pos.getZ(index[e + 1])));
+        for (let v = 0; v < size; v++) { const l = Math.hypot(nor.getX(v), nor.getY(v), nor.getZ(v)); if (!(Math.abs(l - 1) < 0.01) || !Number.isFinite(pos.getX(v) + pos.getY(v) + pos.getZ(v))) bad++; }
+        expect(bad, w.name).toBe(0); expect(long, w.name).toBeLessThan(0.02);
+        joints(motion.pose, at);
+        for (let f = 0; f < 5; f++) { const o = (f * 4 + 3) * 3; let near = 1; for (let v = 0; v < size; v++) near = Math.min(near, Math.hypot(pos.getX(v) - at[o], pos.getY(v) - at[o + 1], pos.getZ(v) - at[o + 2])); expect(near, `${w.name}, finger ${f}`).toBeLessThan(0.006); }
+      }
+    });
   });
 });

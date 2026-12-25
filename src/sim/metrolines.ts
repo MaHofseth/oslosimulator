@@ -104,6 +104,14 @@ const departures = (every: MetroPlan['every'][number], offset: number): number[]
   return out;
 };
 
+/** The same, line by line with a pause before each, as driving them all takes a second: buildTimetable keeps what it has driven. */
+export async function metroTimetableSoon(network: Network, pause: () => Promise<unknown>): Promise<Timetable['days']> {
+  for (const { id } of METRO_PLAN) if (network.data.lines.some((l) => l.id === id && isMetroLine(network.data, l))) for (const dir of [0, 1] as const) {
+    await pause();
+    buildTimetable(network, { kind: 'line', line: id, dir }, 'clear', undefined, MX3000);
+  }
+  return metroTimetable(network);
+}
 /**
  * Timetables for the metro's lines, in the trams' format (fleet.ts): whole minutes to each stop. The game's own running time where
  * its track is slower than Ruter's, Ruter's otherwise, spread over the stops as the game's would be. The game's own is the one the

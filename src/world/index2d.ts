@@ -1,5 +1,6 @@
 import type { ChunkData } from '../map';
 import { carried } from './decks';
+import type { Plain } from './plain';
 
 /** Quick "what is here" questions about one chunk's roads and houses. */
 export class Index2d {
@@ -7,8 +8,9 @@ export class Index2d {
   private readonly houses = new Map<number, { p: number[]; h: number }[]>();
   private readonly squares = new Map<number, { p: number[]; o: number[][] }[]>(); // paved squares and pedestrian areas
 
-  constructor(data: ChunkData | undefined) {
-    for (const r of data?.roads ?? []) {
+  /** `plain`: what the town away from the lines has here. */
+  constructor(data: ChunkData | undefined, plain?: Plain) {
+    for (const r of [...(data?.roads ?? []), ...(plain?.roads ?? [])]) {
       if (r.t === 'x' || (r.t === 'f' && r.w < 5)) continue;
       for (let i = 2; i < r.p.length; i += 2) {
         const [ax, az, bx, bz] = [r.p[i - 2], r.p[i - 1], r.p[i], r.p[i + 1]];
@@ -16,7 +18,7 @@ export class Index2d {
         each(Math.min(ax, bx) - r.w, Math.min(az, bz) - r.w, Math.max(ax, bx) + r.w, Math.max(az, bz) + r.w, (k) => add(this.roads, k, ax, az, bx, bz, r.w / 2, r.o ? 1 : 0));
       }
     }
-    for (const b of data?.buildings ?? []) {
+    for (const b of [...(data?.buildings ?? []), ...(plain?.buildings ?? [])]) {
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
       for (let i = 0; i < b.p.length; i += 2) { x0 = Math.min(x0, b.p[i]); x1 = Math.max(x1, b.p[i]); z0 = Math.min(z0, b.p[i + 1]); z1 = Math.max(z1, b.p[i + 1]); }
       each(x0, z0, x1, z1, (k) => add(this.houses, k, b));

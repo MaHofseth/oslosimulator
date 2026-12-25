@@ -15,8 +15,8 @@ const SLOPE = 0.55, STEEP = 1.1, FOOT = 5, REACH = 9, LAST = 3;
 /** Metres past an end that the land is as low as the track's, for the way down from it. */
 const AWAY = 9;
 const CELL = 10, WIDEST = 13;
-/** Tram stops in the side of a hill, which would lie under it too. The others lie on a street or on level ground. */
-const BANKED: ReadonlySet<string> = new Set(['Sinsenkrysset', 'Sportsplassen', 'Ekebergparken', 'Øraker', 'Furulund', 'Skøyen']);
+/** Tram stops in the side of a hill, or right against a street that lies a little higher, which would lie under it too. The others lie on a street or on level ground. */
+const BANKED: ReadonlySet<string> = new Set(['Sinsenkrysset', 'Sportsplassen', 'Ekebergparken', 'Øraker', 'Furulund', 'Skøyen', 'Kastellet', 'Sinsenterrassen']);
 
 interface Bay { a: Section; b: Section; l: number; /** Whether the platform begins or ends with it. */ first: boolean; last: boolean }
 const key = (i: number, j: number): number => (i + 4096) * 8192 + j + 4096;

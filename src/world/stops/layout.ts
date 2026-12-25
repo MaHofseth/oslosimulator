@@ -4,7 +4,7 @@ import { platformOf, sixCall } from '../../sim/cars';
 import { DESIGNS, LETTERED, look, SHELTERED, WALLS, SHELTERS, type Design, type Look } from './special';
 import { shellOf } from '../areas/undergrounds/shells';
 import { STAIR_DECKS } from '../decks';
-import { footings, narrow, onto, open, past, roofsOf, styleOf, waysOf, type Style, type Way } from './station';
+import { bare, footings, narrow, onto, open, past, roofsOf, styleOf, waysOf, type Style, type Way } from './station';
 
 /**
  * Where everything on a platform goes. Plain numbers, no three.js, so the tests can check the real map.
@@ -26,6 +26,8 @@ export const CLEAR = 1.5;
 const RAMP = 1.8;
 /** Stations whose platforms back to back are one floor from track to track: as wide as it takes to meet, also round the buffers of a track that ends between them. */
 const ISLANDS: ReadonlySet<string> = new Set(['Bekkestua']);
+/** Whether a place on a platform at height y is under stairs up from it, or lower under them than a head. */
+const below = (x: number, z: number, y: number): boolean => STAIR_DECKS.some((d) => { const f = d.find(x, z, 0.35); return !!f && f.y > y - 0.3 && f.y - d.thick < y + 2.3; });
 
 export interface Frame {
   x: number; y: number; z: number;
@@ -331,9 +333,9 @@ export function layout(net: NetworkData): Platform[] {
     if (one) p.onward = ([-1, 1] as const).map((end) => { const s = past(p, end, 0.5) as Section, r = (s.e + s.w) / 2; return top(others, s.x + s.nx * r, s.z + s.nz * r) !== undefined; }) as [boolean, boolean];
     p.island = others.length > 0 && l.filter((s) => top(others, s.x + s.nx * (s.w + 0.45), s.z + s.nz * (s.w + 0.45)) !== undefined).length > l.length / 2 || undefined;
   }
-  // Nothing and nobody stands where the stairs up from an island come down, or lower under them than a head.
-  for (const p of out) if (ISLANDS.has(p.site.name) && p.metro) {
-    const under = (x: number, z: number, y: number): boolean => STAIR_DECKS.some((d) => { const f = d.find(x, z, 0.35); return !!f && f.y > y - 0.3 && f.y - d.thick < y + 2.3; });
+  // Nothing and nobody stands where the stairs up from a platform come down, or lower under them than a head.
+  for (const p of out) if (p.metro && (p.ways || ISLANDS.has(p.site.name))) {
+    const under = below;
     p.items = p.items.filter((i) => i.kind === 'marker' || i.kind === 'shelter' || [-0.5, 0, 0.5].every((k) => { const q = i.along * k; return !under(i.x + i.nx * i.r + i.tx * q, i.z + i.nz * i.r + i.tz * q, i.y); }));
     p.slots = p.slots.filter((s) => !under(s.x, s.z, s.y));
   }
@@ -457,6 +459,7 @@ function furnish(p: Platform, tracks: Tracks, at: (q: number) => Frame): void {
   const put = (kind: Item['kind'], q: number, r: number, across: number, along: number, behind = false, more: Partial<Item> = {}): boolean => {
     const f = at(q);
     if (!clear(f, r, across, along) || (!behind && r + across / 2 > narrowest(q, along / 2) + 0.02)) return false;
+    if (p.ways && kind !== 'shelter' && [-0.5, 0, 0.5].some((k) => below(f.x + f.nx * r + f.tx * along * k, f.z + f.nz * r + f.tz * along * k, f.y + surface(p, q).h))) return false;
     p.items.push({ kind, ...f, y: f.y + surface(p, q).h, q, r, across, along, ...more });
     return true;
   };
@@ -560,12 +563,12 @@ type Put = (kind: Item['kind'], q: number, r: number, across: number, along: num
 function station(p: Platform, put: Put, free: (q: number, r: number, along: number, across: number, gap?: number) => boolean, narrowest: (q: number, half: number) => number, inner: (q: number, half: number) => number, first: (qs: number[], place: (q: number) => boolean) => boolean, steps: (from: number, to: number, by?: number) => number[]): void {
   const L = p.length, ways = p.ways!, style = styleOf(p.site.name), gate = (q: number, half: number): boolean => ways.some((w) => !w.end && Math.abs(w.q - q) < half + w.wide / 2 + 0.3);
   const roof = (q: number, long: number): boolean => {
-    const e = inner(q, long / 2 + 0.2), w = narrowest(q, long / 2 + 0.2), deep = Math.min(style === 'timber' ? 2.4 : 3.2, w - e - 0.35), wall = w - 0.3;
+    const e = inner(q, long / 2 + 0.2), w = narrowest(q, long / 2 + 0.2), deep = Math.min(style === 'timber' ? 2.4 : style === 'wing' ? 3.7 : 3.2, w - e - 0.35), wall = w - 0.3;
     return deep >= 0.9 && free(q, w - 0.1 - deep / 2, long, deep) && put('shelter', q, w - 0.1 - deep / 2, deep, long, false, { wall, ends: 0.1, style });
   };
   // A long roof in lengths that follow the platform where it curves.
   if (!p.deep) for (const [a, b] of roofsOf(p)) for (let k = 0, n = Math.ceil((b - a) / 13), l = (b - a) / n; k < n; k++) for (const cut of [0.35, 1.5, 3]) if (l - cut >= 2.2 && roof(a + (k + 0.5) * l, l - cut)) break;
-  if (!p.deep && !p.items.some((i) => i.kind === 'shelter') && p.site.shelter) for (const long of [9, 6, 4]) if (first(steps(0, L * 0.35, 2).flatMap((d) => [L / 2 + d, L / 2 - d]).filter((q) => !gate(q, long / 2)), (q) => roof(q, long))) break;
+  if (!p.deep && !p.items.some((i) => i.kind === 'shelter') && p.site.shelter && style !== 'own' && !bare(p.site.name)) for (const long of [9, 6, 4]) if (first(steps(0, L * 0.35, 2).flatMap((d) => [L / 2 + d, L / 2 - d]).filter((q) => !gate(q, long / 2)), (q) => roof(q, long))) break;
   /** Along the back, clear of the ways in. */
   const back = (kind: Item['kind'], at: number, across: number, along: number, inset = 0.16, far = 9): boolean => first(steps(0, far, 0.7).flatMap((d) => [at + d, at - d]).filter((q) => q > along / 2 + 0.6 && q < L - along / 2 - 0.6 && !gate(q, along / 2)), (q) => {
     const r = narrowest(q, along / 2) - inset - across / 2;

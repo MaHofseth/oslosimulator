@@ -1,9 +1,12 @@
 import type { Weather } from '../sim/tram';
 import type { ChunkData } from '../map';
 import { sphereOf, type Part } from './mesh';
-import { asphalt, PALETTES, type Palette } from './palette';
+import { asphalt, LIES, slabs, PALETTES, type Palette } from './palette';
+import { shore } from './lakes';
+import { type Plain, plainOf } from './plain';
 import { bilinear, type Cell, faceted, type Terrain } from './terrain';
 import type { Laid } from './sidewalks';
+import { SITE as ROA } from './areas/roa/land';
 import { kerbed } from './street/roads';
 import { FALL, STRIDE } from './sidewalks/walks';
 import { reserved } from './street/eufemia';
@@ -66,6 +69,12 @@ function unsunk(p: number[]): number[][] {
   return out;
 }
 
+/** A line so far to the side of another. */
+function beside(p: number[], o: number): number[] {
+  const n = p.length / 2;
+  return Array.from({ length: n }, (_, i) => { const a = Math.max(0, i - 1) * 2, b = Math.min(n - 1, i + 1) * 2, dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], l = Math.hypot(dx, dz) || 1; return [p[i * 2] - (dz / l) * o, p[i * 2 + 1] + (dx / l) * o]; }).flat();
+}
+
 /** Streets, parks, water and track beds of one chunk, painted onto its terrain. */
 export class Painter {
   private shapes: Shape[] = [];
@@ -86,17 +95,25 @@ export class Painter {
     const stroke = (pts: number[], color: keyof Palette, width: number, dash: number[] = [], cap: CanvasLineCap = 'round') =>
       this.shapes.push({ ...toPath([pts], false), draw: (c, p, pal) => { c.strokeStyle = pal[color]; c.lineWidth = width; c.lineCap = cap; c.setLineDash(dash); c.stroke(p); c.setLineDash([]); } });
 
+    // In town, where bare ground is paving, somebody who keeps a hedge has a lawn behind it. Under all else, so squares and streets are as they were.
+    for (const { p, k } of data.hedges ?? []) if (!k && paving(p[0], p[1]) && !downtown(p[0], p[1])) stroke(p, 'green', LAWN);
+    const far = plainOf(data, cell.i * this.size, cell.j * this.size); // under the lawns and woods that the map lays on them
+    for (const p of far.asphalt) fill([p], 'yard');
+    for (const p of far.stones) fill([p], 'ballast');
     for (const ring of data.sea) fill([ring], 'water');
-    const color = { w: 'water', g: 'green', f: 'wood', s: 'sand', p: 'plaza', a: 'field', m: 'rough' } as const;
-    for (const a of data.areas) if (a.t === 'w' && touches(river(), toPath([a.p], true).box)) this.water([a.p, ...a.o]); else fill([a.p, ...a.o], color[a.t]);
+    const color = { w: 'water', g: 'green', f: 'wood', s: 'sand', p: 'plaza', a: 'field', m: 'rough', e: 'putt' } as const;
+    for (const a of data.areas) if (a.t === 'w' && touches(river(), toPath([a.p], true).box)) this.water([a.p, ...a.o]); else if (a.t !== 'p') fill([a.p, ...a.o], a.t === 'w' && shore(a.p) ? 'rough' : color[a.t]);
     const parks = data.areas.filter((a) => a.t === 'g' || a.t === 'f');
     this.leaves(canopyOf(data, cell.i * this.size, cell.j * this.size, this.size).trees, (x, z) => inside(x, z, CENTRE) && !parks.some((a) => inside(x, z, a.p)));
     for (const rings of banks) this.shapes.push({ ...toPath(rings, true), draw: (c, q, pal) => { c.globalAlpha = 0.42; c.fillStyle = pal.rough; c.fill(q); c.globalAlpha = 1; } });
     for (const { w, p } of data.streams ?? []) { stroke(p, 'wood', w + 2.4); stroke(p, 'water', w); }
     if (data.canopy) for (const b of data.buildings) this.garden(b, data.roads);
+    for (const p of far.tracks) this.railway(p);
+    this.plain(far, stroke);
     // What runs over a bridge is drawn with it, and not down here: see decks.ts.
     const low = (t: 'f' | 'r') => data.roads.flatMap((r) => (r.t === t ? grounded(r.p, t === 'f').flatMap(unsunk).map((p) => ({ p, t: r.t, k: r.k, w: r.w, cap: (p === r.p ? 'round' : 'butt') as CanvasLineCap })) : [])), streets = low('r');
     for (const r of low('f')) stroke(r.p, 'foot', r.w, [], r.cap);
+    this.squares(data); // on the footpaths: they cross a square on its slabs
     if (cell.i > 1 && cell.i < 5 && cell.j > 0 && cell.j < 4) for (const p of BALLAST) stroke(p, 'ballast', 8.5, [], 'butt'); // the railway, drawn in areas/oslos
     for (const r of streets) stroke(r.p, 'kerb', r.w + 0.3, [], r.cap); // close by, stones lie on it
     for (const r of streets) stroke(r.p, 'road', r.w, [], r.cap);
@@ -107,6 +124,7 @@ export class Painter {
     const beds = (tracks.touching.get(cell.key) ?? []).flatMap((r) => split(r, tracks, onRoad).map((b) => ({ ...b, metro: tracks.net.edges[r.edge].metro })));
     for (const p of lawns(cell.i * this.size, cell.j * this.size, this.size)) fill([p], 'green'); // rails in grass
     for (const b of beds) if (b.kind === 'ballast' && !inside(b.p[0], b.p[1], CENTRE)) stroke(b.p, 'rough', 7.5, [], 'butt'); // nobody mows beside the rails
+    for (const b of ROA.beds) if (b.color === 'ballast') fill([b.p], 'ballast'); // no grass between the tracks at Røa's platforms
     for (const b of beds) if (b.kind === 'ballast') stroke(b.p, 'ballast', b.metro ? 4.4 : 3.4, [], 'butt'); // the metro has stones from one track to the next
     for (const b of beds) if (b.kind === 'ballast') stroke(b.p, 'sleeper', 2.5, [0.26, 0.4], 'butt');
     for (const b of beds) if (b.kind === 'street') stroke(b.p, 'bed', 2.42, [], 'butt'); // close by, a strip with exact edges lies on it: see street/marks.ts
@@ -129,11 +147,50 @@ export class Painter {
     } });
   }
 
+  /** The town away from the lines: earth along the walls of small houses, paths, and streets with a pavement on either side where they are wide enough. */
+  private plain({ buildings, roads }: Plain, stroke: (pts: number[], color: keyof Palette, width: number) => void): void {
+    for (const { p, h } of buildings) if (h < 11 && Math.abs(ringArea(p)) < 320) { const { path, box: [a, b, c, d] } = toPath([p], true); this.shapes.push({ path, box: [a - 1, b - 1, c + 1, d + 1], draw: (q, w, pal) => { q.strokeStyle = pal.wood; q.lineWidth = 1.6; q.stroke(w); } }); }
+    const low = roads.flatMap((r) => grounded(r.p, r.t === 'f').flatMap(unsunk).map((p) => ({ p, w: r.w, t: r.t, wide: r.w >= 5.5 && r.w < 10.5 }))), streets = low.filter((r) => r.t === 'r');
+    for (const r of low) if (r.t === 'f') stroke(r.p, 'foot', r.w);
+    for (const r of streets) if (r.wide) stroke(r.p, 'foot', r.w + 4);
+    for (const r of streets) stroke(r.p, 'kerb', r.w + 0.3);
+    for (const r of streets) stroke(r.p, 'road', r.w);
+  }
+
+  /** A railway track nobody drives on: stones, sleepers as one band, and the rails. */
+  private railway(p: number[]): void {
+    const line = toPath([p], false), rails = toPath([-0.75, 0.75].map((o) => beside(p, o)), false), [a, b, c, d] = line.box;
+    this.shapes.push({ path: line.path, box: [a - 2, b - 2, c + 2, d + 2], draw: (q, w, pal) => {
+      q.lineCap = 'butt'; q.strokeStyle = pal.ballast; q.lineWidth = 3.6; q.stroke(w); q.globalAlpha = 0.5; q.strokeStyle = pal.sleeper; q.lineWidth = 2.5; q.stroke(w);
+      q.globalAlpha = 1; q.strokeStyle = pal.plate; q.lineWidth = 0.16; q.stroke(rails.path);
+    } });
+  }
+
   /** Two tracks in each half of a street, where wheels have worn the asphalt light, or the snow dark. */
   private wheels(p: number[], w: number): void {
-    const n = p.length / 2, at = (o: number): number[] => Array.from({ length: n }, (_, i) => { const a = Math.max(0, i - 1) * 2, b = Math.min(n - 1, i + 1) * 2, dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], l = Math.hypot(dx, dz) || 1; return [p[i * 2] - (dz / l) * o, p[i * 2 + 1] + (dx / l) * o]; }).flat();
-    const lane = Math.min(w / 4, 2.6), { path, box: [a, b, c, d] } = toPath([-lane - 0.78, -lane + 0.78, lane - 0.78, lane + 0.78].map(at), false);
+    const lane = Math.min(w / 4, 2.6), { path, box: [a, b, c, d] } = toPath([-lane - 0.78, -lane + 0.78, lane - 0.78, lane + 0.78].map((o) => beside(p, o)), false);
     this.shapes.push({ path, box: [a - 1, b - 1, c + 1, d + 1], draw: (c, p, pal) => { c.strokeStyle = pal.wheel; c.lineCap = 'butt'; c.globalAlpha = 0.22; for (const w of [0.75, 0.5, 0.28]) { c.lineWidth = w; c.stroke(p); } c.globalAlpha = 1; } });
+  }
+
+  /**
+   * Squares, paved with slabs that lie as most of their sides do. Nothing half clear may lie on their colour, which says how
+   * (see `slabs`): so they come after all such, spare the lawns that the map lays on them, and get the earth round their trees again.
+   */
+  private squares(data: ChunkData): void {
+    const { cell: { i, j }, size } = this, trees = canopyOf(data, i * size, j * size, size).trees;
+    data.areas.forEach((a, k) => {
+      if (a.t !== 'p') return;
+      const { path, box } = toPath([a.p, ...a.o], true), color = slabs(lie(a.p)), over = data.areas.slice(k + 1).filter((b) => b.t !== 'p').map((b) => toPath([b.p, ...b.o], true)).filter((b) => meets(b.box, box));
+      this.shapes.push({ path, box, draw: (c, p) => {
+        c.save();
+        for (const b of over) { const clip = new Path2D(); clip.rect(box[0] - 9, box[1] - 9, box[2] - box[0] + 18, box[3] - box[1] + 18); clip.addPath(b.path); c.clip(clip, 'evenodd'); }
+        c.fillStyle = color; c.fill(p, 'evenodd'); c.restore();
+      } });
+      for (let t = 0; t < trees.length; t += 4) if (inside(trees[t], trees[t + 1], a.p) && !a.o.some((o) => inside(trees[t], trees[t + 1], o))) {
+        const [x, z] = [trees[t], trees[t + 1]], bed = new Path2D(); bed.arc(x, z, 0.75, 0, 7);
+        this.shapes.push({ path: bed, box: [x - 1, z - 1, x + 1, z + 1], draw: (c, p, pal) => { c.fillStyle = pal.wood; c.fill(p); } });
+      }
+    });
   }
 
   /** Under trees the grass is thin and dark, and most so by the stem; in paving there is only the bed they stand in. */
@@ -188,7 +245,7 @@ export class Painter {
   paint(x0: number, z0: number, span: number, size: number, weather: Weather): ImageBitmap {
     const hits = (b: Shape['box']) => b[2] >= x0 - 8 && b[0] <= x0 + span + 8 && b[3] >= z0 - 8 && b[1] <= z0 + span + 8;
     const holes = this.holes.filter((h) => hits(h.box)), canvas = new OffscreenCanvas(size, size);
-    const c = canvas.getContext('2d', { alpha: holes.length > 0 })!, plain = PALETTES[weather], pal = { ...plain, road: asphalt(plain.road), wheel: asphalt(plain.wheel) };
+    const c = canvas.getContext('2d', { alpha: holes.length > 0 })!, plain = PALETTES[weather], pal = { ...plain, road: asphalt(plain.road), wheel: asphalt(plain.wheel), yard: asphalt(plain.yard) };
     c.fillStyle = pal.land;
     c.fillRect(0, 0, size, size);
     c.setTransform(size / span, 0, 0, size / span, (-x0 * size) / span, (-z0 * size) / span);
@@ -219,6 +276,13 @@ export class Painter {
   }
 }
 
+const meets = (a: Shape['box'], b: Shape['box']): boolean => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+/** How slabs lie in a square: along most of its sides, or across them, 0 to LIES - 1. */
+export function lie(p: readonly number[]): number {
+  let u = 0, v = 0; // four times the angle, so that along and across are the same
+  for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length, x = p[j] - p[i], z = p[j + 1] - p[i + 1], a = 4 * Math.atan2(z, x), l = x * x + z * z; u += l * Math.cos(a); v += l * Math.sin(a); }
+  return ((Math.round((Math.atan2(v, u) / 4 / Math.PI) * LIES) % LIES) + LIES) % LIES;
+}
 const parts = (css: string): number[] => [1, 3, 5].map((i) => parseInt(css.slice(i, i + 2), 16));
 const ringArea = (p: readonly number[]): number => { let a = 0; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += p[j] * p[i + 1] - p[i] * p[j + 1]; return a / 2; };
 /** Soft blotches between 0 and 1, the same wherever they are asked for. */
@@ -227,6 +291,8 @@ function cloud(x: number, z: number): number {
   return (at(i, j) * (1 - f) + at(i + 1, j) * f) * (1 - g) + (at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f) * g;
 }
 
+/** How wide the lawn along a hedge in town is, both sides together, metres. A guess: most gardens in front of the old blocks are four to six deep. */
+const LAWN = 11;
 const SHORT = 32; // samples two metres apart
 /** Oslo inside Ring 2, as AREAS in tools/places.mjs. The trams' rails lie in paving all over it: across squares, past platforms and over crossings. */
 export const CENTRE = [-1295, -440, -1130, -670, -648, -1187, -261, -1489, 72, -1814, 234, -1933, 721, -1877, 1083, -1828, 1334, -1708, 1769, -1563, 2228, -1270, 2635, -894,

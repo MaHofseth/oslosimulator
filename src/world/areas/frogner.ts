@@ -15,6 +15,8 @@ import { HOMES, Town, eaves, home, type Home, type Near } from './frogner/houses
 import { away, rails } from './frogner/line';
 import { SOLLI, SPECIAL, solli } from './frogner/places';
 import { decals } from './frogner/textures';
+import { ID as SOMMERRO, sommerro } from './frogner/sommerro';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, SMALL = 280, FINE = 110;
 /** The houses are drawn in groups round these places along the line, so that only those in view cost anything. */
@@ -84,7 +86,7 @@ export class Frogner implements Area {
     for (const group of GROUPS.keys()) {
       const works: Works[] = [], fine: Works[] = [];
       for (const { h, l, group: g, outline } of this.homes) if (g === group) {
-        const b = new Town(h.buff ? 'buff' : 'plaster'), d = new Works('plaster', true), at = yield* home(b, d, h, l.p, y, town.filter((o) => o.outline !== outline && Math.hypot(o.x - l.p[0], o.z - l.p[1]) < 130), street);
+        const b = new Town(h.buff ? 'buff' : 'plaster'), d = new Works('plaster', true), at = h.id === SOMMERRO ? yield* sommerro(b, d, l.p, y) : yield* home(b, d, h, l.p, y, town.filter((o) => o.outline !== outline && Math.hypot(o.x - l.p[0], o.z - l.p[1]) < 130), street);
         SPECIAL[h.id]?.(b, l.p, at, y); works.push(b); fine.push(d); yield;
       }
       if (works.length) { this.draw(works, Infinity); yield; this.draw(fine, FINE, ALWAYS, false); yield; }
@@ -129,7 +131,7 @@ export class Frogner implements Area {
     this.group.visible = away < afar(SIGHT[this.weather]) + 120;
     if (!this.group.visible) return;
     if (!this.started) void this.start();
-    if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
+    if (this.work) this.toil(share(away < NEAR ? NEAR_WORK : FAR_WORK));
     for (const p of this.parts) p.group.visible = p.when.includes(this.weather) && camera.distanceTo(p.sphere.center) < Math.min(p.sight, afar(SIGHT[this.weather])) + p.sphere.radius;
   }
 }

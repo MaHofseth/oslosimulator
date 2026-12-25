@@ -4,6 +4,7 @@ import { pointsKey } from '../src/sim/network';
 import { RailPath } from '../src/sim/railpath';
 import { Service } from '../src/sim/service';
 import { TRAM, Tram, type Weather } from '../src/sim/tram';
+import { MX3000, MX6, SL79, SL95 } from '../src/sim/drives';
 import type { Mode, RailView } from '../src/sim/types';
 import { AHEAD, BRANCH, DEPOT, LOOP, STRAIGHT, drive, jumps, toyNetwork } from './sim-shared';
 
@@ -69,7 +70,7 @@ describe('controls of the SL18', () => {
     return run(tram, seconds);
   };
   it('accelerates and brakes alike uphill, downhill and on the flat', () => {
-    for (const notch of [-5, -2, 1, 3]) {
+    for (const notch of [-5, -2, 1, 2, 3]) {
       const level = at(0, notch, 25).a;
       for (const grade of [-0.06, 0.06]) expect(at(grade, notch, 25).a).toBeCloseTo(level, 1);
     }
@@ -81,9 +82,61 @@ describe('controls of the SL18', () => {
   });
   it('holds itself at a standstill on any slope until there is power', () => {
     for (const grade of [-0.09, 0, 0.09]) {
-      for (const notch of [0, -1, -5]) expect(at(grade, notch, 0, 'snow', 10).s).toBe(0);
-      expect(at(grade, 1, 0, 'clear', 3).v).toBeGreaterThan(0.2);
+      for (const notch of [1, 0, -1, -5]) expect(at(grade, notch, 0, 'snow', 10).s).toBe(0); // the first notch holds the speed, which is none
+      expect(at(grade, 2, 0, 'clear', 3).v).toBeGreaterThan(0.2);
     }
+  });
+  describe('cruise control, the first notch of power', () => {
+    const KINDS = Object.entries({ SL18: TRAM, SL95, SL79, MX3000, MX6 });
+    it.each(KINDS)('keeps the speed of the %s, on the flat and on hills, whatever the weather', (_, type) => {
+      for (const kmh of [8, 30, 60]) for (const weather of ['clear', 'rain', 'snow'] as const) for (const grade of [-0.04, 0, 0.02]) {
+        const tram = new Tram(hill(grade), weather, type);
+        tram.v = kmh / 3.6; tram.passengers = 60; tram.setNotch(1);
+        run(tram, 5); const held = tram.kmh, name = `${kmh} km/h, ${weather}, ${grade}`;
+        expect(Math.abs(held - kmh), name).toBeLessThan(4); // what a slope does before the motors have taken hold
+        for (let i = 0; i < 40; i++) expect(Math.abs(run(tram, 1).kmh - held), name).toBeLessThan(0.3);
+      }
+    });
+    it.each(KINDS)('takes over the %s from full power and from the brake without a jolt back', (_, type) => {
+      for (const before of [5, -3]) {
+        const tram = new Tram(flat, 'clear', type);
+        tram.v = 35 / 3.6; tram.setNotch(before); run(tram, 2);
+        const at = tram.kmh; tram.setNotch(1);
+        let most = 0; for (let i = 0; i < 300; i++) { tram.step(1 / 60); if (before > 0) most = Math.max(most, tram.kmh); }
+        expect(Math.abs(tram.kmh - at)).toBeLessThan(4);
+        if (before > 0) expect(most - tram.kmh).toBeLessThan(0.1); // no more than it settles at
+        expect(tram.cruise! * 3.6).toBeCloseTo(tram.kmh, 1);
+      }
+    });
+    it('gets its speed back after a hill too steep for it', () => {
+      const steep: RailView = { ...flat, grade: (s) => (s > 200 && s < 500 ? 0.08 : 0) }, tram = new Tram(steep);
+      tram.v = 65 / 3.6; tram.passengers = 200; tram.setNotch(1);
+      let least = 99; while (tram.s < 520) { tram.step(1 / 60); least = Math.min(least, tram.kmh); }
+      expect(least).toBeLessThan(62); expect(run(tram, 30).kmh).toBeGreaterThan(64);
+    });
+    it('lets go for any other notch, the brakes and the doors, and holds the new speed after a boost', () => {
+      const tram = new Tram(flat);
+      tram.v = 10; tram.setNotch(1); run(tram, 1); expect(tram.cruise).toBeDefined();
+      tram.setNotch(0); run(tram, 0.1); expect(tram.cruise).toBeUndefined();
+      tram.setNotch(1); run(tram, 1); tram.boost = true; run(tram, 0.5); tram.boost = false; const fast = tram.kmh;
+      expect(fast).toBeGreaterThan(50); expect(run(tram, 10).kmh).toBeCloseTo(fast, -1);
+      tram.emergency = true; run(tram, 15); expect([tram.v, tram.cruise]).toEqual([0, undefined]);
+      tram.emergency = false; run(tram, 5); expect(tram.v).toBe(0); // stays there
+      tram.setNotch(2); expect(run(tram, 3).v).toBeGreaterThan(0.5);
+    });
+    it.each(KINDS)('holds the %s at speeds that only the super boost reaches, with no top of its own', (_, type) => {
+      for (const kmh of [95, 140, 195]) for (const weather of ['clear', 'snow'] as const) for (const grade of [-0.04, 0, 0.04]) {
+        const tram = new Tram(hill(grade), weather, type), name = `${kmh} km/h, ${weather}, ${grade}`;
+        tram.v = kmh / 3.6; tram.passengers = 60; tram.setNotch(1);
+        run(tram, 5); expect(Math.abs(tram.kmh - kmh), name).toBeLessThan(4);
+        const held = tram.kmh; expect(Math.abs(run(tram, 30).kmh - held), name).toBeLessThan(0.5);
+        tram.setNotch(0); expect(run(tram, 1).cruise, name).toBeUndefined();
+      }
+    });
+    it('is not how the autopilot is driven, whose first notch still pulls', () => {
+      const tram = new Tram(flat);
+      tram.setNotch(1, true); expect(run(tram, 5).v).toBeGreaterThan(0.8); expect(tram.cruise).toBeUndefined();
+    });
   });
   it('stops hardest at the far end of the controller, which can be let go of while moving', () => {
     const metres = (weather: Weather, how: 'service' | 'farebrems' | 'emergency') => {
@@ -286,7 +339,7 @@ describe('free roam', () => {
     tram.s += 5 + TRAM.length + 3; // rear is now 3 m clear of the points, short of the 12 m lock
     service.changeEnds();
     expect(service.points).toMatchObject({ chosen: 0, locked: false });
-    tram.setNotch(1);
+    tram.setNotch(2);
     until(service, () => tram.v > 0);
     expect(service.points?.locked).toBe(true);
   });

@@ -1,18 +1,17 @@
-/** One right hand in a uniform sleeve, closed round whatever it holds. All of it is smooth tubes through rings, in one mesh. */
+/** One right hand in a uniform sleeve, closed round whatever it holds. The sleeve, and the hand on the pistol, are smooth tubes through rings; the others have a skin (flesh.ts). */
 import * as THREE from 'three';
-import { ARM, BENDS, FINGERS, joints, LONG, type Motion } from './waves';
+import { Flesh } from './flesh';
+import { ARM, BENDS, joints, LONG, type Motion } from './waves';
 
 type Ring = [x: number, y: number, z: number, across: number, up: number, color: string];
 const SKIN = '#d9a98a', CREASE = '#c08467', TIP = '#e0a084', NAIL = '#e9bda8', CLOTH = '#1f2531', FOLD = '#151922', SHIRT = '#e9edf1';
-/** The skin over a bent joint, and in the fold of a straight one. */
-const KNUCKLE = '#d39e80', FOLDED = '#cb9274';
 const UP = new THREE.Vector3(0, 1, 0);
 const tones = new Map<string, readonly number[]>();
 const tone = (color: string) => { let c = tones.get(color); if (!c) tones.set(color, c = new THREE.Color(color).toArray()); return c; };
 
 /** Collects the tubes. The same tubes can be made again in other places, into the same memory, so that a hand can move. */
 class Skin {
-  private pos = new Float32Array(24000); private nor = new Float32Array(24000); private col = new Float32Array(24000);
+  private pos = new Float32Array(48000); private nor = new Float32Array(48000); private col = new Float32Array(48000);
   private readonly index: number[] = [];
   private n = 0; private fresh = true;
   /** The rings of the tube being made: x, y, z, across, up, and the colour. */
@@ -68,6 +67,14 @@ class Skin {
       for (const [l, r, color] of part) { const d = l === 0.23 ? long : l; this.ring(from.x + arm.x * d, from.y + arm.y * d, from.z + arm.z * d, r * 0.86, r, color); }
       this.join(16, 1, 0, false);
     }
+    return this;
+  }
+  /** The skin of a whole hand, put in place by `lay`. */
+  piece(lay: (pos: Float32Array, nor: Float32Array, at: number) => void): this {
+    const { pos, nor, col, index, n } = this;
+    lay(pos, nor, n);
+    if (this.fresh) { col.set(Flesh.colors, n * 3); for (const i of Flesh.index) index.push(n + i); }
+    this.n += Flesh.size();
     return this;
   }
   build(): THREE.BufferGeometry {
@@ -146,39 +153,8 @@ export class Moving {
 }
 const BONES = new Float64Array(63), THUMB = new Float64Array(9), BENT = new Float64Array(16), FLAT = new THREE.Vector3(), REACH = new THREE.Vector3(), I = new THREE.Quaternion();
 
-const LEVEL = new THREE.Vector3(-1, 0, 0), N = new THREE.Vector3(), AT = new THREE.Vector3(), WAY = new THREE.Vector3(), SIDE = new THREE.Vector3();
-const NAILS = [[0.4, 0.84, 0.46], [0.58, 0.82, 0.56], [0.78, 0.74, 0.42]];
-/**
- * A hand lying flat, palm down: the wrist in the origin, the fingers ahead along -z and the thumb to the left. `bends` has four numbers
- * for each finger, `thumb` the places of its two joints and its tip, and `flat` is square to the plane it bends in.
- */
+const WAY = new THREE.Vector3();
+/** The skin of the hand (flesh.ts) and the sleeve, for the bends of the fingers, the joints of the thumb, and the way down the arm. */
 function flesh(skin: Skin, bends: ArrayLike<number>, thumb: ArrayLike<number>, flat: THREE.Vector3, reach: THREE.Vector3): Skin {
-  skin.ring(reach.x * 0.03, reach.y * 0.03, reach.z * 0.03, 0.026, 0.021, SKIN).ring(0, 0, 0, 0.0265, 0.0195, SKIN).ring(0, 0.001, -0.03, 0.034, 0.0185, SKIN).ring(0, 0.002, -0.06, 0.039, 0.0165, SKIN).ring(0, 0.001, -0.084, 0.0395, 0.0135, SKIN).ring(0, -0.001, -0.098, 0.035, 0.009, SKIN).join(18, 2, 0, true, LEVEL); // palm
-  skin.ring(0.019, -0.008, -0.008, 0.012, 0.011, SKIN).ring(0.026, -0.009, -0.04, 0.0125, 0.012, SKIN).ring(0.027, -0.006, -0.07, 0.01, 0.01, SKIN).join(10, 2, 0, true, LEVEL); // its heel
-  for (let i = 0; i < 4; i++) {
-    const [x, z, r] = FINGERS[i], turn = (bends[i * 4 + 3] * Math.PI) / 180;
-    SIDE.copy(LEVEL).applyAxisAngle(UP, turn); AT.set(x, 0.001, z);
-    const ring = (by: number, k: number, color: string, lift = 0) => { N.crossVectors(SIDE, WAY); skin.ring(AT.x + WAY.x * by + N.x * lift, AT.y + WAY.y * by + N.y * lift, AT.z + WAY.z * by + N.z * lift, r * k, r * k, color); };
-    WAY.set(0, 0, -1).applyAxisAngle(UP, turn); ring(-0.03, 0.75, SKIN, -0.003); ring(-0.008, 1.08, SKIN); // under the skin of the hand
-    let bent = 0;
-    for (let k = 0; k < 3; k++) {
-      const b = bends[i * 4 + k], l = FINGERS[i][3 + k], sharp = b > 40;
-      bent += (b * Math.PI) / 180;
-      WAY.set(0, -Math.sin(bent), -Math.cos(bent)).applyAxisAngle(UP, turn);
-      if (k === 0) ring(l * 0.22, 1.06, SKIN); else ring(sharp ? 0.004 : 0.003, 1.01 - k * 0.07, SKIN);
-      ring(l * 0.5, 0.98 - k * 0.06, SKIN);
-      if (k < 2) { ring(l - 0.004, 1 - k * 0.06, SKIN); AT.addScaledVector(WAY, l); ring(0, 1 - k * 0.06, sharp ? KNUCKLE : FOLDED, sharp ? -0.001 : 0); } else { ring(l * 0.72, 0.84, TIP); ring(l - r * 0.6, 0.66, TIP); }
-    }
-    skin.join(12, 2, 0.3, true, SIDE);
-    // The nail lies on the back of the last part.
-    const l = FINGERS[i][5]; N.crossVectors(SIDE, WAY);
-    for (const [f, off, wide] of NAILS) { const by = 0.0005 - r * off; skin.ring(AT.x + WAY.x * l * f + N.x * by, AT.y + WAY.y * l * f + N.y * by, AT.z + WAY.z * l * f + N.z * by, r * wide, 0.0009, NAIL); }
-    skin.join(8, 2, 0, true, SIDE);
-  }
-  const jx = thumb[0], jy = thumb[1], jz = thumb[2], bx = thumb[3], by = thumb[4], bz = thumb[5], tx = thumb[6], ty = thumb[7], tz = thumb[8], mix = (a: number, b: number, t: number) => a + (b - a) * t;
-  const between = (ax: number, ay: number, az: number, cx: number, cy: number, cz: number, t: number, across: number, up: number, color: string) => skin.ring(mix(ax, cx, t), mix(ay, cy, t), mix(az, cz, t), across, up, color);
-  skin.ring(-0.006, -0.008, -0.006, 0.013, 0.013, SKIN); between(-0.012, -0.01, -0.012, jx, jy, jz, 0.5, 0.0155, 0.0165, SKIN); skin.ring(jx, jy, jz, 0.0125, 0.0125, SKIN); between(jx, jy, jz, bx, by, bz, 0.55, 0.0105, 0.0105, SKIN);
-  skin.ring(bx, by, bz, 0.0108, 0.0108, CREASE); between(bx, by, bz, tx, ty, tz, 0.5, 0.0105, 0.0102, SKIN); between(bx, by, bz, tx, ty, tz, 0.85, 0.0088, 0.0084, TIP).join(12, 3, 0, true, flat);
-  skin.ring(-0.02, -0.004, -0.028, 0.008, 0.014, SKIN); between(jx, jy, jz, -0.028, 0, -0.075, 0.5, 0.0075, 0.013, SKIN).ring(-0.026, -0.002, -0.08, 0.007, 0.011, SKIN).join(10, 2, 0, true, LEVEL); // the web between thumb and hand
-  return skin.sleeve(WAY.copy(reach).multiplyScalar(0.02), reach);
+  return skin.piece((pos, nor, at) => Flesh.lay(pos, nor, at, bends, thumb, flat, reach)).sleeve(WAY.copy(reach).multiplyScalar(0.02), reach);
 }

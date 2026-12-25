@@ -201,6 +201,12 @@ for (const w of ways) if (!used.has(w.e.id) && crosses(w.p)) {
   bridges.push({ id: w.e.id, name: w.e.tags.name ?? '', ring: [[a[0] - nx * wide, a[1] - nz * wide], [b[0] - nx * wide, b[1] - nz * wide], [b[0] + nx * wide, b[1] + nz * wide], [a[0] + nx * wide, a[1] + nz * wide]], on: [w], way: w.p, wide });
 }
 const tramY = (x, z) => { let best = { d: Infinity, y: NaN }; for (const e of net.edges) for (let k = 0; k < e.y.length; k++) { const d = Math.hypot(e.p[2 * k] - x, e.p[2 * k + 1] - z); if (d < best.d) best = { d, y: e.y[k] }; } return best; };
+// How high a street that goes on from a bridge really lies, which the grid's coarse land does not know: its own height (tools/roadheights.mjs) by the bridge's end, `out` pointing away from it.
+const own = []; for (const [, c] of chunks) for (const r of c?.data.roads ?? []) if (r.t === 'r' && r.h) for (let k = 2, s = 0; k < r.p.length; k += 2) { const [ax, az, bx, bz] = r.p.slice(k - 2, k + 2), l = Math.hypot(bx - ax, bz - az); if (l) own.push({ ax, az, ux: (bx - ax) / l, uz: (bz - az) / l, l, s, h: r.h, w: r.w / 2 }); s += l; }
+const streetY = (x, z, out) => {
+  let best = 1.5, y; for (const e of own) for (const far of [6, 9]) { const px = x + out[0] * far, pz = z + out[1] * far; if (Math.abs(e.ax - px) > e.l + 20 || Math.abs(e.az - pz) > e.l + 20 || Math.abs(e.ux * out[0] + e.uz * out[1]) < 0.8) continue; const t = Math.max(0, Math.min(e.l, (px - e.ax) * e.ux + (pz - e.az) * e.uz)), d = Math.max(0, Math.hypot(e.ax + e.ux * t - px, e.az + e.uz * t - pz) - e.w) + far / 100; if (d >= best) continue; best = d; const at = (e.s + t) * 10; let k = 2; while (k < e.h.length - 2 && e.h[k] < at) k += 2; y = (e.h[k - 1] + ((e.h[k + 1] - e.h[k - 1]) * Math.max(0, Math.min(1, (at - e.h[k - 2]) / (e.h[k] - e.h[k - 2] || 1))))) / 100; }
+  return y;
+};
 const decks = [], ARCHES = /^(Nybrua|Ankerbrua|Vaterlands bru|Grünerbrua)$/;
 for (const b of bridges) if (b.way) {
   // A bridge mapped only as its way, which may bend: its line is the way, carried on a little at both ends until it is over land.
@@ -231,7 +237,7 @@ for (const b of bridges) if (b.way) {
   // They lie on land beyond the walls, and their ends are as high as the road they come down on there.
   while (where(...at(s0)).out < 0.6 && s0 > -80) s0 -= 0.5;
   while (where(...at(s1)).out < 0.6 && s1 < 80) s1 += 0.5;
-  const road = (t, way) => { const [x, z] = at(t + way * 0.3); if (tram) { const r = tramY(x, z); if (r.d < 12) return r.y; } return land(x, z); };
+  const road = (t, way) => { const [x, z] = at(t + way * 0.3); if (tram) { const r = tramY(x, z); if (r.d < 12) return r.y; } const g = land(...at(t + way * 0.8)), y = foot ? undefined : streetY(...at(t), [ax * way, az * way]); return y === undefined ? land(x, z) : Math.abs(y - g) < 0.6 ? Math.max(g - 0.2, Math.min(g + 0.2, y)) : y; }; // the street's height, but no step up from the land where that comes near it
   const ends = [road(s0, -1), road(s1, 1)];
   const y = (t) => { if (tram) { const [x, z] = at(t), r = tramY(x, z); if (r.d < 12) return r.y; } return ends[0] + ((ends[1] - ends[0]) * (t - s0)) / (s1 - s0); };
   const line = [s0, (s0 * 2 + s1) / 3, (s0 + 2 * s1) / 3, s1].map((t) => { const [x, z] = at(t); return [r2(x), r2(z), r2(y(t))]; });
@@ -244,12 +250,16 @@ for (const d of decks) {
   for (let j = Math.max(0, Math.floor((box[1] - Z0) / G)); j <= Math.min(NZ, Math.ceil((box[3] - Z0) / G)); j++) for (let i = Math.max(0, Math.floor((box[0] - X0) / G)); i <= Math.min(NX, Math.ceil((box[2] - X0) / G)); i++) {
     if (spotAt.has(`${i},${j}`)) continue;
     const x = X0 + i * G, z = Z0 + j * G, w = where(x, z), s = { i, j, x, z, w, y: map(x, z) };
-    if (w.past < 0.01 && Number.isFinite(s.y)) { spots.push(s); spotAt.set(`${i},${j}`, s); }
+    if (w.past < (d.path ? 0.01 : d.half + 8) && Number.isFinite(s.y)) { spots.push(s); spotAt.set(`${i},${j}`, s); }
   }
 }
 // Under a bridge and on the way up to it the land is as high as its road, so that its ends stand on the bank. Over the water this is the
 // height the squares of the grid reaching onto the bank see; the bed itself is the cutting's.
 const LOW = 0.25; // under it the land keeps so far below its road, but for a square of the grid at each end, where it comes up to it
+for (const d of decks) if (!d.path) {
+  // The map has the hole under a bridge begin well before the bridge (Waldemar Thranes gate at Sannerbrua): there the land is as high as the road for the last metres of the street too.
+  const hole = (t) => { const y = map(d.mx + d.ax * t, d.mz + d.az * t); return !d.foot && !d.tram && d.y(t < 0 ? d.s0 : d.s1) - y > 1.5 ? 16 : G; }; d.far = [hole(d.s0 - 8), hole(d.s1 + 8)];
+}
 for (const s of spots) {
   for (const d of decks) {
     if (d.path) { // along its way: how far off it, and how far past its ends
@@ -261,8 +271,8 @@ for (const s of spots) {
       continue;
     }
     const t = (s.x - d.mx) * d.ax + (s.z - d.mz) * d.az, o = Math.abs(-(s.x - d.mx) * d.az + (s.z - d.mz) * d.ax);
-    const k = Math.min(1, Math.max(0, (Math.max(d.s0 - t, t - d.s1, 0) - G) / 5), Math.max(0, (o - d.half - 1) / 2)), y = d.y(Math.max(d.s0, Math.min(d.s1, t)));
-    if (o <= d.half + 3 && t >= d.s0 - G - 5 && t <= d.s1 + G + 5) s.y = s.y * k + (y - 0.04) * (1 - k);
+    const [f0, f1] = d.far, k = Math.min(1, Math.max(0, (d.s0 - t - f0) / 5, (t - d.s1 - f1) / 5), Math.max(0, (o - d.half - 1) / 2)), y = d.y(Math.max(d.s0, Math.min(d.s1, t)));
+    if (o <= d.half + 3 && t >= d.s0 - f0 - 5 && t <= d.s1 + f1 + 5) s.y = s.y * k + (y - 0.04) * (1 - k);
     // Under it, and in the squares of the grid that reach under it, the land keeps below its road, which would show through.
     if (t >= d.s0 && t <= d.s1 && o < d.half + G * 1.5) s.y = Math.min(s.y, y - LOW * Math.max(0, Math.min(1, (t - d.s0) / G - 1, (d.s1 - t) / G - 1)));
   }

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RIPPLES } from '../../shade/air';
 import type { Weather } from '../../sim/tram';
-import { PALETTES } from '../palette';
+import { LIES, PALETTES } from '../palette';
 import { grit, SIZE } from './grit';
 import { SOFT } from './marks';
 
@@ -15,7 +15,7 @@ function picture(): THREE.DataTexture {
   return (grain = t);
 }
 const color = (): { value: THREE.Color } => ({ value: new THREE.Color() });
-const shared = { streetSnow: { value: 0 }, streetPaint: color(), streetBed: color(), streetRoad: color(), streetKerb: color() };
+const shared = { streetSnow: { value: 0 }, streetPaint: color(), streetBed: color(), streetRoad: color(), streetKerb: color(), streetSlab: color() };
 
 /**
  * Where a spot lies in a square of 24 m, from which every scale is taken as a whole part, so that nothing ends at its edge. It
@@ -43,26 +43,60 @@ const GRAIN = /* glsl */`
 const LEAN = (how: string): string => `#include <normal_fragment_maps>
   normal = normalize(normal + (${how}) * ((streetFine.z - .5) * viewMatrix[0].xyz + (streetFine.w - .5) * viewMatrix[2].xyz));`;
 
+/**
+ * The slabs of a square, 60 by 30 cm, each row half a slab on from the last. What the painter left says how much of a dot is
+ * square (blue less red), and how the slabs lie (green, between the two): see `slabs` in palette.ts. Along and across are whole
+ * numbers of slabs in the 24 m that streetAt counts in, or they would not meet where it begins again.
+ */
+const SLABS = /* glsl */`
+  uniform vec3 streetSlab;
+  float streetSeam(float at, float len, float w) { return (1. - smoothstep(.003, .003 + w, (.5 - abs(fract(at) - .5)) * len)) * min(1., .012 / w); }
+  vec3 streetSquare(vec3 c, float much) {
+    float lie = floor(clamp(((c.g - c.r) / (c.b - c.r) - .2) / .75, 0., 1.) * ${LIES}. + .5) * ${(Math.PI / LIES).toFixed(8)}, near = 0., tone = .5, seam = 0.;
+    if (streetFull) {
+      vec2 on = floor(40. * vec2(cos(lie), sin(lie)) + .5), at = streetAt, wide = fwidth(at) * ${RIPPLES.toFixed(1)};
+      float w = max(.004, max(wide.x, wide.y)), v = 2. * dot(at, vec2(-on.y, on.x)), row = floor(v), u = dot(at, on) + .5 * mod(row, 2.);
+      near = (1. - smoothstep(.05, .3, w)) * smoothstep(.5, .85, much);
+      if (near > 0.) {
+        vec2 mid = vec2(floor(u) + .5 - .5 * mod(row, 2.), .5 * (row + .5));
+        tone = textureLod(streetGrit, vec2(on.x * mid.x - on.y * mid.y, on.y * mid.x + on.x * mid.y) / dot(on, on), 0.).g;
+        seam = max(streetSeam(u, .6, w), streetSeam(v, .3, w));
+      }
+    }
+    vec3 slab = streetSlab * (1. + (tone - .5) * .34 * near + (streetCloud - .5) * .24 + (streetFine.x - .5) * .3) * (1. - .5 * seam * near);
+    return mix(vec3(1., .94, .82) * c.r / max(1. - much, .05), mix(slab, vec3(.74, .79, .86), .6 * streetCover()), much);
+  }`;
+
 /** The picture on the ground has asphalt in violet, which nothing else is: so the shader knows it, and gives it its own colour back. See `asphalt` in palette.ts. */
 function ground(s: THREE.WebGLProgramParametersWithUniforms): void {
   Object.assign(s.uniforms, shared, { streetGrit: { value: picture() } });
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nfloat streetTar = 0.;')
-    .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\n${GRAIN}`)
+    .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\n${GRAIN}\n${SLABS}`)
     .replace('#include <map_fragment>', /* glsl */`#include <map_fragment>
     {
-      vec3 c = diffuseColor.rgb; float low = min(c.r, c.b);
+      vec3 c = diffuseColor.rgb; float much = clamp((c.b - c.r) / .8, 0., 1.);
+      streetGrain();
+      #ifndef STREET_ALL
+        if (much > .15 || (much > .01 && c.r > .2 && streetSnow < .5)) c = streetSquare(c, much); else much = 0.; // the sea is blue as well, but dark
+      #else
+        much = 0.;
+      #endif
+      float low = min(c.r, c.b);
       #ifdef STREET_ALL
         streetTar = 1.;
       #else
-        streetTar = smoothstep(.1, .36, 1. - c.g / max(low, .0001)); c.g = mix(max(c.g, low), (c.r + c.b) * .487, streetTar);
+        streetTar = much > 0. ? 0. : smoothstep(.1, .36, 1. - c.g / max(low, .0001)); c.g = mix(max(c.g, low), (c.r + c.b) * .487, streetTar);
       #endif
-      streetGrain();
       float green = smoothstep(.03, .12, (c.g - max(c.r, c.b)) / max(c.g, .001));
-      c *= 1. + (streetFine.x - .5) * mix(.22, .62, streetTar) + (streetCloud - .5) * mix(mix(.2, .5, green), .26, streetTar);
+      if (much == 0.) c *= 1. + (streetFine.x - .5) * mix(.22, .62, streetTar) + (streetCloud - .5) * mix(mix(.2, .5, green), .26, streetTar);
       #ifndef STREET_ALL
         // Where land is too steep for earth to stay on, the rock shows: grey, in blotches, with grass on its ledges.
         float steep = 1. - smoothstep(.66, .8, dot(normalize(vNormal), viewMatrix[1].xyz) + (streetCloud - .5) * .3 + (streetFine.x - .5) * .08);
-        c = mix(c, vec3(.2, .192, .176) * (.9 + .9 * (streetCloud - .5) + .7 * (streetFine.x - .5)) * mix(1., 1.4, streetSnow), steep * .75 * (1. - streetTar));
+        // No street or pavement is that steep: there its paint only runs over an edge, down to rails beside it (Voksenlia). By the slope of the
+        // piece of ground itself: beside a wall the normals lean with the land on the other side.
+        float spill = 0.; if (streetTar > 0. || much > 0.) { vec3 lie = cross(dFdx(vViewPosition), dFdy(vViewPosition)); spill = 1. - smoothstep(.74, .86, abs(dot(lie, viewMatrix[1].xyz)) / max(length(lie), 1e-9)); }
+        c = mix(c, vec3(.2, .192, .176) * (.9 + .9 * (streetCloud - .5) + .7 * (streetFine.x - .5)) * mix(1., 1.4, streetSnow), max(steep * .75 * (1. - streetTar), spill * .94));
+        streetTar *= 1. - spill;
       #endif
       // Where wheels run it is dark and wet, and there is less of it.
       if (streetSnow > 0.) c = mix(c, vec3(.74, .79, .86), streetTar * .7 * streetCover() * smoothstep(.16, .32, c.r));
@@ -178,9 +212,9 @@ export class Street {
   }
 
   setWeather(w: Weather): void {
-    const { zebra, bed, road, kerb } = PALETTES[w];
+    const { zebra, bed, road, kerb, plaza } = PALETTES[w];
     shared.streetSnow.value = w === 'snow' ? 1 : 0;
-    shared.streetPaint.value.set(zebra); shared.streetBed.value.set(bed); shared.streetRoad.value.set(road); shared.streetKerb.value.set(kerb);
+    shared.streetPaint.value.set(zebra); shared.streetBed.value.set(bed); shared.streetRoad.value.set(road); shared.streetKerb.value.set(kerb); shared.streetSlab.value.set(plaza);
     this.marks.roughness = w === 'rain' ? 0.5 : 0.85;
   }
 }

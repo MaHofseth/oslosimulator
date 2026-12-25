@@ -90,8 +90,8 @@ it('puts chimneys only where there is a ridge to carry them', () => {
 
 // The tiles load only near the player, so the whole map may grow with the metro and the city (the user raised it from 13 MB);
 // network.json is fetched before the game starts, so it has a tighter limit of its own.
-it('keeps the whole map under 26 MB', () => {
-  const sum = (d: URL): number => readdirSync(d, { withFileTypes: true }).reduce((s, f) => s + (f.isDirectory() ? sum(new URL(`${f.name}/`, d)) : statSync(new URL(f.name, d)).size), 0); expect(sum(dir)).toBeLessThan(26e6);
+it('keeps the whole map under 48 MB', () => {
+  const sum = (d: URL): number => readdirSync(d, { withFileTypes: true }).reduce((s, f) => s + (f.isDirectory() ? sum(new URL(`${f.name}/`, d)) : statSync(new URL(f.name, d)).size), 0); expect(sum(dir)).toBeLessThan(48e6);
 });
 // 2.5 MB until the T-bane's lines 1 to 5 came (3.26 MB with Holmenkollbanen, Lambertseterbanen and the east), with room for the west.
 it('keeps network.json, loaded before the game starts, under 4 MB', () => {

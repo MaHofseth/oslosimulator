@@ -9,6 +9,7 @@ import { Terrain } from '../terrain';
 import { build, columns, covered, slab, wall, type Built } from './gaustad/model';
 import { BACK, fromStreet } from './gaustad/plan';
 import { setts } from './karljohansgate/textures';
+import { share } from '../turns';
 
 const PLACE = [-585, -3038, 55] as const, SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 };
 /** Milliseconds of building for one frame. */
@@ -81,7 +82,7 @@ export class Gaustad implements Area {
 
   update(camera: THREE.Vector3): void {
     const away = Math.hypot(camera.x - PLACE[0], camera.z - PLACE[1]) - PLACE[2];
-    if (away < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    if (away < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(share(WORK)); }
     this.group.visible = away < afar(SIGHT[this.weather]);
   }
 }

@@ -22,7 +22,7 @@ export function* cutting(to: Works, inner: Mesher, cut: Cut): Generator<void> {
       for (let i = 1; i < l.length; i++) {
         if (i % 8 === 0) yield;
         // Its face is towards the middle, and what shows of its back above the ground away from it.
-        const mid = (l[i - 1].s + l[i].s) / 2, flush = cut.flush(side, mid), bare = !cut.walled(side, mid);
+        const mid = (l[i - 1].s + l[i].s) / 2, flush = cut.carries(side, mid, top), bare = !cut.walled(side, mid);
         const [a, b] = side > 0 ? [l[i - 1], l[i]] : [l[i], l[i - 1]], A = land(a), B = land(b), w = (q: Station): number => edge(q, side);
         if (bare) { // no wall, but nothing to look through either: the land bends every 5 m, so in short pieces
           const n = Math.ceil(Math.abs(b.s - a.s)), at = Array.from({ length: n + 1 }, (_, k) => deck.at(a.s + ((b.s - a.s) * k) / n));
@@ -44,7 +44,7 @@ export function* cutting(to: Works, inner: Mesher, cut: Cut): Generator<void> {
       const rail: Rail = plan.rail ?? 'bars';
       let run: Station[] = [];
       const end = (): void => { if (run.length > 1) along(to, run, rail, (q) => edge(q, side) + side * WALL / 2, (q) => Math.max(land(q), q.y) + 0.14); run = []; };
-      for (const q of l) { if (land(q) - q.y > (rail === 'bars' ? 1.5 : 0.5) && cut.walled(side, q.s) && !cut.flush(side, q.s)) run.push(q); else end(); }
+      for (const q of l) { if (land(q) - q.y > (rail === 'bars' ? 1.5 : 0.5) && cut.walled(side, q.s) && !cut.carries(side, q.s, top)) run.push(q); else end(); }
       end(); yield;
     }
   }
@@ -113,9 +113,10 @@ function tunnel(to: Works, inner: Mesher, { plan }: Cut, from: number, till: num
 }
 
 /** Where a tunnel begins: the wall round its mouth, as high as the land above, with a railing on it. `way` is 1 if the tunnel lies ahead. */
-function mouth(to: Works, { plan, deck }: Cut, s: number, way: 1 | -1): void {
+function mouth(to: Works, cut: Cut, s: number, way: 1 | -1): void {
+  const { plan, deck } = cut, road = cut.roofed(s, (x, z, y) => surface(x, z, y));
   const q = deck.at(s), w = plan.inner, [x, , z] = out(q, 0), l = Math.max(q.l, w + 0.35) + (plan.kind === 'tram' || plan.kind === 'rail' ? 0 : 0.1), r = Math.max(q.r, w + 0.35) + (plan.kind === 'tram' || plan.kind === 'rail' ? 0 : 0.1), behind = (o: number): number => { const p = out(q, o); return surface(p[0] + q.dx * way, p[2] + q.dz * way, q.y) - q.y; };
-  const high = Math.max(plan.clear + 0.3, behind(0), behind(-l), behind(r), surface(x, z, q.y) - q.y) + 0.3;
+  const high = road === undefined ? Math.max(plan.clear + 0.3, behind(0), behind(-l), behind(r), surface(x, z, q.y) - q.y) + 0.3 : Math.max(plan.clear + 0.12, road - q.y - 0.06);
   // Corners of a flat piece of wall facing out of the tunnel, `back` for the side that shows above ground.
   const face = (a: number, b: number, lo: number, hi: number, f: number, back = false): void => {
     const p = (o: number, y: number): Vec => { const v = out(q, o, y); return [v[0] + q.dx * f, v[1], v[2] + q.dz * f]; }, [m, n] = (way > 0) !== back ? [a, b] : [b, a];
@@ -130,7 +131,7 @@ function mouth(to: Works, { plan, deck }: Cut, s: number, way: 1 | -1): void {
   const deep = (o: number, y0: number, y1: number, turn: boolean): void => { const a = out(q, o, y0), b = out(q, o, y1), g = (v: readonly number[], k: number): Vec => [v[0] + q.dx * k, v[1], v[2] + q.dz * k], [i, j] = turn ? [0, front] : [front, 0]; to.stone.quad(g(a, i), g(a, j), g(b, j), g(b, i), DARK); };
   deep(-w, -0.1, plan.clear, way < 0); deep(w, -0.1, plan.clear, way > 0);
   const a = out(q, -l, high), b = out(q, r, high), mid = (front + rear) / 2, at = (v: readonly number[]): [number, number, number] => [v[0] + q.dx * mid, v[2] + q.dz * mid, v[1]];
-  if (high > 1.5) railing(to, new Deck({ name: '', line: [at(a), at(b)], half: [0, 0], beam: 0 }), plan.rail ?? 'bars', () => 0);
+  if (high > 1.5 && road === undefined) railing(to, new Deck({ name: '', line: [at(a), at(b)], half: [0, 0], beam: 0 }), plan.rail ?? 'bars', () => 0);
 }
 
 /** Lamps in the roof of the tunnels. They are drawn apart from everything, in one bright colour. */

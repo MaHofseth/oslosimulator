@@ -7,7 +7,7 @@ import { indoors } from '../../shade/dark';
 import { uv, type Rect } from '../cab/layout';
 import type { GlassPlan } from '../cab/glass';
 import { Mesher, at, cell, loft } from '../mesh';
-import { CAPS, LIVE, PAGE, lever, rectOf, spot, type DeskPlan, type Item, type Pane, type Plate } from './desk';
+import { CAPS, LIVE, PAGE, lever, rectOf, spot, type DeskPlan, type Item, type Pane, type Partition, type Plate } from './desk';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), METAL = '#c3c7c6', BLACK = '#121415', RUBBER = '#17191a';
 export const within = (p: DeskPlan, s: number, y: number, inset = 0): THREE.Vector3 => { const v = p.nose.skin(s, y, -inset); v.x -= p.eye[0]; v.z -= p.eye[1]; return v; };
@@ -69,6 +69,19 @@ export function walls(to: Mesher, p: DeskPlan, more: readonly number[] = []): vo
   }
 }
 
+/** The wall behind the driver, with its openings for the glass, from `left` to `right` of the middle; `dx` is where x is 0. Both the cab and the saloon have their own side of it. */
+export function partition(to: Mesher, { sill, top, panes, door, hex }: Partition, [left, right]: readonly [number, number], [low, high]: readonly [number, number], z: number, deep: number, dx = 0): void {
+  const box = (a: number, b: number, y0: number, y1: number, c = hex, more = 0) => { if (b - a > 1e-3) to.box(b - a, y1 - y0, deep + more, c, (a + b) / 2 - dx, (y0 + y1) / 2, z); };
+  box(left, right, low, sill); box(left, right, top, high);
+  let from = left; for (const [a, b] of panes) {
+    box(from, a, sill, top); from = b;
+    for (const y of [sill, top]) box(a - 0.012, b + 0.012, y - 0.012, y + 0.012, RUBBER, 0.008);
+    for (const x of [a, b]) box(x - 0.012, x + 0.012, sill, top, RUBBER, 0.008);
+  }
+  box(from, right, sill, top);
+  if (door) { for (const x of door) box(x - 0.004, x + 0.004, low, high, RUBBER, 0.004); box(door[0] + 0.03, door[0] + 0.05, sill - 0.24, sill - 0.08, METAL, 0.05); }
+}
+
 export function shell(p: DeskPlan): Mesher {
   const to = new Mesher(), { nose, colours: c, eye } = p, end = nose.reach[nose.reach.length - 1], back = p.back - eye[1], right = p.right - eye[0];
   walls(to, p);
@@ -79,8 +92,10 @@ export function shell(p: DeskPlan): Mesher {
   const wide = within(p, end, 2).x - 0.06, left = within(p, -end, 2).x + 0.06, nearest = within(p, 0, p.ceiling).z + 0.1;
   to.box(wide - left, 0.02, back - nearest, c.ceiling, (wide + left) / 2, p.ceiling + 0.03, (back + nearest) / 2);
   to.box(right - left, 0.03, back + 0.62, c.floor, (right + left) / 2, p.floor - 0.015, (back - 0.62) / 2);
-  to.box(right - left, p.ceiling - p.floor, 0.04, c.lining, (right + left) / 2, (p.ceiling + p.floor) / 2, back - 0.02).box((right - left) * 0.42, 1.05, 0.012, '#39464e', right - 0.36, 2.05, back - 0.045);
-  to.box(0.46, 1.55, 0.3, c.frame, left + 0.27, p.floor + 0.78, back - 0.2).box(0.4, 0.004, 0.006, RUBBER, left + 0.27, p.floor + 0.8, back - 0.352).box(0.1, 0.02, 0.006, METAL, left + 0.27, p.floor + 1.05, back - 0.353);
+  if (p.partition) partition(to, p.partition, [left + eye[0], p.right], [p.floor, p.ceiling], back - 0.02, 0.04, eye[0]);
+  else to.box(right - left, p.ceiling - p.floor, 0.04, c.lining, (right + left) / 2, (p.ceiling + p.floor) / 2, back - 0.02).box((right - left) * 0.42, 1.05, 0.012, '#39464e', right - 0.36, 2.05, back - 0.045);
+  const tall = Math.min(1.55, (p.partition?.sill ?? 9) - p.floor - 0.03); // a cupboard, no higher than the glass
+  to.box(0.46, tall, 0.3, c.frame, left + 0.27, p.floor + tall / 2, back - 0.2).box(0.4, 0.004, 0.006, RUBBER, left + 0.27, p.floor + 0.8, back - 0.352).box(0.1, 0.02, 0.006, METAL, left + 0.27, p.floor + 1.05, back - 0.353);
   // Half a wall on the right with a rail on top: from there the driver sees who gets on.
   to.box(0.035, 0.72, back - 0.1, c.lining, right, p.floor + 0.36, (back - 0.1) / 2 + 0.05).rod([right, p.floor + 0.76, 0.08], [right, p.floor + 0.76, back - 0.04], 0.018, '#f2c21c', 8).rod([right, p.floor, 0.08], [right, p.ceiling, 0.08], 0.02, '#f2c21c', 8);
 
@@ -183,12 +198,13 @@ export function detail(p: DeskPlan) {
     knobs.add(new RoundedBoxGeometry(w + 0.035, h + 0.035, 0.06, 2, 0.015), BLACK, on(look, 0, 0, -0.033)).rod([at0.x, y + h / 2, at0.z - 0.03], [at0.x - s * 0.02, y + h / 2 + 0.14, at0.z - 0.02], 0.016, p.arms ?? c.frame, 6).rod([at0.x - s * 0.02, y + h / 2 + 0.14, at0.z - 0.02], [s * 0.9 - p.eye[0], 2.98, 0.35 - p.eye[1]], 0.016, p.arms ?? c.frame, 6);
   });
   p.furnish(knobs, p);
-  // Sun blind, lamp, and the part of the saloon beside the driver, which is out of sight with the rest of the first section.
+  // Sun blind, lamp, and the part of the saloon beside the driver, which is out of sight with the rest of the first section, where that is not shown (behind.ts).
   const blind = RUN.map((k) => within(p, k * p.panes[0].s[1], p.panes[0].y[1] - 0.01, 0.06));
   if (!p.bare) knobs.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(blind), 16, 0.02, 8), '#8a8f90');
   part('lamp', new THREE.Matrix4(), () => knobs.box(0.3, 0.014, 0.1, '#f4f6f4', 0, p.ceiling - 0.01, -0.05));
   const right = p.right - p.eye[0], wide = within(p, p.nose.reach[p.nose.reach.length - 1], 1.6).x - 0.05, back = p.back - p.eye[1];
-  if (!p.bare) knobs.box(wide - right, 0.03, back + 0.9, c.floor, (wide + right) / 2, p.floor - 0.32, (back - 0.9) / 2).box(wide - right, p.ceiling - p.floor + 0.3, 0.03, '#59656e', (wide + right) / 2, (p.ceiling + p.floor - 0.3) / 2, back);
+  if (!p.bare && !p.partition) knobs.box(wide - right, 0.03, back + 0.9, c.floor, (wide + right) / 2, p.floor - 0.32, (back - 0.9) / 2).box(wide - right, p.ceiling - p.floor + 0.3, 0.03, '#59656e', (wide + right) / 2, (p.ceiling + p.floor - 0.3) / 2, back);
+  if (p.partition?.drop) knobs.box(wide - right + 0.1, p.partition.drop + 0.06, 0.03, p.partition.hex, (wide + right + 0.1) / 2, p.ceiling - p.partition.drop / 2, back);
   const lit = light(p); knobs.shade(p.shade ?? ((v, n) => Math.max(0.5, lit(v, n))));
   return { knobs: new Rig(knobs.build(), parts), caps: new Rig(caps.build(), capParts), faces: faces.build(), live: live.build(), slow: slow.build(), mirror: mirror.build(), triangles: knobs.triangles + caps.triangles + faces.triangles };
 }

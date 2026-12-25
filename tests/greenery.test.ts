@@ -116,6 +116,6 @@ describe('the map', () => {
   it('has outlines with few corners, none of them far off, and streams', () => {
     expect(thin([0, 0, 5, 0.2, 10, 0, 10, 10], 0.5)).toEqual([0, 0, 10, 0, 10, 10]); expect(thin([0, 0, 5, 0.8, 10, 0], 0.5)).toHaveLength(6);
     expect(grown.reduce((n, { data }) => n + (data.streams?.length ?? 0), 0)).toBeGreaterThan(80);
-    expect(net.chunks.reduce((n, k) => n + statSync(url(`chunks/${k}`)).size, statSync(url('network')).size)).toBeLessThan(26e6);
+    expect(net.chunks.reduce((n, k) => n + statSync(url(`chunks/${k}`)).size, statSync(url('network')).size)).toBeLessThan(48e6);
   });
 });

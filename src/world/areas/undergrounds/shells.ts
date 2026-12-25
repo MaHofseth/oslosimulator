@@ -78,11 +78,25 @@ function nearest(net: NetworkData, edge: number, x: number, z: number, most: num
   }
   return best;
 }
+/** What each edge lies within, x and z from and to: nearly all of them are nowhere near whatever is asked about. */
+const boxes = new WeakMap<NetworkData['edges'], Float64Array>();
+function boxesOf(edges: NetworkData['edges']): Float64Array {
+  let all = boxes.get(edges);
+  if (all?.length === edges.length * 4) return all;
+  all = new Float64Array(edges.length * 4);
+  edges.forEach(({ p }, k) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
+    all!.set([x0, x1, z0, z1], k * 4);
+  });
+  boxes.set(edges, all);
+  return all;
+}
 /** How far to the side another track runs alongside, within `most` metres, as Tracks.beside finds it. */
 export function beside(net: NetworkData, p: Point, dx: number, dz: number, side: 1 | -1, self: number, most: number): number | undefined {
-  let best: number | undefined;
+  const all = boxesOf(net.edges), reach = most + 3; let best: number | undefined;
   net.edges.forEach((e, k) => {
-    if (k === self) return;
+    if (k === self || p.x < all[k * 4] - reach || p.x > all[k * 4 + 1] + reach || p.z < all[k * 4 + 2] - reach || p.z > all[k * 4 + 3] + reach) return;
     for (let i = 1; i < e.y.length; i++) {
       const x = e.p[i * 2] - p.x, z = e.p[i * 2 + 1] - p.z;
       if (Math.abs(x) > most + 3 || Math.abs(z) > most + 3 || Math.abs(e.y[i] - p.y) > 2.5 || Math.abs(x * dx + z * dz) > 2.2) continue;

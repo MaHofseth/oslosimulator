@@ -11,6 +11,7 @@ import { Speakers, spoken, type Message } from './sound/speaker';
 import type { Ground } from './sound/wheels';
 import { MetroSound } from './vehicle/mx3000/sound';
 import { voiceOf, type Beep, type Partial } from './vehicle/voice';
+import { glide } from './sound/glide';
 
 /** Where the train is and where one listens, as far as main.ts knows: all of it may be left out. */
 export interface Place {
@@ -131,9 +132,9 @@ export class Sound {
   /** The walls around: how much of a tube and how much of a hall, 0 to 1. */
   private walls(tube: number, hall: number, quiet: boolean): void {
     const ctx = this.ctx!, t = ctx.currentTime, any = quiet ? 0 : Math.max(tube, hall);
-    this.echo.gain.setTargetAtTime(0.5 * any, t, 0.08);
+    glide(this.echo.gain, 0.5 * any, t, 0.08);
     if (any > 0 && !this.rooms) { this.rooms = { tube: room(ctx, TUBE, this.out).in, hall: room(ctx, HALL, this.out).in }; this.echo.connect(this.rooms.tube); this.echo.connect(this.rooms.hall); }
-    this.rooms?.tube.gain.setTargetAtTime(1 - hall, t, 0.4); this.rooms?.hall.gain.setTargetAtTime(hall, t, 0.4);
+    glide(this.rooms?.tube.gain, 1 - hall, t, 0.4); glide(this.rooms?.hall.gain, hall, t, 0.4);
   }
   /** The street, the platforms and the rain, each so loud; what is left out dies away. */
   private air(quiet: boolean, level: { city?: number; station?: number; rain?: number; rainRoof?: number }): void {
@@ -155,10 +156,10 @@ export class Sound {
     if (!this.ctx) return false;
     if (this.asleep) { if (quiet || document.hidden) return false; this.sleep(false); }
     const t = this.ctx.currentTime;
-    this.train.gain.setTargetAtTime(to === 'train' ? 1 : 0, t, 0.03);
-    this.van.bus.gain.setTargetAtTime(to === 'car' && !quiet ? 1 : 0, t, 0.03);
-    if (to !== 'train') this.echo.gain.setTargetAtTime(0, t, 0.03);
-    if (to !== 'foot') { this.music.update(0, 0); this.bike.bus.gain.setTargetAtTime(0, t, 0.03); }
+    glide(this.train.gain, to === 'train' ? 1 : 0, t, 0.03);
+    glide(this.van.bus.gain, to === 'car' && !quiet ? 1 : 0, t, 0.03);
+    if (to !== 'train') glide(this.echo.gain, 0, t, 0.03);
+    if (to !== 'foot') { this.music.update(0, 0); glide(this.bike.bus.gain, 0, t, 0.03); }
     if (to !== 'train' || quiet) this.hooting = false; // a key let go of elsewhere is never heard of here
     if (!quiet) this.quietSince = undefined;
     else if (t - (this.quietSince ??= t) > 1.5) { this.sleep(true); return false; } // bells have rung out by now
@@ -182,9 +183,9 @@ export class Sound {
     const inside = shop < 0 || !!own?.inside, t = this.ctx!.currentTime, { hall = 0, town = 0 } = at, wet = weather === 'rain' && !at.under;
     // The tram that waits is heard humming, in the saloon and beside it.
     const by = own && (own.inside || own.near) ? own : undefined, metro = !!by && isMX(by.tram.type);
-    this.train.gain.setTargetAtTime(by ? 1 : 0, t, 0.1);
-    this.metro.bus.gain.setTargetAtTime(metro && !quiet ? 1 : 0, t, 0.1);
-    this.metro.signals.gain.setTargetAtTime(own?.inside ? 1 : own?.near ? 0.6 : 0, t, 0.1);
+    glide(this.train.gain, by ? 1 : 0, t, 0.1);
+    glide(this.metro.bus.gain, metro && !quiet ? 1 : 0, t, 0.1);
+    glide(this.metro.signals.gain, own?.inside ? 1 : own?.near ? 0.6 : 0, t, 0.1);
     if (by) {
       this.driven = by.tram.type;
       if (metro) this.metro.update(this.heard(by.tram, false, 0, wet), quiet);
@@ -192,7 +193,7 @@ export class Sound {
       if (!quiet) this.beeps(by.tram);
     }
     this.speakers!.update({ place: own?.inside ? 'saloon' : 'out', near: by ? fading(at.ear?.away ?? 10) : 0, open: own?.tram.doors ?? 0 }, quiet, metro && this.metro.saying, own && voiceOf(own.tram.type).speaker, spoken(own?.tram.v ?? 0, at.under ? 1 : 0));
-    this.sand.gain.setTargetAtTime(0, t, 0.1);
+    glide(this.sand.gain, 0, t, 0.1);
     this.walls(own?.inside ? 0 : hall, hall, quiet);
     this.air(quiet, { city: (inside ? 0.05 : 0.34) * (at.under ? 0 : town), station: (inside ? 0.12 : 0.5) * hall, rain: wet && !inside ? 0.35 : 0, rainRoof: wet && inside ? (own?.inside ? 0.28 : 0.08) : 0 });
     this.music.update(quiet || shop > 30 || own?.inside ? 0 : inside ? 0.5 : 0.4 / (1 + shop * 0.25), inside ? 1 : 0.25 / (1 + shop * 0.3));
@@ -200,7 +201,7 @@ export class Sound {
   /** On a bicycle or a scooter, every frame after walk(); without one it is quiet. */
   ride(what: RideHeard | undefined, weather: Weather, quiet: boolean): void {
     if (!this.ctx || this.asleep) return;
-    this.bike.bus.gain.setTargetAtTime(what && !quiet ? 1 : 0, this.ctx.currentTime, 0.05);
+    glide(this.bike.bus.gain, what && !quiet ? 1 : 0, this.ctx.currentTime, 0.05);
     if (what && !quiet) this.bike.update(what, weather);
   }
   /** The bell on the bar; wheels over a kerb so high; a wheel in the groove of a rail. */
@@ -230,8 +231,8 @@ export class Sound {
   update(tram: Tram, curvature: number, raining: boolean, quiet: boolean, loose = false, within = 0, third = true, at: Place = {}): void {
     if (!this.listen('train', quiet)) return;
     const t = this.ctx!.currentTime, metro = isMX(tram.type), { ear = { place: 'cab' }, hall = 0, town = 0 } = at, out = ear.place === 'out', near = out ? fading(ear.away ?? 0) : 1;
-    this.metro.bus.gain.setTargetAtTime(metro && !quiet ? 1 : 0, t, 0.05);
-    this.metro.signals.gain.setTargetAtTime(near, t, 0.05);
+    glide(this.metro.bus.gain, metro && !quiet ? 1 : 0, t, 0.05);
+    glide(this.metro.signals.gain, near, t, 0.05);
     if (metro) this.metro.update(this.heard(tram, third, within, raining, loose), quiet);
     this.speakers!.update({ place: ear.place, near, open: tram.doors }, quiet, metro && this.metro.saying, voiceOf(tram.type).speaker, spoken(tram.v, within));
     this.driven = tram.type;
@@ -243,13 +244,13 @@ export class Sound {
     const open = tram.doors > 0.3 ? 1 : 0, wet = raining && !at.under ? 1 - within : 0;
     this.air(quiet, { city: (out ? 0.24 : open * 0.12) * (at.under ? 0 : town * (1 - within)), station: (out ? 0.34 : 0.04 + open * 0.2) * hall, rain: wet * (out ? 0.33 : 0.03 + open * 0.08), rainRoof: out ? 0 : wet * 0.28 });
     this.walls(within * (out ? 1 : 0.5), hall * (out ? 1 : 0.5), quiet);
-    this.sand.gain.setTargetAtTime(tram.sanding && !quiet ? 0.05 * near : 0, t, 0.08);
+    glide(this.sand.gain, tram.sanding && !quiet ? 0.05 * near : 0, t, 0.08);
     // A horn of its own: the button of the bell sounds its two tones in turn, high and low, at least once and for as long as it is held.
     const own = voiceOf(tram.type).horn, b = this.blast, beat = b?.short ? 0.22 : 0.45, k = b ? Math.floor((t - b.at) / beat) : 0;
     if (b && !b.held && k >= 2) this.blast = undefined;
     const blown = own ? (this.blast ? [own[k % 2], own[k % 2] * 1.003] : own) : [294, 370];
-    this.hornTones.forEach((o, i) => o.frequency.setTargetAtTime(blown[i], t, 0.01));
-    this.hooter.gain.setTargetAtTime(this.hooting || this.blast ? 0.22 : 0, t, 0.02);
+    this.hornTones.forEach((o, i) => glide(o.frequency, blown[i], t, 0.01));
+    glide(this.hooter.gain, this.hooting || this.blast ? 0.22 : 0, t, 0.02);
     if (quiet) return;
     this.beeps(tram);
     if (tram.farebrems && tram.v > 0 && t >= this.ringAt && !own) { this.bell(true); this.ringAt = t + 0.6; } // a horn is not sounded by itself
@@ -384,7 +385,7 @@ export class Sound {
 
   toggleMute(): boolean {
     this.muted = !this.muted;
-    if (this.ctx) this.out.gain.setTargetAtTime(this.muted ? 0 : 0.6, this.ctx.currentTime, 0.02);
+    if (this.ctx) glide(this.out.gain, this.muted ? 0 : 0.6, this.ctx.currentTime, 0.02);
     return this.muted;
   }
 }

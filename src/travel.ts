@@ -15,6 +15,8 @@ export interface TravelHost {
   opened(): void;
   /** Behind the curtain: the tram is at the new place already, a car is for the host to move. Resolves when the city there is loaded. */
   moved(to: Spot): void | Promise<void>;
+  /** When nothing is missing from the picture. */
+  drawn(): Promise<void>;
 }
 
 /** A row of the list and a dot on the map. On a line `index` is its place in the route. */
@@ -35,6 +37,8 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''
   return el;
 }
 
+/** Metres: a train longer than this fits only at the metro's own platforms. */
+const LONG = 60;
 /** The map for jumping to another place. */
 export class Travel {
   private readonly root = make('dialog');
@@ -55,6 +59,8 @@ export class Travel {
   private hover?: Entry;
   private here?: Spot;
   private going = false;
+  /** Only the metro's stations, once they are asked for. */
+  private metro?: Place[];
   private hint = '';
   /** Made when first opened. */
   private map?: TravelMap;
@@ -105,7 +111,9 @@ export class Travel {
       this.hint = `Line ${line.id} to ${line.to}. The timetable moves with you. Stops you jump over do not count, and going back starts again from there.`;
     } else {
       const { x, z } = this.here, far = (p: Place) => Math.min(...(p.depot ? [p] : p.platforms.map((f) => spotOf(this.network, f.site))).map((s) => Math.hypot(s.x - x, s.z - z)));
-      this.entries = this.all.map((p) => ({ ...p, ...(far(p) < AT_STOP && { note: 'You are here' }) }));
+      // The metro's six cars would not fit a tram stop, as in the start menu.
+      const long = !car && service.tram.type.length > LONG, all = long ? (this.metro ??= places(this.network, (s) => !!this.net.edges[s.edge].third).filter((p) => !p.depot)) : this.all;
+      this.entries = all.map((p) => ({ ...p, ...(far(p) < AT_STOP && { note: 'You are here' }) }));
       this.hint = car ? 'Pick a stop or depot: the car will stand on the nearest street.' : 'Pick a stop or depot, in the list or on the map.';
     }
     this.map.focus(line && { line: line.id, path: line.path });
@@ -210,6 +218,7 @@ export class Travel {
       await this.host.moved(car ? spotOf(this.network, 'start' in at ? at.start : at) : service.path.pose(service.tram.s));
       // The new place must be drawn before it is seen. A page in the background draws nothing, so do not wait for ever.
       for (let i = 0; i < 3; i++) await Promise.race([new Promise(requestAnimationFrame), wait(250)]);
+      await this.host.drawn();
     } catch (e) { console.error(e); }
     this.root.className = 'arriving';
     await wait(ARRIVE);

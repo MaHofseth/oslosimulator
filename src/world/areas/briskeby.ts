@@ -21,6 +21,7 @@ import type { KarlJohan } from './karljohan';
 import { Leaves, Works, type Material, type Plan } from './karljohan/kit';
 import { corners, eaves, house } from './karljohansgate/houses';
 import { SHOWN, windows } from './karljohansgate/textures';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, SMALL = 170;
 /** The line is cut into pieces, in metres along it, so that only those in view are drawn; beyond FAR they are drawn without depth. */
@@ -158,7 +159,7 @@ export class Briskeby implements Area {
     if (away > sight + 120) { this.group.visible = false; return; }
     this.group.visible = true;
     if (!this.started) void this.start();
-    if (this.work) this.toil(away < NEAR ? NEAR_WORK : FAR_WORK);
+    if (this.work) this.toil(share(away < NEAR ? NEAR_WORK : FAR_WORK));
     for (const p of this.parts) { const d = Math.max(0, camera.distanceTo(p.sphere.center) - p.sphere.radius); p.group.visible = p.when.includes(this.weather) && d < Math.min(p.sight, sight) && (d >= p.from || !this.near.has(p.cut)); } // the far view serves until the near one is made
   }
 }

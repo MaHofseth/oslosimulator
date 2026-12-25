@@ -123,19 +123,38 @@ export function floor(lit: Mesher, z: (d: number) => number, half: number, [a, y
 /** The edge of a door is 0.8 m from its end here; narrower ones are scaled. */
 export const WIDE = 0.8;
 /** A door leaf for the right-hand side, from its edge at z = 0 in direction `dir`. */
-export function leaf(dir: number, rows: readonly Row[], half: number, o: { sill: number; head: number; pane: readonly [number, number]; rim: number; hex: string; edge: string; inner: string; knob?: string }): { paint: Mesher; glass: Mesher } {
-  const paint = new Mesher(), glass = new Mesher(), zs = [0, 0.03, o.rim, WIDE - o.rim, WIDE].map((v) => v * dir), ys = [o.sill, o.pane[0], (o.pane[0] + o.pane[1]) / 2, o.pane[1], o.head];
+export function leaf(dir: number, rows: readonly Row[], half: number, o: { sill: number; head: number; pane: readonly [number, number]; rim: number; hex: string; edge: string; inner: string; knob?: string; /** Of this colour, a seal round the pane with rounded corners, and rubber along both edges. */ seal?: string }): { paint: Mesher; glass: Mesher } {
+  const paint = new Mesher(), glass = new Mesher(), zs = [0, 0.03, o.rim, WIDE - o.rim, ...(o.seal ? [WIDE - 0.025] : []), WIDE].map((v) => v * dir), ys = [o.sill, o.pane[0], (o.pane[0] + o.pane[1]) / 2, o.pane[1], o.head];
   if (dir < 0) zs.reverse();
   const grid = ys.map((y) => zs.map((v) => new THREE.Vector3(widthAt(rows, y) * half + 0.004, y, v)));
   loft(grid, (i, j, normals) => {
     const a = Math.abs(zs[j] + zs[j + 1]) / 2, y = (ys[i] + ys[i + 1]) / 2;
     if (a > o.rim && a < WIDE - o.rim && y > o.pane[0] && y < o.pane[1]) return cell(glass, grid, normals, i, j, '#fff');
-    cell(paint, grid, normals, i, j, a < 0.03 ? o.edge : o.hex);
-    cell(paint, grid, normals, i, j, a < 0.03 ? o.edge : o.inner, 0.035);
+    const rubber = a < 0.03 || (!!o.seal && a > WIDE - 0.025);
+    cell(paint, grid, normals, i, j, rubber ? o.edge : o.hex);
+    cell(paint, grid, normals, i, j, rubber ? o.edge : o.inner, 0.035);
   });
-  for (const v of [0.002, WIDE - 0.002]) paint.box(0.035, o.head - o.sill, 0.004, v < 0.1 ? o.edge : o.hex, half - 0.016, (o.head + o.sill) / 2, v * dir);
+  if (o.seal) sealed(paint, (y) => { const k = Math.max(1, ys.findIndex((q) => q >= y)), t = (y - ys[k - 1]) / (ys[k] - ys[k - 1]); return grid[k - 1][0].x + (grid[k][0].x - grid[k - 1][0].x) * t; }, dir, o.pane, o.rim, o.seal);
+  for (const v of [0.002, WIDE - 0.002]) paint.box(0.035, o.head - o.sill, 0.004, v < 0.1 || o.seal ? o.edge : o.hex, half - 0.016, (o.head + o.sill) / 2, v * dir);
   if (o.knob && dir > 0) paint.add(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 12), o.knob, at(half + 0.012, 1.15, 0.09, 0, 0, Math.PI / 2));
   return { paint, glass };
+}
+
+/** The seal round a leaf's pane, inside and out: its corners are round, and it covers the square ones of the hole. `face` is the leaf's outer face by height. */
+function sealed(m: Mesher, face: (y: number) => number, dir: number, [low, high]: readonly [number, number], rim: number, hex: string): void {
+  // Round the pane, `by` metres in from the hole's edge (out from it if less than 0), with corners of radius r.
+  const ring = (by: number, r: number) => ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as const).flatMap(([sz, sy], k) => [0, 1, 2, 3, 4].map((i) => {
+    const a = ((k + i / 4) * Math.PI) / 2, cz = WIDE / 2 + sz * (WIDE / 2 - rim - by - r), cy = (low + high) / 2 + sy * ((high - low) / 2 - by - r);
+    return [(cz + r * Math.cos(a)) * dir, cy + r * Math.sin(a)] as const;
+  }));
+  const out = ring(-0.018, 0.08), into = ring(0.016, 0.075), n = out.length;
+  for (const side of [1, -1]) {
+    const v = ([z, y]: readonly [number, number]) => new THREE.Vector3(face(y) + (side > 0 ? 0.005 : -0.04), y, z), normal = new THREE.Vector3(side, 0, 0);
+    for (let i = 0; i < n; i++) {
+      const a = v(out[i]), b = v(out[(i + 1) % n]), c = v(into[(i + 1) % n]), d = v(into[i]);
+      for (const q of side * dir > 0 ? [a, c, b, a, d, c] : [a, b, c, a, c, d]) m.vertex(q, normal, hex);
+    }
+  }
 }
 
 /** The folds between the sections, on a straight tram from the nose back and skinned to the section on either side. */
@@ -212,7 +231,7 @@ function clear(g: THREE.BufferGeometry, cab: (z: number) => boolean): THREE.Buff
  */
 export function model(built: Built[], folds: THREE.BufferGeometry, leaves: { paint: Mesher; glass: Mesher }[], trim: Mesher, light?: Light, desk?: DeskPlan): Model {
   const { material } = sl18();
-  return { parts: built, bellows: folds, leaves: leaves.map((l) => ({ paint: l.paint.shade(light ?? depth).build(), glass: clear(l.glass.build(), () => false) })), wide: WIDE, trim: trim.build(), material: desk ? { ...material, trim: cabMaterial(desk) } : material };
+  return { behind: desk?.partition && { back: desk.back, right: desk.right, floor: desk.floor }, parts: built, bellows: folds, leaves: leaves.map((l) => ({ paint: l.paint.shade(light ?? depth).build(), glass: clear(l.glass.build(), () => false) })), wide: WIDE, trim: trim.build(), material: desk ? { ...material, trim: cabMaterial(desk) } : material };
 }
 /** The share of the sun that gets into an older tram's cab, through its windows, more than into the MX3000's with its smaller glass; and of the sky, which its roof keeps off the walls. */
 export const CAB_SUN = 0.42, CAB_SKY = 0.62;

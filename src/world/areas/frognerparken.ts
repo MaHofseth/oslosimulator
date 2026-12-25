@@ -22,6 +22,7 @@ import { LIT, type Set } from './gronland/kit';
 import { Strollers, type Passing } from './karljohansgate/crowd';
 import { bench, lathe } from './youngstorget/kit';
 import { grained, letSnow, panes, snowy } from './gravlund/look';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 1000, rain: 480, snow: 330 }, /** Beds, lamps and balustrades, from the axis or the houses. */ FINE = 420, SMALL = 170, /** The people on the Monolith and the iron gates round it, from its middle. */ CLOSE = 130, /** Fences of wire, from the middle between the baths and the courts. */ WIRES = 230, WORK = 3;
 /** The park's middle, and the box round what is drawn here. */
@@ -137,7 +138,7 @@ export class Frognerparken implements Area {
   update(camera: THREE.Vector3, dt = 0, passing?: readonly Passing[]): void {
     const d = away(camera.x, camera.z), a = fromAxis(camera.x, camera.z);
     this.group.visible = d < afar(SIGHT[this.weather]); this.fine.visible = a < FINE; this.close.visible = Math.hypot(camera.x - TOP[0], camera.z - TOP[1]) < CLOSE; this.wires.visible = Math.hypot(camera.x + 1130, camera.z + 860) < WIRES; if (this.afar) this.afar.visible = !(this.close.visible && this.fine.visible); this.small.visible = d < SMALL;
-    if (d < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(WORK); }
+    if (d < afar(SIGHT.clear) + 150) { if (!this.started) void this.start(); else if (this.work) this.toil(share(WORK)); }
     if (!this.group.visible || !this.fine.visible) return;
     this.figures?.update(camera.x, camera.z); for (const c of this.many) c.update(camera.x, camera.z); if (this.fall && this.falls) { this.falls.visible = this.weather !== 'snow' && Math.hypot(camera.x - FALL.at[0], camera.z - FALL.at[1]) < 220; this.fall.offset.y = (this.fall.offset.y + dt * 1.6) % 1; } if (this.small.visible) this.strollers?.update(camera, dt, passing);
   }

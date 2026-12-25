@@ -7,6 +7,7 @@
 import type { Piece } from '../sim/calls';
 import { fading } from './rail';
 import { answer, type Room } from './space';
+import { glide } from './glide';
 
 export type Where = 'inside' | 'platform';
 export interface Message {
@@ -71,9 +72,9 @@ export class Speakers {
     const t = this.ctx.currentTime;
     for (const where of ['inside', 'platform'] as const) {
       const away = where === 'platform' ? this.now?.away?.() : undefined, { level, cut } = heardAt(where, away === undefined ? ear : { place: 'out', near: fading(away), open: 1 }), w = this.ways[where];
-      w.out.gain.setTargetAtTime(quiet ? 0 : level, t, 0.06); w.wall.frequency.setTargetAtTime(cut, t, 0.06);
+      glide(w.out.gain, quiet ? 0 : level, t, 0.06); glide(w.wall.frequency, cut, t, 0.06);
     }
-    this.ways.inside.top.frequency.setTargetAtTime(top, t, 0.06); this.ways.inside.in.gain.setTargetAtTime(loud, t, 0.3);
+    glide(this.ways.inside.top.frequency, top, t, 0.06); glide(this.ways.inside.in.gain, loud, t, 0.3);
     if (quiet) return;
     if (busy && this.now?.where === 'platform') this.hush(); // it is about to leave
     if (busy) this.until = Math.max(this.until, t + PAUSE);

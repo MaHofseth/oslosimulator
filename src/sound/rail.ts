@@ -8,6 +8,7 @@ import type { Drive } from '../sim/tram';
 import { MOST_TONES, voiceOf } from '../vehicle/voice';
 import { Bed, type Name, type Shelf } from './shelf';
 import { axlesOf, crying, rolling, type Ground } from './wheels';
+import { glide } from './glide';
 
 /** Where one listens: in the cab, in the saloon, or outside, so many metres from the nearest part of the train and so far to its right, -1 to 1. */
 export interface Ear { place: 'cab' | 'saloon' | 'out'; away?: number; side?: number }
@@ -94,17 +95,17 @@ export class RailSound {
 
   /** Every frame while it may be heard. */
   update(h: Heard, quiet: boolean): void {
-    const { ctx } = this, t = ctx.currentTime, set = (p: AudioParam, v: number, soon = 0.08) => p.setTargetAtTime(quiet ? 0 : v, t, soon);
+    const { ctx } = this, t = ctx.currentTime, set = (p: AudioParam, v: number, soon = 0.08) => glide(p, quiet ? 0 : v, t, soon);
     if (this.needed !== h.type) void this.need(h.type);
     const voice = voiceOf(h.type), v = Math.abs(h.v), out = h.ear.place === 'out', away = h.ear.away ?? 0, last = this.last?.type === h.type ? this.last : undefined, dt = last ? Math.max(0, Math.min(0.1, t - last.t)) : 0;
     const bend = out ? shifted(this.closing.step(away, t, v + 2)) : 1;
 
     // Where one listens. The cab is the best shut off from the train behind it, the saloon less, and outside nothing is.
     set(this.aboard.gain, out ? 0 : 1); set(this.open.gain, out ? fading(away) : 0);
-    this.hull.frequency.setTargetAtTime(h.ear.place === 'cab' ? 4200 : 9000, t, 0.08);
-    this.pan.pan.setTargetAtTime(out ? Math.max(-0.8, Math.min(0.8, h.ear.side ?? 0)) : 0, t, 0.05);
+    glide(this.hull.frequency, h.ear.place === 'cab' ? 4200 : 9000, t, 0.08);
+    glide(this.pan.pan, out ? Math.max(-0.8, Math.min(0.8, h.ear.side ?? 0)) : 0, t, 0.05);
     // The hollow of a bridge booms, ballast swallows, and the slab under the street gives the deep tones back.
-    this.floor.gain.setTargetAtTime(h.ground === 'bridge' ? 7 : h.ground === 'street' ? 1.5 : h.ground === 'tunnel' ? 2 : 0, t, 0.15);
+    glide(this.floor.gain, h.ground === 'bridge' ? 7 : h.ground === 'street' ? 1.5 : h.ground === 'tunnel' ? 2 : 0, t, 0.15);
 
     // Steel on steel. The recordings are played faster and slower with the speed, within reason: the ripples of the rail come faster just so.
     const loud = h.loose ? 0 : LOUD * rolling(v) * (h.snow ? 0.7 : 1), pace = (at: number) => Math.max(0.5, Math.min(1.5, 0.25 + 0.75 * (v / at)));
@@ -119,7 +120,7 @@ export class RailSound {
     this.tones.forEach((o, i) => {
       const [hz, level] = tones[i] ?? [0, 0];
       o.drift += (Math.random() * 2 - 1) * Math.sqrt(dt) * 1.4 - o.drift * Math.min(1, dt * 3);
-      if (hz > 20 && hz < 12000) o.osc.frequency.setTargetAtTime(hz * bend * (1 + 0.0016 * o.drift), t, 0.03);
+      if (hz > 20 && hz < 12000) glide(o.osc.frequency, hz * bend * (1 + 0.0016 * o.drift), t, 0.03);
       set(o.gain.gain, hz > 20 && hz < 12000 ? LOUD * level * (1 + 0.35 * Math.max(-1, Math.min(1, o.drift))) : 0, 0.05);
     });
 
@@ -127,10 +128,10 @@ export class RailSound {
     if ((this.fitTo -= dt) <= 0) { this.fit = Math.random() < 0.3 ? 0.12 : 0.45 + Math.random() * 0.55; this.fitTo = 0.25 + Math.random() * 0.9; }
     const cry = h.loose || h.snow ? 0 : crying(h.curvature, v, h.wet);
     this.cry.play('squeal', some((out ? 1 : 0.7) * cry * this.fit), (0.94 + Math.min(0.1, v / 120)) * bend, 0.16);
-    this.scrape.filter.frequency.setTargetAtTime(320 + v * 105, t, 0.1); set(this.scrape.gain.gain, h.loose ? Math.min(0.42, v / 30) : 0);
+    glide(this.scrape.filter.frequency, 320 + v * 105, t, 0.1); set(this.scrape.gain.gain, h.loose ? Math.min(0.42, v / 30) : 0);
     // Below about 15 km/h the motors can no longer brake much, and the discs take over: they groan, lower as it slows. The metro's blocks are its own.
     const discs = h.work < 0 && v > 0.05 && !h.loose && !isMX(h.type) ? Math.min(1, -h.work) * Math.max(0, 1 - v / 4) : 0;
-    this.grind.filter.frequency.setTargetAtTime(voice.stop.groan * (0.7 + v * 0.15), t, 0.05); set(this.grind.gain.gain, 0.05 * discs);
+    glide(this.grind.filter.frequency, voice.stop.groan * (0.7 + v * 0.15), t, 0.05); set(this.grind.gain.gain, 0.05 * discs);
 
     if (last && !quiet && !h.loose) this.over(h, last, t);
     this.last = { s: h.s, t, type: h.type };

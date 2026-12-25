@@ -76,6 +76,13 @@ describe('Dronning Eufemias gate', () => {
     for (const mesh of meshes) for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); m.decompose(p, q, s); expect(s.y).toBeGreaterThan(10); expect(s.y).toBeLessThan(15); expect(s.x).toBeLessThan(2.4); }
   });
 
+  it('has the two towers by Middelalderparken as high as measured, the first over a low base that touches it but never crosses it', () => {
+    const [high, second, ...more] = houses.filter((b) => b.h > 42 && b.p.every((v, i) => (i % 2 ? v > 1150 && v < 1260 : v > 1840 && v < 1900))).sort((a, b) => b.h - a.h); expect(more).toEqual([]); expect(high.h).toBeCloseTo(62.5, 1); expect(second.h).toBeCloseTo(45, 1);
+    const [base] = houses.filter((b) => inside(1868, 1200, b.p)); expect(base.h).toBeLessThan(12); expect(base.c).toBe(high.c);
+    for (let x = 1840; x < 1900; x++) for (let z = 1150; z < 1255; z++) expect([high, second, base].filter((b) => inside(x + 0.5, z + 0.5, b.p)).length, `${x} ${z}`).toBeLessThan(2);
+    for (const b of [high, second, base]) for (let i = 0; i < b.p.length; i += 2) expect(rails(b.p[i], b.p[i + 1])).toBeGreaterThan(5);
+  });
+
   it('gives the houses on the south side the walls and ground floors of the photographs', () => {
     const middle = (b: (typeof houses)[number]): number[] => [0, 1].map((o) => b.p.filter((_, i) => i % 2 === o).reduce((s, v) => s + v, 0) / (b.p.length / 2));
     const at = (x: number, z: number) => houses.find((b) => { const [u, v] = middle(b); return Math.hypot(u - x, v - z) < 2; })!;

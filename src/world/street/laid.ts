@@ -28,6 +28,10 @@ const DEPTH = 3;
 const CUTS = 6, LOOK = 10 / 3;
 /** STOPS: a piece still so many metres off may be cut on, as many times again: where a wall holds a road up behind a platform (stops/shelf.ts). */
 const GROSS = 0.5;
+/** Metres beside an edge of the grid within which rails hold it down. */
+const SIDE = 0.5;
+/** Twice the area in square metres under which a triangle is let be. */
+const THIN = 0.4;
 /** How many times more ground drawn over a rail counts than ground a little off elsewhere. */
 const BURIED = 6;
 
@@ -116,6 +120,12 @@ export function finer(size: number, grid: (x: number, z: number) => number | und
         const out = [e[0], e[1]];
         for (let i = 2; i < e.length; i += 2) { fill(e[i - 2], e[i - 1], e[i], e[i + 1], 0, out); out.push(e[i], e[i + 1]); }
         e = out;
+        // And where rails cross it, or lie right beside it, it goes no higher than they allow, however little it is off there.
+        const r = rails(Math.min(x, bx) - SIDE, Math.min(z, bz) - SIDE, Math.max(x, bx) + SIDE, Math.max(z, bz) + SIDE, g);
+        for (let i = 0; i < r.length; i += 6) {
+          const s = bx === x ? r[i + 1] - z : r[i] - x; if (s < NEAR || s > size - NEAR || line(s) <= r[i + 2] || e.some((q, j) => j % 2 === 0 && Math.abs(q - s) < 2 * NEAR)) continue;
+          const y = h(s); if (y < line(s)) put(s, y);
+        }
       }
       edges.set(k, e);
     }
@@ -263,6 +273,7 @@ function refine(ring: P[], l: number[], box: readonly number[], height: (p: P[])
   for (let a = 0.5; a < nx; a++) for (let b = 0.5; b < nz; b++) test.push(x0 + ((x1 - x0) * a) / nx, z0 + ((z1 - z0) * b) / nz, -1);
   for (let i = 0; i < test.length; i += 3) { const [d, t] = probe(test[i], test[i + 1]); dev.push(d); slack.push(t); }
   const first = test.length; for (let i = 0; i < tops.length; i += 6) { test.push(tops[i], tops[i + 1], -2); dev.push(tops[i + 2]); slack.push(0); }
+  const land = (i: number): boolean => test[i + 2] !== -2; // a place on the land, not along rails
   // The pieces so far, and those to look at. Where a cut makes a point on an edge that another piece has too, that piece gets it as well, at
   // its own height, so none of them meet at a point the other does not have.
   const all: P[][] = [ring], work: [P[], number, number[]][] = [[ring, 0, test.map((_, i) => i).filter((i) => i % 3 === 0)]];
@@ -283,11 +294,17 @@ function refine(ring: P[], l: number[], box: readonly number[], height: (p: P[])
     const mine: number[] = []; // the places within it, for its pieces
     for (const i of look) {
       const px = test[i], pz = test[i + 1]; if (px < lx || px > hx || pz < lz || pz > hz) continue;
-      for (let q = 0; q < f.length; q += 3) { const y = within(...(i < first ? [v[f[q]], v[f[q + 1]], v[f[q + 2]]] : [w[f[q]], w[f[q + 1]], w[f[q + 2]]]) as [P, P, P], px, pz); if (y === undefined) continue; mine.push(i); const miss = i < first ? Math.abs(dev[i / 3] - y) - slack[i / 3] : (y - dev[i / 3]) * BURIED; if (miss > most) { most = miss; worst = i; } if (i < first && test[i + 2] >= 0 && miss > sharp) { sharp = miss; bend = i; } break; }
+      for (let q = 0; q < f.length; q += 3) { const y = within(...(land(i) ? [v[f[q]], v[f[q + 1]], v[f[q + 2]]] : [w[f[q]], w[f[q + 1]], w[f[q + 2]]]) as [P, P, P], px, pz); if (y === undefined) continue; mine.push(i); const miss = land(i) ? Math.abs(dev[i / 3] - y) - slack[i / 3] : (y - dev[i / 3]) * BURIED; if (miss > most) { most = miss; worst = i; } if (test[i + 2] >= 0 && miss > sharp) { sharp = miss; bend = i; } break; }
     }
     // Along a line where the land bends before any cut across, or the pieces end in teeth along it; but the rails come first.
-    if (bend >= 0 && worst < first) worst = bend;
-    if (worst < 0 || (d >= CUTS && most < GROSS && worst < first)) { if (close || tops.length) good.set(p, [d, mine]); continue; }
+    if (bend >= 0 && land(worst)) worst = bend;
+    // A triangle can be so thin that it slips between those places, and hang down across a whole street (Voksenlia): each is looked at in its middle too.
+    if (worst < 0) for (let q = 0; q < f.length; q += 3) {
+      const [a, b, c] = [v[f[q]], v[f[q + 1]], v[f[q + 2]]]; if (Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) < THIN) continue;
+      const m = middle([a, b, c]), [lift, may] = probe(m[0], m[1]), miss = Math.abs(lift - m[2]) - may; if (miss <= Math.max(most, LOOSE)) continue;
+      most = miss; worst = test.length; test.push(m[0], m[1], -1); dev.push(lift); slack.push(may); mine.push(worst);
+    }
+    if (worst < 0 || (d >= CUTS && most < GROSS && land(worst))) { if (close || tops.length) good.set(p, [d, mine]); continue; }
     const at = test[worst + 2], px = test[worst], pz = test[worst + 1], made: [P, P, P][] = [];
     let two = at === -2 ? strip(p, tops, (worst - first) * 2, [x0, z0, x1, z1], knife, made) : at >= 0 ? halve(p, l[at], l[at + 1], l[at + 2], l[at + 3], x0, z0, x1, z1, made) : [p];
     if (two.length > 1) { if (at >= 0) knife.push(l[at], l[at + 1], l[at + 2], l[at + 3]); }

@@ -115,6 +115,7 @@ export class Hud {
     const key = `${sale.hand.map((r) => r.id)}|${sale.bought.length}|${sale.rung}`;
     if (key === this.basketShown) return;
     this.basketShown = key;
+    $('#put-back').hidden = !sale.hand.length;
     this.basket.hidden = !sale.hand.length && !sale.bought.length;
     const row = (a: string, b: string, cls = '') => { const p = document.createElement('p'), s = document.createElement('span'), n = document.createElement('b'); p.className = cls; s.textContent = a; n.textContent = b; p.append(s, n); return p; };
     this.basket.replaceChildren(...sale.hand.map((r) => row(`${r.artist} – ${r.title}`, kr(r.price))), ...(sale.hand.length ? [row(sale.rung ? 'At the till' : 'To pay at the till', kr(sale.total), 'total')] : []), ...(sale.bought.length ? [row(`In your bag: ${sale.bought.length}`, `${kr(sale.spent)} paid`, 'bag')] : []));
@@ -147,13 +148,16 @@ export class Hud {
     if (tram.superbrake && tram.v > 0) notes.unshift('Super brake');
     else if (tram.slipping) notes.unshift('Wheels slipping: ease off');
     else if (tram.sanding) notes.unshift('Sanding');
-    text(e.ahead, notes.slice(0, 2).join(' · '));
+    // The first notch of power holds the speed (src/sim/tram.ts).
+    if (tram.cruise !== undefined) notes.push(`Holding ${Math.round(tram.cruise * 3.6)} km/h`);
+    else if (tram.notch === 1 && tram.v === 0 && !autopilot && !loose && !tram.emergency && !tram.doorsOpen) notes.push('This notch holds the speed: W again to set off');
+    text(e.ahead, notes.slice(0, 2).join('\n')); // a line each
 
     [...e.notches.children].forEach((c, i) => {
       const n = 5 - i;
       if (n === 0) return;
       const on = tram.emergency ? n < 0 : n > 0 ? tram.notch >= n : tram.notch <= n;
-      c.className = !on ? '' : tram.emergency ? 'emergency' : n > 0 ? 'power' : 'brake';
+      c.className = !on ? '' : tram.emergency ? 'emergency' : n > 0 ? (n === 1 && tram.cruise !== undefined ? 'hold' : 'power') : 'brake';
     });
 
     const d = service.toStop, here = service.atStop && Math.abs(d) <= STOP_WINDOW;

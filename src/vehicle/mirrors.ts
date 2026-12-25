@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SL18 } from './plan';
+import { mirrorPicture, reflection } from '../reflection';
 
 const W = 256, H = 384;
 /** Where the pictures are taken: x to either side and height, metres back from the nose, how far they look down and out, and how wide. With a camera at the rear doors, how far back that is. */
@@ -13,8 +14,8 @@ export const SL18_VIEW: MirrorView = { x: 1.52, y: 2.86, d: 2.2, down: 0.2, out:
  * The pictures are flipped where they are shown (see the mirror screen in cab.ts), as in a mirror.
  */
 export class Mirrors {
-  private readonly target = new THREE.WebGLRenderTarget(W * 2, H, { type: THREE.HalfFloatType });
-  readonly material = new THREE.MeshBasicMaterial({ map: this.target.texture, fog: false });
+  private readonly target = mirrorPicture(W * 2, H);
+  readonly material = reflection(this.target);
   /** Left, right. */
   private readonly front: THREE.PerspectiveCamera[];
   private readonly rear: THREE.PerspectiveCamera;

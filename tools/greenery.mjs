@@ -10,9 +10,10 @@ import { TILE, project, tileOf, unproject } from './geo.mjs';
 import { AREAS } from './places.mjs';
 
 /** Oslo inside Ring 2, where the town is on the map from side to side. */
-const TOWN = AREAS[0].p, inside = (x, z, p) => { let hit = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > z !== p[j][1] > z && x < ((p[j][0] - p[i][0]) * (z - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) hit = !hit; return hit; };
+export const TOWN = AREAS[0].p, inside = (x, z, p) => { let hit = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > z !== p[j][1] > z && x < ((p[j][0] - p[i][0]) * (z - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) hit = !hit; return hit; };
 /**
- * The metro lines of each part (with `tram`, the tramways instead), and how far it goes; or with `all` every place in a ring. Parts may overlap.
+ * The metro lines of each part (with `tram`, the tramways instead), and how far it goes; or with `all` every place in a ring, or single `ways` of OSM's.
+ * Parts may overlap.
  * A new part is a new row, a fetch and a map build.
  */
 const PARTS = {
@@ -21,18 +22,24 @@ const PARTS = {
   north: { lines: ['4', '5'], within: ([x]) => x > -1500 && x <= 2500 }, // Sognsvannsbanen and the Ring
   tram: { tram: true, within: ([x, z]) => !inside(x, z, TOWN) },
   town: { all: TOWN },
+  turning: { ways: [218301427] }, // the track beyond Frognerseteren, which is in no line's relation (TURNING in metro.mjs)
   parks: { all: AREAS.find((a) => a.name.startsWith('Frognerparken')).p }, // Frognerparken and Vestre gravlund
+  bogstad: { all: [[-4620, -3420], [-4640, -4300], [-4760, -4900], [-4900, -5250], [-5000, -5700], [-5250, -6000], [-5450, -6350], [-5750, -6600], [-6050, -6550], [-5950, -6100], [-5880, -5600], [-5900, -5150], [-5850, -4850], [-5500, -4750], [-4980, -4750], [-4900, -4300], [-4760, -3700], [-4740, -3420]] }, // along Sørkedalsveien from Røa, the golf course and Bogstad gård
+  liabakken: { all: [[-4920, -5880], [-4460, -5880], [-4460, -4860], [-4920, -4860]] }, // the slope of Olaf Bulls vei
 };
+const HEDGES = 'data/raw/hedges.json';
 const file = (part) => `data/raw/greenery-${part}.json`;
+/** What the laser saw and is no tree though it stands by itself: x, z and how far round. The stair up to the garden front of Bogstad gård, and the roofs of its two pavilions. */
+const THINGS = [[-5695.4, -5875.2, 6], [-5820, -5913.1, 5], [-5709.9, -5783.8, 5]];
 /** Metres to each side of the tracks: as far as the map has houses beside the metro (REACH in world.mjs). */
 const REACH = 150;
 /** Scrub lower than a man is a bush only so near the rails, metres, where one sees it: beside the metro, and beside a tramway outside the town. */
 const BANK = { metro: 35, tram: 18 }, SCRUB = 1;
 /** The squares of 25 m in which the trees are known, 20 x 20 to a chunk, and the pictures of heights that are asked for. */
-const CELL = 25, SQUARE = 250;
-const UA = { 'User-Agent': 'osm-data-script/1.0' };
+export const CELL = 25, SQUARE = 250;
+export const UA = { 'User-Agent': 'osm-data-script/1.0' };
 
-const segment = (x, z, a, b) => { const ux = b[0] - a[0], uz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[1]) * uz) / (ux * ux + uz * uz || 1))); return Math.hypot(a[0] + ux * t - x, a[1] + uz * t - z); };
+export const segment = (x, z, a, b) => { const ux = b[0] - a[0], uz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[1]) * uz) / (ux * ux + uz * uz || 1))); return Math.hypot(a[0] + ux * t - x, a[1] + uz * t - z); };
 /** Points by squares of 50 m, to ask how far the nearest is, up to `reach`. */
 function nearby(points) {
   const cells = new Map(), at = (v) => Math.floor(v / 50);
@@ -41,8 +48,9 @@ function nearby(points) {
 }
 const every10 = (p) => p.slice(1).flatMap((b, i) => { const a = p[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10)); return Array.from({ length: n + 1 }, (_, k) => [0, 1].map((c) => a[c] + ((b[c] - a[c]) * k) / n)); });
 /** The open track of a part's lines, every 10 m. */
-function course({ lines, within, tram, all: ring }, osm, geo) {
-  if (ring) { const out = []; for (let x = -2100; x < 2800; x += 50) for (let z = -2000; z < 1500; z += 50) if (inside(x, z, ring)) out.push([x, z]); return out; }
+function course({ lines, within, tram, all: ring, ways }, osm, geo) {
+  if (ways) return ways.flatMap((id) => every10(geo.line(osm.index.get(`way/${id}`))));
+  if (ring) { const out = []; const [x0, x1, z0, z1] = [0, 1].flatMap((c) => [Math.floor(Math.min(...ring.map((q) => q[c])) / 50) * 50, Math.max(...ring.map((q) => q[c]))]); for (let x = x0; x < x1; x += 50) for (let z = z0; z < z1; z += 50) if (inside(x, z, ring)) out.push([x, z]); return out; }
   if (tram) return [...osm.index.values()].filter((w) => w.type === 'way' && w.tags?.railway === 'tram' && w.tags.tunnel !== 'yes' && w.tags.service !== 'yard').flatMap((w) => every10(geo.line(w))).filter(within);
   const all = JSON.parse(readFileSync('data/raw/metro/lines.json', 'utf8')), index = new Map(all.map((e) => [`${e.type}/${e.id}`, e])), out = [];
   for (const id of new Set(all.filter((e) => e.type === 'relation' && lines.includes(e.tags.ref)).flatMap((r) => r.members.filter((m) => m.type === 'way' && !m.role).map((m) => m.ref)))) {
@@ -53,7 +61,7 @@ function course({ lines, within, tram, all: ring }, osm, geo) {
 }
 
 /** A picture of heights: uncompressed 32-bit floats, in strips or tiles. */
-function heights(b) {
+export function pixels(b) {
   const at = b.readUInt32LE(4), tag = {};
   for (let i = 0, n = b.readUInt16LE(at); i < n; i++) {
     const o = at + 2 + i * 12, kind = b.readUInt16LE(o + 2), count = b.readUInt32LE(o + 4), size = { 3: 2, 4: 4 }[kind]; if (!size) continue;
@@ -64,15 +72,15 @@ function heights(b) {
   return out;
 }
 
-const EDGE = 3, N = SQUARE + 2 * EDGE, COARSE = 100;
-async function picture(kind, i, j, keep) {
-  const name = keep && `${keep}/${i}_${j}-${kind}.tif`; if (name && existsSync(name)) return heights(readFileSync(name));
+export const EDGE = 3, N = SQUARE + 2 * EDGE, COARSE = 100;
+export async function picture(kind, i, j, keep) {
+  const name = keep && `${keep}/${i}_${j}-${kind}.tif`; if (name && existsSync(name)) return pixels(readFileSync(name));
   const m = kind === 'dom' ? EDGE : 0, px = kind === 'dom' ? N : COARSE, [north, west] = unproject(i * SQUARE - m, j * SQUARE - m), [south, east] = unproject((i + 1) * SQUARE + m, (j + 1) * SQUARE + m);
   const url = `https://wcs.geonorge.no/skwms1/wcs.hoyde-${kind}-nhm-25832?service=WCS&version=1.0.0&request=GetCoverage&coverage=nhm_${kind}_topo_25832&crs=EPSG:4326&response_crs=EPSG:4326&bbox=${west},${south},${east},${north}&width=${px}&height=${px}&format=GeoTIFF&interpolation=bilinear`;
   for (let t = 0; ; t++) try {
     const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60_000) }), b = Buffer.from(await r.arrayBuffer()); if (!r.ok || b.length < px * px * 4) throw new Error(`HTTP ${r.status}, ${b.length} bytes`);
     if (name) writeFileSync(name, b);
-    return heights(b);
+    return pixels(b);
   } catch (e) { if (t === 4) throw e; await new Promise((r) => setTimeout(r, 3000)); }
 }
 
@@ -93,11 +101,12 @@ async function osmLines(points) {
   return [...found.values()].map((e) => ({ id: e.id, type: e.type, tags: e.tags, ...(e.type === 'way' ? { p: flat(e.geometry) } : { rings: e.members.filter((m) => m.geometry).map((m) => ({ role: m.role, p: flat(m.geometry) })) }) }));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Not awaited: city.mjs, which it reads with, reads this file itself, and the two would wait for each other.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) (async () => {
   const name = process.argv[2], part = PARTS[name], keep = process.argv[3]; if (!part) throw new Error(`Which part? ${Object.keys(PARTS).join(', ')}`);
   if (keep) mkdirSync(keep, { recursive: true });
   const { loadOsm, geometry } = await import('./osm.mjs'), { roadways, WIDTH } = await import('./widths.mjs');
-  const osm = await loadOsm(), geo = geometry(osm.index), ways = roadways({ index: osm.index, geo }), points = course(part, osm, geo), track = nearby(points);
+  const { withTiles } = await import('./city.mjs'), osm = withTiles(await loadOsm()), geo = geometry(osm.index), ways = roadways({ index: osm.index, geo }), points = course(part, osm, geo), track = nearby(points);
   const squares = new Set(), cover = new Set();
   for (const [x, z] of points) for (let a = -REACH; a <= REACH; a += CELL) for (let b = -REACH; b <= REACH; b += CELL) if (Math.hypot(a, b) <= REACH) squares.add(`${Math.floor((x + a) / SQUARE)}_${Math.floor((z + b) / SQUARE)}`);
   // What stands on the ground but does not grow: houses, streets with their cars, tracks with their trains and masts, bridges, car parks.
@@ -148,7 +157,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const kept = lines.filter((l) => !l.tags.amenity && (l.p ? [l.p] : l.rings.map((r) => r.p)).some((p) => p.some((v, i) => i % 2 === 0 && track(v, p[i + 1], 300) < 300)));
   writeFileSync(file(name), JSON.stringify({ source: 'Kartverket hoydedata.no dom1 and dtm1 (CC BY 4.0), OpenStreetMap (ODbL), December 2026', trees, cover: [...cover], lines: kept }));
   console.log(`${squares.size} squares, ${(100 * covered / all).toFixed(0)} % under trees; ${trees.length} trees and bushes, ${trees.filter((t) => t[3]).length} of them conifers; ${kept.length} lines and fields`);
-}
+})();
 
 // ---------- into the map ----------
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -191,9 +200,19 @@ export function greenery(chunks, size, edges) {
     if (!existsSync(file(name))) { notes.push(`no ${file(name)}: node tools/greenery.mjs ${name}`); continue; }
     const part = JSON.parse(readFileSync(file(name), 'utf8'));
     for (const c of part.cover) { const [i, j] = c.split('_').map(Number), k = `${Math.floor(i / n)}_${Math.floor(j / n)}`; if (chunks.has(k)) own(k).mask[(j - Math.floor(j / n) * n) * n + i - Math.floor(i / n) * n] = 1; }
-    for (const t of part.trees) by.get(of(t[0], t[1]))?.trees.push(t);
+    for (const t of part.trees) if (!THINGS.some(([x, z, r]) => Math.hypot(x - t[0], z - t[1]) < r)) by.get(of(t[0], t[1]))?.trees.push(t);
     for (const l of part.lines) lines.set(`${l.type}/${l.id}`, l);
   }
+  // The hedges of the gardens (tools/hedges.mjs), where neither OpenStreetMap nor another list has something along there already.
+  if (existsSync(HEDGES)) {
+    const known = new Map(), at = (v) => Math.floor(v / 50), learn = (p) => { for (let i = 2; i < p.length; i += 2) { const a = [p[i - 2], p[i - 1]], b = [p[i], p[i + 1]]; for (let u = at(Math.min(a[0], b[0]) - 3); u <= at(Math.max(a[0], b[0]) + 3); u++) for (let v = at(Math.min(a[1], b[1]) - 3); v <= at(Math.max(a[1], b[1]) + 3); v++) { const k = `${u}_${v}`; if (!known.has(k)) known.set(k, []); known.get(k).push([a, b]); } } };
+    for (const l of lines.values()) if (l.p && l.tags.barrier) learn(l.p);
+    for (const c of chunks.values()) for (const h of c.hedges ?? []) learn(h.p);
+    JSON.parse(readFileSync(HEDGES, 'utf8')).hedges.forEach(({ p, h }, n) => {
+      const free = apart(p, (x, z) => !(known.get(`${at(x)}_${at(z)}`) ?? []).some(([a, b]) => segment(x, z, a, b) < 2.2) && !PLANTED.some((l) => beside(l, x, z)));
+      free.forEach((q, i) => { if (long(q) >= 5) lines.set(`hedge/${n}/${i}`, { type: 'way', p: q, tags: { barrier: 'hedge', height: h } }); });
+    });
+  } else notes.push(`no ${HEDGES}: node tools/hedges.mjs`);
   // What the laser saw along a hedge or a wall is that, and no row of bushes on top of it.
   const rows = new Map(); for (const l of lines.values()) if (l.p && /hedge|wall/.test(l.tags.barrier ?? '')) for (let i = 2; i < l.p.length; i += 2) { const a = [l.p[i - 2], l.p[i - 1]], b = [l.p[i], l.p[i + 1]]; for (let u = Math.floor((Math.min(a[0], b[0]) - 2) / 50); u <= Math.floor((Math.max(a[0], b[0]) + 2) / 50); u++) for (let v = Math.floor((Math.min(a[1], b[1]) - 2) / 50); v <= Math.floor((Math.max(a[1], b[1]) + 2) / 50); v++) { const q = `${u}_${v}`; if (!rows.has(q)) rows.set(q, []); rows.get(q).push([a, b]); } }
   const inRow = (x, z) => (rows.get(`${Math.floor(x / 50)}_${Math.floor(z / 50)}`) ?? []).some(([a, b]) => segment(x, z, a, b) < 1.4);

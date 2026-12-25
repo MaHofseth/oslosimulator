@@ -11,6 +11,7 @@ import { BOX, surface, floor } from './sinsen/land';
 import { drawCut, lampsIn } from './sinsen/model';
 import { SINSEN } from './sinsen/plan';
 import { railway } from './sinsen/railway';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 950, rain: 500, snow: 350 }, MIDDLE = [3140, -2190] as const, SIZE = 230, MADE = 150;
 
@@ -23,6 +24,7 @@ export class Sinsen implements Area {
   readonly solids: THREE.Object3D[] = [];
   private readonly look = new DeckLook();
   private work?: Generator<void>;
+  private ready = false;
   private sight = SIGHT.clear;
   /** Milliseconds the longest piece of work took, for tests. */
   took = 0;
@@ -33,9 +35,10 @@ export class Sinsen implements Area {
     const far = Math.hypot(camera.x - MIDDLE[0], camera.z - MIDDLE[1]) - SIZE;
     this.group.visible = far < afar(this.sight);
     if (far > afar(this.sight) + MADE) return;
+    if (this.ready) return;
     this.work ??= this.make();
-    const t0 = performance.now(); let t = t0;
-    while (!this.work.next().done && performance.now() - t0 < 4) { this.took = Math.max(this.took, performance.now() - t); t = performance.now(); }
+    const t0 = performance.now(), budget = share(4); let t = t0;
+    while (performance.now() - t0 < budget && !(this.ready = !!this.work.next().done)) { this.took = Math.max(this.took, performance.now() - t); t = performance.now(); }
   }
 
   private *make(): Generator<void> {

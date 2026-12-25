@@ -265,11 +265,19 @@ export function meet(d: Deck, x: number, z: number, coarse: number): number {
 /** One path under the track: its land and its cutting with the tunnel in it. */
 export interface UnderPlace { under: Under; site: Site; cut: Cut }
 
-function underpass(u: Under): UnderPlace | undefined {
-  const rails = u.tracks.flatMap((t) => points(t)), path = points(u.path);
-  // The floor: Kartverket's where the path is clear of the bank of the track, carried straight on under it.
+/**
+ * Paths that come up by stairs into a yard beside the track: the last of their points in the tunnel, and the one at the top of the stairs, as
+ * dtm1 has them. The floor lies level under the stairs, which are drawn with the yard, and the walls and railings round them too (../../areas/stwest). By way in OpenStreetMap.
+ */
+const STAIRS: Readonly<Record<number, readonly [mouth: number, top: number]>> = { 218301445: [30, 41] };
+function underpass(u: Under, deeper = 0): UnderPlace | undefined {
+  const stairs = STAIRS[u.id], rails = u.tracks.flatMap((t) => points(t)), path = points(u.path).slice(0, stairs && stairs[1] + 1);
+  // The floor: Kartverket's where the path is clear of the bank of the track, carried straight on under it. In the tunnel the ground is what lies
+  // on top, which may be a street beside the track too: taken for the floor, it had Fådpassasjen climb towards Bærumsveien and come out in it.
   const near = path.map((q) => rails.reduce((m, r) => { const d = Math.hypot(r.x - q.x, r.z - q.z); return d < m.d ? { d, y: r.y } : m; }, { d: Infinity, y: 0 }));
-  const kept = path.map((q, k) => (near[k].d > 16 || (near[k].d > 3 && q.y < near[k].y - BANK) ? q.y : undefined));
+  // Over the tunnel, or on the edge of what lies over it, a few metres outside where the map has its mouth: much higher than the path further out.
+  const [first, last] = u.bore, end = path.length - 1, over = (k: number): boolean => (k > first && k < last) || (k <= first && k > first - 10 && k >= 8 && path[k].y > path[k - 8].y + 2.5) || (k >= last && k < last + 10 && k <= end - 8 && path[k].y > path[k + 8].y + 2.5);
+  const kept = path.map((q, k) => (over(k) ? undefined : near[k].d > 16 || (near[k].d > 3 && q.y < near[k].y - BANK) ? q.y : undefined));
   const floor = path.map((q, k) => {
     if (kept[k] !== undefined) return q.y;
     let a = k; while (a >= 0 && kept[a] === undefined) a--;
@@ -281,7 +289,7 @@ function underpass(u: Under): UnderPlace | undefined {
   smooth(floor); smooth(floor);
   // Dug down where the rails are too low over it, with a ramp to either side.
   let s = 0; const along = path.map((q, k) => (s += k ? Math.hypot(q.x - path[k - 1].x, q.z - path[k - 1].z) : 0));
-  const need = path.map((q, k) => Math.max(0, ...rails.filter((r) => Math.hypot(r.x - q.x, r.z - q.z) < 3).map((r) => floor[k] - (r.y - HEAD - ROOF - 0.4))));
+  const need = path.map((q, k) => Math.max(0, ...rails.filter((r) => Math.hypot(r.x - q.x, r.z - q.z) < 3).map((r) => floor[k] - (r.y - HEAD - ROOF - 0.4 - deeper))));
   const dug = floor.map((y, k) => y - Math.max(0, ...need.map((n, j) => n - DIG * Math.abs(along[j] - along[k]))));
   smooth(dug);
   // Never steeper than a ramp: from its lowest point under the track outwards, the floor climbs or falls no more than STEEP.
@@ -301,13 +309,18 @@ function underpass(u: Under): UnderPlace | undefined {
   if (!high(mid.s)) return undefined;
   let a = mid.s, b = mid.s;
   while (a > 1 && high(a - 0.5)) a -= 0.5;
-  while (b < deck.length - 1 && high(b + 0.5)) b += 0.5;
+  while (b < (stairs ? along[stairs[0]] : deck.length - 1) && high(b + 0.5)) b += 0.5;
   // The cutting to either side takes some of the land off the ends of the tunnel, so they are drawn in till what is left is high enough.
   for (let tries = 0; ; tries++) {
-    const cut = new Cut({ name: u.name, kind: 'path', line, half: [half, half], covered: [[a, b]], inner: half - 0.1, clear: HEAD, meets: true, rail: 'bars' });
+    const cut = new Cut({ name: u.name, kind: 'path', line, half: [half, half], covered: [[a, b]], inner: half - 0.1, clear: HEAD, meets: true, rail: 'bars', flush: stairs && [[-1, b, deck.length], [1, b, deck.length]] });
     const site = new Shaped(u, [cut], (x, z, h) => shape(x, z, h), undefined, tracks), low = (s0: number): boolean => { const q = cut.deck.at(s0); return site.surface(q.x, q.z, q.y) - q.y <= HEAD + ROOF; };
     const lowA = [0, 0.5, 1, 1.5, 2, 3].some((d) => low(a + d)), lowB = [0, 0.5, 1, 1.5, 2, 3].some((d) => low(b - d));
-    if ((!lowA && !lowB) || tries > 40) return b - a > 6 ? { under: u, site, cut } : undefined;
+    if ((!lowA && !lowB) || tries > 40) {
+      // Where the land by the track is too low for the tunnel to reach out from under it, the whole of it lies a little deeper (Haslum).
+      const bare = u.tracks.some((t) => points(t).some((r) => { const f = cut.deck.find(r.x, r.z, 1.5); return !!f && !cut.covers(f.s); }));
+      const lower = bare && deeper < 1.2 ? underpass(u, deeper + 0.3) : undefined; if (lower) return lower;
+      return b - a > 6 ? { under: u, site, cut } : undefined;
+    }
     if (lowA) a += 0.5;
     if (lowB) b -= 0.5;
   }

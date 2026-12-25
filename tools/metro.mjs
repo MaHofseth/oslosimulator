@@ -94,7 +94,14 @@ function nameStops(index, geo) {
  * without a station is left out. Keeps the map small, which it must stay.
  */
 const BEYOND = 250;
+/**
+ * A track on which trains change ends beyond a station, which both of the station's tracks run together into: no branch without a station, though
+ * it looks like one. At Frognerseteren it bends round to its buffers, 138 m past the points.
+ */
+const TURNING = new Set(['218301427']);
+const osmId = (way) => String(way.id).split(/[/.]/)[0];
 function trim(ways, index, geo) {
+  const turning = new Set(ways.filter((w) => TURNING.has(osmId(w))).flatMap((w) => w.nodes));
   const stop = (n) => { const t = index.get(`node/${n}`)?.tags; return t?.public_transport === 'stop_position' && t.subway === 'yes' && LAID.has(station(t.name ?? '')); };
   // A flat crossing (Kolsåsbanen over Røabanen at Smestad) is no junction: a branch that is cut off is cut off on its far side too, and the
   // crossing stays for the other track.
@@ -114,7 +121,7 @@ function trim(ways, index, geo) {
       if (u[0] * v[0] + u[1] * v[1] > 0) { gone.add(at); changed = true; }
     }
     for (const [end, list] of near) {
-      if (list.size !== 1 || gone.has(end)) continue;
+      if (list.size !== 1 || gone.has(end) || turning.has(end)) continue;
       const walk = [end];
       let at = end, from;
       while (!stop(at)) {
@@ -137,10 +144,10 @@ function trim(ways, index, geo) {
 /**
  * Tracks by the buffers that trains both come in and leave on, by OSM way. At Sognsvann line 5 has platform 1 to itself both ways (OSM's
  * route relations 453461 and 2640903: in over the crossover before the station, out along the same track): it is 111 m long, for six cars.
- * Platform 2, straight on along the inward track, is only 75 m, with points behind it.
+ * Platform 2, straight on along the inward track, is only 75 m, with points behind it. And the tracks for changing ends.
  */
-const BOTH_WAYS = new Set(['102905937']);
-const bothWays = (e) => !!e.third && e.segs.every((s) => BOTH_WAYS.has(String(s.way.id).split(/[/.]/)[0]));
+const BOTH_WAYS = new Set(['102905937', ...TURNING]);
+const bothWays = (e) => !!e.third && e.segs.every((s) => BOTH_WAYS.has(osmId(s.way)));
 
 /**
  * The normal direction of the metro's edges where OSM gives none: trains keep to the right, so a track with its neighbour on the left is run
@@ -342,7 +349,7 @@ export function scenery(read, land) {
       return onLine(x, z)?.y;
     },
     own(x, z) { return mine(x, z, -40) || !!onLine(x, z); },
-    halls: new Set(['Majorstuen', 'Storo', 'Forskningsparken']),
+    halls: new Set(['Majorstuen', 'Storo', 'Forskningsparken', 'Røa']),
   };
 }
 
@@ -512,7 +519,7 @@ export const GRADES = {
     { name: 'Utmarkveien over the track at Oppsal', at: [6535, 3829], top: 156.9, thick: 0.7 }, // way 68192377, rails 150.7 m
     { name: 'The cycleway beside Utmarkveien, west', at: [6529, 3831], top: 157.05, thick: 0.5 }, // way 133895153, rails 150.7 m
     { name: 'The cycleway beside Utmarkveien, east', at: [6540, 3827], top: 157, thick: 0.5 }, // way 133895155, rails 150.75 m
-    { name: 'The cycleway over the track east of Utmarkveien', at: [6558, 3820], top: 158.8, thick: 0.5 }, // way 334490952, rails 150.7 m
+    { name: 'The cycleway over the track east of Utmarkveien', at: [6558, 3820], top: 156.75, thick: 0.5 }, // way 334490952, rails 150.7 m; beside the roof of the station house, which the laser has at 161 m
     { name: 'The cycleway over the track west of Ulsrud', at: [6639, 3788], top: 156.7, thick: 0.5 }, // way 440239345, rails 150.7 m
     { name: 'Ulsrudveien over the track at Ulsrud', at: [6785, 3210], top: 163.05, thick: 0.7 }, // way 120233902, rails 157 m
     { name: 'The cycleway beside Ulsrudveien, south', at: [6787, 3214], top: 163.25, thick: 0.5 }, // way 120233910, rails 157 m
@@ -532,7 +539,7 @@ export const GRADES = {
     // And over Lambertseterbanen. Footways and cycleways are named cycleways, as tools/metrobridges.mjs tells them so.
     { name: 'The cycleway over Lambertseterbanen at Høyenhall', at: [5066, 1833], top: 121, thick: 0.5, far: true },
     { name: 'Traktorveien over Lambertseterbanen', at: [4918, 2063], way: 120105881, top: 127.2, thick: 0.7, far: true },
-    { name: 'The cycleway over Lambertseterbanen north of Manglerud', at: [4716, 2311], top: 141.2, thick: 0.5, far: true },
+    { name: 'The cycleway over Lambertseterbanen north of Manglerud', at: [4716, 2311], top: 137.5, thick: 0.5, far: true }, // under the roof of the station house, which the laser has at 141.2 m
     { name: 'The cycleway beside Plogveien at Manglerud, north', at: [4702, 2325], top: 137.3, thick: 0.5, far: true },
     { name: 'Plogveien over Lambertseterbanen at Manglerud', at: [4698, 2329], top: 137.2, thick: 0.7, far: true },
     { name: 'The cycleway beside Plogveien at Manglerud, south', at: [4693, 2334], top: 137.4, thick: 0.5, far: true },

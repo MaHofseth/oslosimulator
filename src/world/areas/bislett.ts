@@ -13,6 +13,7 @@ import { Town, corners, drape, type Place, type Site, type Skin, type Work } fro
 import { panes, signs } from './bislett/textures';
 import type { KarlJohan } from './karljohan';
 import { setts, SHOWN, windows } from './karljohansgate/textures';
+import { share } from '../turns';
 
 const SIGHT: Record<Weather, number> = { clear: 900, rain: 480, snow: 330 }, SMALL = 220;
 const LAYERS: Layer[] = ['brick', 'yellow', 'stone', 'glass', 'decal', 'top'];
@@ -123,7 +124,7 @@ export class Bislett implements Area {
       const away = Math.max(0, Math.hypot(camera.x - s.place.at[0], camera.z - s.place.at[1]) - s.place.r);
       s.group.visible = away < sight; s.small.visible = away < SMALL;
       if (away < sight + 60 && !s.loading) void this.start(s);
-      if (s.work && !busy) { busy = true; this.toil(s, away < NEAR ? NEAR_WORK : FAR_WORK); } // one place at a time
+      if (s.work && !busy) { busy = true; this.toil(s, share(away < NEAR ? NEAR_WORK : FAR_WORK)); } // one place at a time
     }
   }
 }

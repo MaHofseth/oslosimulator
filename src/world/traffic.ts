@@ -142,8 +142,8 @@ export class Traffic {
       put(r.color, open);
       if (open && up < 20) { this.chutes.setMatrixAt(up, at.scale(stretch.setScalar(0.3 + open * 0.7))); this.chutes.setColorAt(up++, pick(RENTAL, r.color)); }
     }
-    this.chutes.count = up;
-    this.chutes.instanceMatrix.needsUpdate = this.chutes.instanceColor!.needsUpdate = true;
+    this.chutes.count = up; this.chutes.visible = up > 0;
+    if (up) this.chutes.instanceMatrix.needsUpdate = this.chutes.instanceColor!.needsUpdate = true;
   }
 
   /** A shot: sparks where it meets a vehicle, dust where it meets `wall` metres of nothing and then a house or the ground. */
@@ -195,8 +195,8 @@ export class Traffic {
       this.fx.setMatrixAt(n, at);
       this.fx.setColorAt(n++, p.color ?? (p.kind === 'flash' ? FLAME[0] : blend(p.kind === 'fire' ? FLAME : SMOKE, f)));
     }
-    this.fx.count = n;
-    this.fx.instanceMatrix.needsUpdate = this.fx.instanceColor!.needsUpdate = true;
+    this.fx.count = n; this.fx.visible = n > 0;
+    if (n) this.fx.instanceMatrix.needsUpdate = this.fx.instanceColor!.needsUpdate = true;
   }
 }
 

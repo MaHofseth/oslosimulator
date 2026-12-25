@@ -101,7 +101,7 @@ export function planOf(b: House, rings: readonly Ring[], next: Neighbours): Plan
   // How high it may rise, which the depth of the house decides.
   if (b.r) {
     if (b.rs) plan.pitch = plan.upper = b.r / Math.max(0.5, half); else { plan.cap = Math.min(b.r * 1.5, half); plan.pitch = plan.upper = b.r / plan.cap; }
-    if (form === 'mansard' && plan.knee) { const low = plan.knee * 1.9, rest = Math.max(0.5, half - plan.knee); if (b.r > low + 0.3) { plan.pitch = 1.9; plan.upper = Math.min(0.8, (b.r - low) / rest); plan.cap = Infinity; } else { plan.pitch = b.r / plan.knee; plan.upper = 0.06; } }
+    if (form === 'mansard' && plan.knee) { const low = plan.knee * 1.9, rest = Math.max(0.5, Math.min(half - plan.knee, kind === 'house' ? 5 : 3.4)); if (b.r > low + 0.3) { plan.upper = Math.min(0.8, (b.r - low) / rest); plan.pitch = Math.min(3.4, (b.r - rest * plan.upper) / plan.knee); plan.cap = Infinity; } else { plan.pitch = b.r / plan.knee; plan.upper = 0.06; } }
   } else if (form !== 'mansard' && form !== 'lean') {
     const most = kind === 'church' ? 13 : kind === 'shed' ? 1.9 : kind === 'house' ? 4 : closed ? 4.4 : 3.4;
     if (closed || form === 'hip') plan.cap = Math.min(plan.cap, most / plan.pitch); else if (half * plan.pitch > most) plan.pitch = plan.upper = most / half;

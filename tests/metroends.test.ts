@@ -64,6 +64,37 @@ describe.skipIf(!existsSync(REAL))('the ends of the metro\'s lines', () => {
     expect(pair.find((p) => p.twin)!.items.length).toBe(1);
   });
 
+  it('at Frognerseteren is a track beyond the station, where trains change ends and come back to the other platform for the next departure', () => {
+    const [came, out] = [last('1', 1), first('1', 0)], [tail, ...more] = network.exits(came), e = net.edges[tail.edge];
+    expect([came.name, out.name, more.length]).toEqual(['Frognerseteren', 'Frognerseteren', 0]);
+    expect(came.edge).not.toBe(out.edge);
+    expect(e.length).toBeGreaterThan(130); expect(e.length).toBeLessThan(145); expect(e.way).toBe(0); // OSM's way 218301427
+    expect(network.exits(tail)).toEqual([]);
+    const back = network.exits({ edge: tail.edge, dir: -tail.dir as 1 | -1 });
+    expect(network.prefer({ edge: tail.edge, dir: -tail.dir as 1 | -1 })).toBe(back.findIndex((l) => l.edge === out.edge && l.dir === out.dir));
+    // Somebody looks on for three quarters of an hour.
+    const fleet = new Fleet(network, { days }, () => 0.5), me = new Service(network, { kind: 'free', depot: 'holtet' }, 'clear', () => 0.5, TRAM);
+    fleet.drive = (trip) => (metroIds.has(trip.line) ? metroDrive(net, trip.line) : TRAM);
+    fleet.begin({ day: 0, seconds: 12 * 3600 });
+    const eye = { ...network.pose(out.edge, out.s, 1), sees: () => true }, inside = new Set<Service>(), from = fleet.clock;
+    let round: { x: number; z: number } | undefined, turned = 0;
+    while (fleet.clock < from + 45 * 60) {
+      const on = (service: Service) => { const { tram, path } = service; return path.locate(tram.s).edge === out.edge && tram.v === 0 ? path.pose(tram.s) : undefined; };
+      const before = new Set(fleet.runners.map((r) => r.service)); round = fleet.runners.filter((r) => r.leaving && inside.has(r.service)).map((r) => on(r.service)).find((p) => p);
+      fleet.step(1 / 20, me, eye);
+      for (const { trip, service } of fleet.runners) {
+        if (service.path.locate(service.tram.s).edge === tail.edge) inside.add(service);
+        // The next departure stands where the one that has been round stood a moment ago: it is the same train.
+        const p = trip.line === '1' && trip.dir === 0 && !before.has(service) && on(service);
+        if (p && round && Math.hypot(p.x - round.x, p.z - round.z) < 3) turned++;
+      }
+    }
+    expect(inside.size).toBeGreaterThanOrEqual(2);
+    expect(turned).toBeGreaterThanOrEqual(2);
+    // None of them went on down the line empty instead.
+    expect(fleet.runners.filter((r) => r.leaving && r.trip.line === '1' && r.over > 600)).toEqual([]);
+  }, 120_000);
+
   it('and all the stations are on the menu\'s map of the real T-bane, with none left to come', () => {
     const { halls } = JSON.parse(readFileSync('public/map/backdrop.json', 'utf8')) as { halls: [number, number, string][] }, laid = new Set(net.stops.filter((s) => net.edges[s.edge].third).map((s) => s.name));
     expect(halls.length).toBeGreaterThan(100);

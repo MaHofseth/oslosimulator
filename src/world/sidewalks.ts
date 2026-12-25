@@ -6,6 +6,7 @@
 import type { NetworkData } from '../map';
 import { bare, sill } from './sidewalks/places';
 import { FALL, type Strip } from './sidewalks/walks';
+import { plainOf } from './plain';
 import type { Platform, Tracks as Rails } from './stops/layout';
 import { carried } from './decks';
 import { kerbed } from './street/roads';
@@ -198,6 +199,8 @@ export function sidewalks(key: string, t: Town): Laid {
       if (!g || !close(g[0], g[1], g[2], g[3])) continue;
       if (kerbed(r)) streets.push([...g, r.w / 2]); else ways.push([...g, r.w / 2, r.t === 'r' ? 1 : 0]);
     }
+    // The streets of the town away from the lines have no kerbs of their own, but where one meets a street that has, its kerb goes down.
+    for (const r of plainOf(c.data, c.i * size, c.j * size).roads) for (let i = 3; i < r.p.length; i += 2) if (close(r.p[i - 3], r.p[i - 2], r.p[i - 1], r.p[i])) ways.push([r.p[i - 3], r.p[i - 2], r.p[i - 1], r.p[i], r.w / 2, r.t === 'r' ? 1 : 0]);
     for (const h of c.data.buildings) ring(h.p, 0);
   }
   function ring(p: readonly number[], own: number, n = 0): void { if (close(p[0], p[1], p[0], p[1], 250)) for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if (close(p[j], p[j + 1], p[i], p[i + 1], 20)) walls.push([p[j], p[j + 1], p[i], p[i + 1], own, n]); }
