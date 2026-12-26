@@ -4,3 +4,6 @@ dist
 # Raw map downloads, 75 MB: npm run map:fetch gets them again
 data/raw
 .claude
+# Scratch tests and working notes, for one machine only
+tests/zz-*
+docs/jobs-*.md
