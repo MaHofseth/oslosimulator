@@ -1,15 +1,29 @@
 // The trams on Kolsåsbanen from Øraker by Jar to Bekkestua, where line 13 ran from 2007 to 2009 and from 2014 to 2024: the trams' own
 // tracks beside the metro's (JAR in railway.mjs), their heights, line 13 along them, and its timetable.
-// Heights: Kartverket, hoydedata.no (CC BY 4.0), every metre along the trams' own tracks, once, into data/raw/bekkestua-dtm1.json.
-import { existsSync, readFileSync } from 'node:fs';
+// Heights: Kartverket, hoydedata.no (CC BY 4.0), every metre along the trams' own tracks, once, into data/raw/bekkestua-dtm1.json. Fetch
+// from the root: node tools/bekkestua.mjs
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { ahead } from './track.mjs';
-import { TRAMLINE } from './railway.mjs';
+import { SIDINGS, TRAMLINE } from './railway.mjs';
 
 const RAW = 'data/raw/bekkestua-dtm1.json';
 
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { loadOsm, geometry } = await import('./osm.mjs'), { dense, measure } = await import('./heights1m.mjs');
+  const osm = await loadOsm(), geo = geometry(osm.index), lines = SIDINGS.map((id) => dense(geo.line(osm.index.get(`way/${id}`)), 1).map(([x, z]) => [x, z]));
+  const got = await measure('dtm1', lines.flat()), r2 = (v) => Math.round(v * 100) / 100;
+  let at = 0;
+  writeFileSync(RAW, JSON.stringify({
+    source: 'Kartverket hoydedata.no dtm1 (CC BY 4.0), December 2026',
+    ways: Object.fromEntries(SIDINGS.map((id, i) => [id, lines[i].map(([x, z]) => [r2(x), r2(z), r2(got[at++])])])),
+  }));
+  console.log(`${got.length} points on ${SIDINGS.length} ways, written to ${RAW}`);
+}
+
 /** The rails' heights on the trams' own tracks at Jar and Bekkestua, for the solver of tools/track.mjs: Kartverket's floor, a running mean over 7 m. */
 export function bekkestuaRails(file = RAW) {
-  if (!existsSync(file)) { console.warn(`${file} is missing: the trams' tracks at Jar and Bekkestua lie on the coarse land`); return []; }
+  if (!existsSync(file)) throw new Error(`${file} is missing, the heights of the trams' tracks at Jar and Bekkestua: run node tools/bekkestua.mjs`);
   return Object.values(JSON.parse(readFileSync(file, 'utf8')).ways).flatMap((l) => l.map(([x, z], k) => {
     const near = l.slice(Math.max(0, k - 3), k + 4);
     return [x, z, near.reduce((a, p) => a + p[2], 0) / near.length, true];

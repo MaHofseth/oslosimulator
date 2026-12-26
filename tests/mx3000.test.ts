@@ -26,7 +26,7 @@ describe('the MX3000', () => {
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => pen, width: 1, height: 1 }) });
   });
   afterAll(() => vi.unstubAllGlobals());
-  it('is on the start menu in Ruter\'s paint only (the user took the white Original away), with nothing said under its name (the user took the note away)', () => {
+  it('is on the start menu in Ruter\'s paint only, with nothing said under its name', () => {
     const v = VEHICLES.find((e) => e.id === 'mx3000')!;
     expect(v.skins.map((s) => s.id)).toEqual(['mx3000']); expect(nameOf('mx3000')).toBe('MX3000');
     expect(typeOf('mx3000')).toBe('mx3000'); expect(drawnAs('mx3000')).toBe(mx);

@@ -37,6 +37,16 @@ const within = <T extends readonly number[]>(points: T[], size: number) => {
 const bad: string[] = [];
 /** Where the trams' own track lies on a bank: tracks 3 and 4 at Bekkestua and the points before them. Edges, with pairs of first and last sample. */
 const BANKS: [number, number[]][] = [[461, [0, 57]], [462, [0, 7]], [463, [0, 38]]];
+/** Where the land lies a little further under the metro's rails than it may elsewhere, how far at most in metres, and why: round `at`, `r` metres. It never lies higher than elsewhere. */
+const LOW: { at: [number, number]; r: number; to: number; why: string }[] = [
+  { at: [522, -3453], r: 14, to: 0.4, why: 'by Berg the two tracks to the tunnel go down between the others, 4.5 to 6 m from them and up to 0.5 m lower: a step too small for walls and too steep for the 10 m grid' },
+  { at: [-1098, -1896], r: 2, to: 0.25, why: 'by Frøen the track climbs at 6 % on the edge of its bank, beside one that lies 0.4 m higher' },
+  { at: [1079, -4421], r: 2, to: 0.21, why: 'north of Berg the bank falls away beside the track by the bridge, on a climb of 5 %' },
+  { at: [1189.5, -4329], r: 2, to: 0.22, why: 'north of Berg the track climbs at 5 % from one point of the 10 m grid to the next' },
+  { at: [-3412, -4481], r: 2, to: 0.21, why: 'by Holmenkollen the hillside falls away from the ends of the sleepers, on a climb of 5 %' },
+  { at: [-5572, -880], r: 2, to: 0.21, why: 'by Bjørnsletta the land falls away beside the points under the road over the track' },
+  { at: [5079.3, 1310.9], r: 1, to: 1.6, why: 'at Bryn the track comes off its bridge, and the land falls away in front of the abutment it lies on; structures.ts fills the bed there' },
+];
 const none = (label: string) => { const found = bad.splice(0); expect(found.slice(0, 8), `${found.length} ${label}`).toEqual([]); };
 
 describe('track', () => {
@@ -240,8 +250,10 @@ describe('world', () => {
   it('has ground at rail level within 2 m of surface tracks, and below it in depot sites', async () => {
     await lay();
     // Samples in 25 m squares, so that a look round one place reads only the squares about it, not the whole network.
-    const metro = within(edges.flatMap((f) => (f.third && !f.tunnel ? f.y.map((y, k) => [f.p[2 * k], f.p[2 * k + 1], y]) : [])), 25);
-    const metroNear = (x: number, z: number) => metro(x, z).filter((q) => Math.hypot(q[0] - x, q[1] - z) < 25).map((q) => q[2]);
+    const metro = within(edges.flatMap((f, i) => (f.third && !f.tunnel ? f.y.map((y, k) => [f.p[2 * k], f.p[2 * k + 1], y, i]) : [])), 25);
+    // The heights of the other tracks abreast of a place on one that runs towards `along`. Its own further on, and what goes on from it, may differ by as much as it climbs.
+    const abreast = (x: number, z: number, along: number, edge: number) => metro(x, z).filter((q) => q[3] !== edge && Math.hypot(q[0] - x, q[1] - z) < 25 && Math.abs((q[0] - x) * Math.cos(along) + (q[1] - z) * Math.sin(along)) < 2).map((q) => q[2]);
+    let looked = 0, parting = 0;
     const street = within(edges.flatMap((e) => (e.depot ? [] : e.y.map((_, k) => at(e, k)))), 20);
     const banked = new Map<number, number[]>();
     edges.forEach((e, i) => {
@@ -250,21 +262,22 @@ describe('world', () => {
       e.y.forEach((y, k) => {
         // The scenery's metro, on the scenery's ground, which the map's meets 20 m on (tools/world.mjs).
         if (e.own?.some((_, j) => j % 2 === 0 && k >= e.own![j] - 10 && k <= e.own![j + 1] + 10)) return;
-        // Nor in Røabanen's cutting, where the ground stays at its own height behind the walls (the user agreed; tests/metro.test.ts checks the cut).
+        // Nor in Røabanen's cutting, where the ground stays at its own height behind the walls (tests/metro.test.ts checks the cut).
         if (e.cut?.some((_, j) => j % 2 === 0 && k >= e.cut![j] && k <= e.cut![j + 1])) return;
         // Nor the trams' own track on its bank over the metro's at Bekkestua, listed below: tests/bekkestua.test.ts holds the top of the bank to the same limits.
         if (e.bank?.some((_, j) => j % 2 === 0 && k >= e.bank![j] && k <= e.bank![j + 1])) { banked.set(i, e.bank); return; }
         const p = at(e, k);
         // Where two metro lines part, one climbing away from the other, the 10 m grid cannot draw the bank between them (north of Majorstuen).
-        if (e.third && metroNear(p[0], p[1]).some((q) => Math.abs(q - y) > 0.5)) return;
         const along = heading(at(e, Math.max(0, k - 1)), at(e, Math.min(e.y.length - 1, k + 1)));
+        if (e.third) { looked++; if (abreast(p[0], p[1], along, i).some((q) => Math.abs(q - y) > 0.5)) { parting++; return; } }
+        const low = e.third ? LOW.find((l) => Math.hypot(l.at[0] - p[0], l.at[1] - p[1]) < l.r)?.to : undefined;
         const yard = !!area && inside(p, area), clear = yard && !street(p[0], p[1]).some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 20); // beside running tracks the two levels blend
         for (const side of [-2, 0, 2]) {
           const x = p[0] - Math.sin(along) * side, z = p[1] + Math.cos(along) * side, ci = Math.floor(x / net.chunkSize), cj = Math.floor(z / net.chunkSize), h = chunks.get(`${ci}_${cj}`)!.terrain.h;
           const u = (x - ci * net.chunkSize) / 10, v = (z - cj * net.chunkSize) / 10, a = Math.min(n - 2, Math.floor(u)), b = Math.min(n - 2, Math.floor(v)), q = b * n + a, fu = u - a, fv = v - b;
           // On the triangles that get drawn. The rails stand up 5 cm, so ground above them hides them, and ground below does little harm.
           const d = (fu + fv < 1 ? h[q] + fu * (h[q + 1] - h[q]) + fv * (h[q + n] - h[q]) : h[q + n + 1] + (1 - fu) * (h[q + n] - h[q + n + 1]) + (1 - fv) * (h[q + 1] - h[q + n + 1])) / 100 - y;
-          const off = (d: number): boolean => (yard ? d > (clear ? -0.1 : 0.1) || d < -0.8 : d > (side ? 0.12 : 0.08) || !(d > -0.2));
+          const off = (d: number): boolean => (yard ? d > (clear ? -0.1 : 0.1) || d < -0.8 : d > (side ? 0.12 : 0.08) || !(d > -(low ?? 0.2)));
           if (!off(d)) continue;
           // In a place with finer land of its own (land.ts) that is what the game draws, not this grid: there it has to keep to the same limits.
           const own = placeAt(x, z) ? (drawn(x, z) ?? NaN) - y : NaN;
@@ -273,6 +286,8 @@ describe('world', () => {
       });
     });
     expect([...banked]).toEqual(BANKS);
+    // Tracks part in few places: of the metro's in the open nearly all is looked at.
+    expect(parting / looked).toBeLessThan(0.04);
     none('places where the ground is at the wrong height');
   }, 600_000);
   it('puts the fjord under water and the city above it', () => {

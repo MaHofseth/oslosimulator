@@ -128,7 +128,7 @@ export class Fleet {
     metroBlocks(this.network).watch([me, ...this.runners.map((r) => r.service)]);
     for (const r of this.runners) {
       const { service: s, trip } = r, { tram } = s, i = s.next - trip.from;
-      if (!r.leaving && (r.over || (tram.doorsOpen && i >= trip.at.length - 1))) { r.over += dt; continue; }
+      if (!r.leaving && (r.over || (tram.doorsOpen && i >= trip.at.length - 1))) { r.over += dt; tram.moveDoors(dt); continue; }
       r.look -= dt;
       if (r.look <= 0) {
         r.look = THINK;
@@ -292,6 +292,7 @@ export class Fleet {
     service.timetable = []; // nobody asks whether it is late, and working one out takes a while
     service.time = this.shapes[0].service.time; // signals keep time by it
     const first = next === trip.from;
+    if (first && !at) s = Math.max(s, route[trip.from].s); // six cars stand a little further on at some platforms
     for (let back = 0; back <= (first ? 0 : 240); back += 12) {
       const front = s - back;
       if (front < route[0].s && !at) return;
@@ -313,8 +314,9 @@ export class Fleet {
   /** The type of tram a trip runs with: SL18s, unless somebody chose an older one (vehicle/kinds.ts). */
   drive: (trip: Trip) => Drive = () => TRAM;
 
-  /** The player has arrived from elsewhere: whoever stood there is gone. */
+  /** The player has arrived from elsewhere: whoever stood there is gone, and the narrow places it held where it was are free. */
   makeRoom(me: Service): void {
+    for (const n of this.narrows) if (n.holder === me) n.holder = undefined;
     const mine = shape(me);
     for (let i = this.runners.length - 1; i >= 0; i--) if (clash(mine, shape(this.runners[i].service))) this.runners.splice(i, 1);
     this.shapes = [mine, ...this.runners.map((r) => shape(r.service))];

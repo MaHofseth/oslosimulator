@@ -19,14 +19,16 @@ export class Trondheimsveien implements Area {
   readonly group = new THREE.Group();
   readonly solids: THREE.Mesh[] = [];
   private started = false;
+  /** Kept from one try to the next. */
+  private terrain?: Terrain;
 
   constructor(private readonly net: NetworkData) { this.group.visible = false; }
 
   private async start(): Promise<void> {
     this.started = true;
-    const terrain = new Terrain(this.net, import.meta.env.BASE_URL), size = this.net.chunkSize;
+    const terrain = this.terrain ??= new Terrain(this.net, import.meta.env.BASE_URL), size = this.net.chunkSize;
     try { await Promise.all([...new Set(LETTERS.map(({ x, z }) => `${Math.floor(x / size)}_${Math.floor(z / size)}`))].map((k) => terrain.load(k))); } catch { this.started = false; return; } // tried again later
-    const mesh = letters((x, z) => terrain.height(x, z) ?? 0); mesh.updateMatrixWorld(); mesh.matrixAutoUpdate = false; this.group.add(mesh);
+    this.terrain = undefined; const mesh = letters((x, z) => terrain.height(x, z) ?? 0); mesh.updateMatrixWorld(); mesh.matrixAutoUpdate = false; this.group.add(mesh);
   }
 
   setWeather(_: Weather): void { /* nothing here lies under the snow */ }

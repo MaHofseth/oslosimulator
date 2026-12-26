@@ -60,6 +60,8 @@ let dug: Dug[] = [];
 /** Houses along line 13 in the west that are made here and not by an area. */
 let west: Standing[] = [];
 const painters = new Map<string, Painter>(), laid = new Map<string, Laid>(), indices = new Map<string, Index2d>(), banks = new Map<string, Row[]>();
+/** What was missing round a chunk when the last three of those were made for it, where something was. */
+const gaps = new Map<string, string>();
 const post = self as unknown as { postMessage(m: Result, transfer: Transferable[]): void };
 
 const height = (x: number, z: number) => land(x, z, terrain.height(x, z) ?? 0);
@@ -107,15 +109,22 @@ function vergeOf(cell: Cell): Row[] {
   }
   return v;
 }
+/** Loads a chunk and those it touches. What was made for it while more of them were missing is made anew. */
+async function around(key: string): Promise<Cell> {
+  const cell = await terrain.around(key), had = gaps.get(key), lacks = terrain.lacks(key).join();
+  if (had !== undefined && had !== lacks) for (const map of [painters, laid, banks]) map.delete(key);
+  if (lacks) gaps.set(key, lacks); else gaps.delete(key);
+  return cell;
+}
 async function painter(key: string): Promise<Painter> {
-  const c = await terrain.around(key);
+  const c = await around(key);
   let p = painters.get(key);
   if (!p) painters.set(key, p = new Painter(c, tracks, scenery.density(c), (x, z) => local(x, z).street(x, z), height, walksOf(c), [1, 0.86, 0.7].flatMap((s) => strips(vergeOf(c), s))));
   return p;
 }
 
 async function chunk(id: number, key: string, weather: Weather, res = COARSE): Promise<void> {
-  const cell = await terrain.around(key), { size } = terrain, x0 = cell.i * size, z0 = cell.j * size, { data } = cell;
+  const cell = await around(key), lacks = terrain.lacks(key), { size } = terrain, x0 = cell.i * size, z0 = cell.j * size, { data } = cell;
   const parts: ChunkResult['parts'] = [], add = (mat: ChunkResult['parts'][number]['mat'], part?: Part) => { if (part) parts.push({ mat, part }); };
   const sea = new Mesher(x0, z0), blue = [255, 255, 255] as const;
   for (const ring of data?.sea ?? []) {
@@ -149,7 +158,7 @@ async function chunk(id: number, key: string, weather: Weather, res = COARSE): P
     road: (x, z, by) => local(x, z).road(x, z, by), building: (x, z, least = 0) => local(x, z).building(x, z, least) || close.has(x, z) || beneath(x, z), height, rails: (x, z) => tracks.distance(x, z), platform: (x, z) => tracks.platform(x, z), town,
   }), lamps = Float32Array.from([...street, ...shopLight(shops), ...track.lamps]);
   const own = walksOf(cell), { strips: paving } = own, feet = footing(paving, x0, z0, size), known = !!(data?.garden || data?.canopy), paved = new Walks();
-  paved.open(size, () => {}); paved.add(key, feet);
+  paved.open(size, () => {}); paved.add(key, own.over.length ? footing([...paving, ...own.over], x0, z0, size) : feet); // with what reaches in from beside
   const onStreet = (x: number, z: number): boolean => local(x, z).road(x, z, 0.4) || paved.rise(x, z) > 0;
   const sown = [...(data?.hedges ?? []), ...verges(x0, z0, size), ...fences(tracks, key, data, { height: drawn, street: onStreet, house: surroundings.building })]; // and those along the tracks in Dronning Eufemias gate
   if (sown.length) add('facade', hedges(sown, x0, z0, size, { height: drawn, street: onStreet, house: surroundings.building, rails: (x, z) => tracks.distance(x, z), platform: (x, z) => tracks.platform(x, z) }));
@@ -164,7 +173,7 @@ async function chunk(id: number, key: string, weather: Weather, res = COARSE): P
   add('mark', lay(marks(key, { size, cells: terrain.cells, lines: fixed.lines, height: drawn, tracks, laid: own, beds }), x0, z0, (x, z) => { const y = terrain.drawn(x, z); return y === undefined ? y : fine.drawn(x, z) ?? land(x, z, y); }, fine.split));
   const result: ChunkResult = {
     kind: 'chunk', id, key, weather, n: cell.n, heights: cell.h.slice(), streets: (data?.roads ?? []).filter(driven).map(({ w, p, o, l, h }): ChunkResult['streets'][number] => ({ w, p, o, l, h })).concat((data?.low ?? []).map(({ w, p, o }) => ({ w, p, o, low: 1 as const }))), ground: patch(terrain, cell, x0, z0, size), parts, forests, walks: feet,
-    quiet: farOf(cell).roads.filter(driven).map(({ w, p }) => ({ w, p })),
+    quiet: farOf(cell).roads.filter(driven).map(({ w, p }) => ({ w, p })), ...(lacks.length && { lacks }),
     bikes: data && stands({ ...data, trees: [...data.trees, ...extra.trees, ...extra.wood] }, halts, { x: x0, z: z0, size }, {
       road: (x, z, by) => local(x, z).road(x, z, by), house: (x, z) => surroundings.building(x, z) || decked(x, z, 0) || storo(x, z) || extra.buildings.some((b) => inside(x, z, b.p)), rails: (x, z) => tracks.distance(x, z), platform: (x, z) => tracks.platform(x, z),
     }),
@@ -218,9 +227,9 @@ async function handle(m: Request): Promise<void> {
     west = [...standing(m.net), ...standing(m.net, EKEBERGLINE, 'el')];
   } else if (m.type === 'forget') {
     terrain.forget(m.x, m.z, m.beyond);
-    for (const map of [painters, indices, laid, banks]) for (const k of map.keys()) if (!terrain.cells.has(k)) map.delete(k);
+    for (const map of [painters, indices, laid, banks, gaps]) for (const k of map.keys()) if (!terrain.cells.has(k)) map.delete(k);
   } else if (m.type === 'walks') {
-    const cell = await terrain.around(m.key), { size } = terrain, walks = footing(walksOf(cell).strips, cell.i * size, cell.j * size, size);
+    const cell = await around(m.key), { size } = terrain, walks = footing(walksOf(cell).strips, cell.i * size, cell.j * size, size);
     post.postMessage({ kind: 'walks', id: m.id, key: m.key, walks }, under(walks));
   } else if (m.type === 'chunk') await chunk(m.id, m.key, m.weather, m.res);
   else {
@@ -235,5 +244,5 @@ async function handle(m: Request): Promise<void> {
 }
 
 self.onmessage = (e: MessageEvent<Request>) => {
-  handle(e.data).catch((err) => { if ('id' in e.data) post.postMessage({ kind: 'error', id: e.data.id, key: e.data.key, message: String(err) }, []); else throw err; });
+  handle(e.data).catch((err) => { if ('id' in e.data) post.postMessage({ kind: 'error', id: e.data.id, key: e.data.key, message: String(err) }, []); else if (e.data.type === 'init') post.postMessage({ kind: 'broken', message: String(err) }, []); else throw err; });
 };

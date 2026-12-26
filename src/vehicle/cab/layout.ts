@@ -1,6 +1,6 @@
 /**
  * Where everything is on the SL18's desk: five modules in an arc round the driver, with every button, switch and lamp
- * in its real place and colour, as far as photographs and the driver's handbook show. The signs on the caps are redrawn.
+ * in its real place and colour, as far as photographs show. The signs on the caps are redrawn.
  */
 import * as THREE from 'three';
 import { at } from '../mesh';

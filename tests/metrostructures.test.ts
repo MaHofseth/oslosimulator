@@ -221,6 +221,13 @@ describe("the metro's bridges", () => {
     // 16 of the 41 ends: at the others the bank goes on under the deck to the walls of what passes under.
     expect(drawn).toBeGreaterThanOrEqual(16);
     expect(near).toEqual([]);
+    // Behind one the bed goes on just under the ballast where the land has fallen away, as it has at Bryn with the street laid into it, and only there.
+    const bryn = list.find((b) => Math.hypot(b.x - 5078, b.z - 1312.5) < 4)!, alongIt = (x: number, z: number) => (x - bryn.x) * bryn.dx + (z - bryn.z) * bryn.dz;
+    const fill = (hole: number) => {
+      const to = new Works(0, 0); drawAbutment(to, bryn, (x, z) => { const a = alongIt(x, z); return bryn.y + bryn.climb * a - (a > 0.1 ? 6 : a > -2.5 ? hole : 0.15); });
+      return corners(to).filter(([x, y, z]) => { const a = alongIt(x, z); return Math.abs((x - bryn.x) * -bryn.dz + (z - bryn.z) * bryn.dx) < 1.5 && a > -4.5 && a < -0.5 && Math.abs(y - (bryn.y + bryn.climb * a - 0.3)) < 0.02; }).map(([x, , z]) => Math.round(alongIt(x, z)));
+    };
+    expect([...new Set(fill(1.5))].sort()).toEqual([-1, -2, -3]); expect(fill(0.15)).toEqual([]);
   });
 });
 
@@ -504,7 +511,7 @@ describe('paths under the open track', () => {
 
 describe('tracks side by side at different heights', () => {
   it('lie on Kartverket\'s ground at Frøen and by Hasle, over each other where they cross, between walls clear of the trains', async () => {
-    expect(LEVEL_PLACES.map((p) => p.level.name)).toEqual(['Majorstuen to Frøen', 'Hasle to Økern', 'Stovner']);
+    expect(LEVEL_PLACES.map((p) => p.level.name)).toEqual(['Majorstuen to Frøen', 'Hasle to Økern', 'Stovner', 'Helsfyr to Brynseng', 'Hellerud']);
     // Where the tracks cross, with room for a train under the deck; and the rails some metres apart in height, as Kartverket has them.
     // The rails of the highest or the lowest track within 6 m of a place: the edges are numbered afresh whenever a line is added to the map.
     const at = (high: boolean, x: number, z: number): number => {

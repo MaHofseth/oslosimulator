@@ -214,10 +214,11 @@ export class Menu {
     this.onVehicle(id, c.cars);
   }
 
-  hide(): void { this.root.hidden = true; }
+  /** An open dialog is closed first: hidden while it is open, it would keep the rest of the page from being clicked. */
+  hide(): void { this.list.close(); this.prefs.close(); this.root.hidden = true; }
 
-  /** Locks the start button with a message, e.g. while the first streets load. Call without text to unlock. */
-  busy(text = ''): void { this.busyText = text; this.label(); }
+  /** Locks the page and puts a message on the start button, e.g. while the first streets load: the drive has its weather by then. Call without text to unlock. */
+  busy(text = ''): void { this.busyText = text; this.form.inert = !!text; this.label(); }
 
   /** Fades the edge above the start button while there is something below it. The whole menu scrolls on phones, the left column elsewhere. */
   private more(): void {

@@ -8,6 +8,8 @@ export const STRIDE = 9;
 export const FALL = 0.35, RISE = 0.25;
 /** Metres of sidewalk on the picture: along it, and across from the kerb. See walk() in materials.ts. */
 export const TILE = { along: 3, across: 6, kerb: 0.16 };
+/** Metres: so far at most a strip reaches over the border of the chunk it belongs to, which is the one its kerb lies in. */
+export const OVER = 6;
 const UNDER = 0.06, RING = 7;
 
 type Height = (x: number, z: number) => number;
@@ -64,6 +66,9 @@ export function footing(strips: readonly Strip[], x0: number, z0: number, size: 
   return { x: x0, z: z0, n, quads: new Float32Array(quads), from, list: new Uint16Array(cells.flat()) };
 }
 
+/** The square of a place. One beyond the border belongs to the square at the edge, where the pieces that reach over it are kept. */
+const cellOf = (f: Footing, x: number, z: number): number => { const at = (v: number): number => Math.max(0, Math.min(f.n - 1, Math.floor(v / CELL))); return at(z - f.z) * f.n + at(x - f.x); };
+
 /** Where on a sidewalk something is: metres from the kerb, how wide it is there, and the way from the street to the houses. */
 export interface Spot { kerb: number; wide: number; dx: number; dz: number }
 
@@ -84,9 +89,13 @@ export class Walks {
 
   /** How far the walked surface lies above the terrain. With `soft`, as feet and wheels feel it: rising for a while before the kerb. */
   rise(x: number, z: number, soft = false): number {
-    const f = this.laid.get(`${Math.floor(x / this.size)}_${Math.floor(z / this.size)}`);
-    if (!f) return 0;
-    const c = Math.floor((z - f.z) / CELL) * f.n + Math.floor((x - f.x) / CELL), q = f.quads; let best = 0;
+    let best = 0; if (!this.size) return best;
+    for (let a = Math.floor((x - OVER) / this.size); a <= Math.floor((x + OVER) / this.size); a++) for (let b = Math.floor((z - OVER) / this.size); b <= Math.floor((z + OVER) / this.size); b++) { const f = this.laid.get(`${a}_${b}`); if (f) best = Math.max(best, this.on(f, x, z, soft)); }
+    return best;
+  }
+  /** The same on the strips of one chunk, which may reach over its border. */
+  private on(f: Footing, x: number, z: number, soft: boolean): number {
+    const c = cellOf(f, x, z), q = f.quads; let best = 0;
     for (let k = f.from[c]; k < f.from[c + 1]; k++) {
       const o = f.list[k] * QUAD, open = q[o + 12];
       const inner = corner(q, o, x, z, 1, 2, 9, 10) ?? corner(q, o, x, z, 2, 3, 10, 11);
@@ -98,9 +107,12 @@ export class Walks {
   }
 
   at(x: number, z: number): Spot | undefined {
-    const f = this.laid.get(`${Math.floor(x / this.size)}_${Math.floor(z / this.size)}`);
-    if (!f) return undefined;
-    const c = Math.floor((z - f.z) / CELL) * f.n + Math.floor((x - f.x) / CELL), q = f.quads;
+    if (!this.size) return undefined;
+    for (let a = Math.floor((x - OVER) / this.size); a <= Math.floor((x + OVER) / this.size); a++) for (let b = Math.floor((z - OVER) / this.size); b <= Math.floor((z + OVER) / this.size); b++) { const f = this.laid.get(`${a}_${b}`), s = f && this.spot(f, x, z); if (s) return s; }
+    return undefined;
+  }
+  private spot(f: Footing, x: number, z: number): Spot | undefined {
+    const c = cellOf(f, x, z), q = f.quads;
     for (let k = f.from[c]; k < f.from[c + 1]; k++) {
       const o = f.list[k] * QUAD;
       if (corner(q, o, x, z, 1, 2, 9, 10) === undefined && corner(q, o, x, z, 2, 3, 10, 11) === undefined) continue;

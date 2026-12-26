@@ -3,8 +3,14 @@ import * as THREE from 'three';
 /** What has been put somewhere since the last look, whether that is in the scene yet or not. */
 let added: THREE.Object3D[] = [];
 const { add } = THREE.Object3D.prototype;
-THREE.Object3D.prototype.add = function (...things) { added.push(...things); return add.apply(this, things); };
 const rootOf = (o: THREE.Object3D): THREE.Object3D => { while (o.parent) o = o.parent; return o; };
+/** In the menu nobody looks, and what has been taken away again must not be kept for that: what is in no scene goes, as look() would have it. */
+let most = 4000;
+THREE.Object3D.prototype.add = function (...things) {
+  add.apply(this, things); added.push(...things);
+  if (added.length > most) { added = added.filter((o) => (rootOf(o) as THREE.Scene).isScene); most = Math.max(4000, added.length * 2); }
+  return this;
+};
 
 const LONGEST = 1500; // ms until something is shown whatever its shader says
 /** Milliseconds of a picture that go to making shaders and sending pictures over, and how many layers of a stack go at once. */
@@ -87,6 +93,7 @@ export class Ahead {
 
   /** Sends a picture, or some more of a stack. Says whether all of it is there now. */
   private send(t: THREE.Texture, whole: boolean): boolean {
+    if ((t.image as { width?: number } | null)?.width === 0) return true; // let go of meanwhile, with what wore it
     const { renderer } = this, there = () => (renderer.properties.get(t) as { __version?: number }).__version === t.version, stack = t as THREE.DataArrayTexture;
     const from = this.sent.get(t);
     if (from === undefined && there()) return true;
@@ -101,7 +108,7 @@ export class Ahead {
   private make(one: { o: Drawn; mask: number }): void {
     // Only this one, as if it were a scene of its own in the light of the real one.
     const few = { traverse: (f: (o: THREE.Object3D) => void) => f(one.o), traverseVisible: () => {} } as unknown as THREE.Object3D;
-    const made: Promise<unknown> = Promise.race([this.renderer.compileAsync(few, this.camera, this.scene), new Promise((done) => setTimeout(done, LONGEST))]).catch(() => {})
+    const made: Promise<unknown> = Promise.race([(async () => this.renderer.compileAsync(few, this.camera, this.scene))(), new Promise((done) => setTimeout(done, LONGEST))]).catch(() => {})
       .then(() => { this.making.delete(made); this.dressing.push({ ...one, wears: worn(this.renderer, one.o) }); });
     this.making.add(made);
   }

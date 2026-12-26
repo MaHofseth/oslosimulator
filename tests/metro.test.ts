@@ -145,7 +145,7 @@ describe('the metro', () => {
     expect(out).toContain(2);
   });
 
-  // The turning loop at Stortinget goes down on a slope and passes under the main tracks towards Nationaltheatret (per the user, December 2026).
+  // The turning loop at Stortinget goes down on a slope and passes under the main tracks towards Nationaltheatret.
   it('takes the loop at Stortinget down under the main tracks, on gentle gradients', () => {
     const stortinget = stations.find((s) => s.name === 'Stortinget')!, at = network.pose(stortinget.edge, stortinget.s);
     const near = net.edges.flatMap((e, i) => (e.third && e.tunnel && points(i).some(([x, z]) => Math.hypot(x - at.x, z - at.z) < 600) ? [i] : []));

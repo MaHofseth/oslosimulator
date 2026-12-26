@@ -2,14 +2,14 @@
 
 Drive Oslo's trams through the real city, right in your browser. The track, stops, streets, hills and buildings follow the real Oslo, and the other trams run to the real timetable.
 
-**▶ [Play it here](https://mahofseth.github.io/oslosimulator/)**: nothing to install. Use a computer with a keyboard and an up-to-date browser such as Chrome or Edge.
+**▶ [Play it here](https://oslosimulator.martinhofseth.com/)**: nothing to install. Use a computer with a keyboard and an up-to-date browser such as Chrome or Edge.
 
 ![Choosing a tram on the start page](docs/pictures/menu.jpg)
 
 ## Getting started
 
-1. **Pick what to drive.** Choose the SL18, SL95 or SL79 tram, the MX3000 metro train, or the fagleder's van, then its paint, such as the Christmas tram (Juletrikken). Press **Select**.
-2. **Pick where to drive.** Choose **Free roam** to drive anywhere and set the points yourself, or a line and the stop to start from. The buttons at the top show the trams, the metro or both. You can also click a stop on the map. Choose day, evening or night, and dry, rain or snow.
+1. **Pick what to drive.** Choose the SL18, SL95 or SL79 tram, the MX3000 metro train, or the fagleder's van, then its paint, such as the Christmas tram (Juletrikken), or three or six cars for the metro train. Press **Select**.
+2. **Pick where to drive.** Choose **Free roam** to drive anywhere and set the points yourself, or a line and the stop to start from. The buttons at the top show the trams, the metro or both. You can also click a stop on the map. **Settings**, at the top of both pages, has the time of day, the weather and the graphics.
 3. **Press the big blue button** at the bottom, and you're in the driver's seat.
 
 ![Choosing a line and where to start](docs/pictures/lines.jpg)
@@ -51,21 +51,21 @@ You can also click the buttons in the cab. **N** switches between steering the v
 - **Fast travel:** press **G** and pick a stop on the map.
 - **Super boost:** hold **Shift**. With **S** as well, it's a super brake.
 - **Leave the tracks:** press **J** and drive the tram like a car. Press **J** again over a track to put it back.
-- **Night and snow:** pick them on the start page. Windows and street lamps light up after dark.
+- **Night and snow:** pick them under **Settings** on the start page. Windows and street lamps light up after dark.
 - **Big Dipper:** the record shop in Møllergata, by Stortorvet, can be visited on foot.
 
 ![Driving through town in the evening](docs/pictures/evening.jpg)
 
 ## Good to know
 
-- **If your computer runs hot or the game stutters:** choose **Light** under **Graphics** on the page where you pick a line.
+- **If your computer runs hot or the game stutters:** choose **Light** under **Graphics** in **Settings**, on the start page.
 - **For every key:** press **Controls** in the top-right corner of the start page.
 - **Real and invented:** the map, timetable and stops are real. The cars, the scooters and some of the fun, like super boost and explosions, are not.
 
 ## More
 
 - [The full guide](docs/guide.md): every feature, every place that has been modelled, and how the game is built.
-- [Plans for the Oslo Metro](docs/metro-plan.md).
+- [How the Oslo Metro was planned and laid](docs/metro-plan.md).
 
 To run it on your own computer, you need [Node.js](https://nodejs.org/):
 

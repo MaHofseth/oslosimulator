@@ -1,7 +1,6 @@
 /**
- * What is on the van. The newspaper Sagene Avis (5 February 2024) describes the faglederbil as black and orange, and
- * Sporveien's profile handbook has the colours and the mark: two linked angles that make an S. How they are placed on
- * the van is a guess.
+ * What is on the van. The newspaper Sagene Avis (5 February 2024) describes the faglederbil as black and orange. The
+ * mark is Sporveien's: two linked angles that make an S. How it all is placed on the van is a guess.
  */
 import * as THREE from 'three';
 

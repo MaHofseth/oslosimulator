@@ -180,7 +180,7 @@ export class Painter {
     const { cell: { i, j }, size } = this, trees = canopyOf(data, i * size, j * size, size).trees;
     data.areas.forEach((a, k) => {
       if (a.t !== 'p') return;
-      const { path, box } = toPath([a.p, ...a.o], true), color = slabs(lie(a.p)), over = data.areas.slice(k + 1).filter((b) => b.t !== 'p').map((b) => toPath([b.p, ...b.o], true)).filter((b) => meets(b.box, box));
+      const { path, box } = toPath([a.p, ...a.o], true), color = slabs(a.l ?? lie(a.p)), over = data.areas.slice(k + 1).filter((b) => b.t !== 'p').map((b) => toPath([b.p, ...b.o], true)).filter((b) => meets(b.box, box));
       this.shapes.push({ path, box, draw: (c, p) => {
         c.save();
         for (const b of over) { const clip = new Path2D(); clip.rect(box[0] - 9, box[1] - 9, box[2] - box[0] + 18, box[3] - box[1] + 18); clip.addPath(b.path); c.clip(clip, 'evenodd'); }
@@ -277,7 +277,7 @@ export class Painter {
 }
 
 const meets = (a: Shape['box'], b: Shape['box']): boolean => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
-/** How slabs lie in a square: along most of its sides, or across them, 0 to LIES - 1. */
+/** How slabs lie in a square: along most of its sides, or across them, 0 to LIES - 1. tools/world.mjs has the same, for squares that are cut at the edge of a chunk. */
 export function lie(p: readonly number[]): number {
   let u = 0, v = 0; // four times the angle, so that along and across are the same
   for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length, x = p[j] - p[i], z = p[j + 1] - p[i + 1], a = 4 * Math.atan2(z, x), l = x * x + z * z; u += l * Math.cos(a); v += l * Math.sin(a); }

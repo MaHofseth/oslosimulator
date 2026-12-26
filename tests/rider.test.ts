@@ -77,6 +77,11 @@ describe('what comes in the way', () => {
       expect(rider.mount(Object.assign(w, { x: left.x, z: left.z + 1 }), left, 'clear')).toBe(true); // and off again
     }
   });
+  it('does not get through the last car of a train of six either', () => {
+    const { rider, w, put, run, heard } = town(), t: TramView = { ...tram(-22, 0), body: Array.from({ length: 73 }, (_, i) => ({ x: 100 - i * 1.5, y: 1, z: -22 })) }; let far = 0;
+    rider.mount(w, put('bike', 0, 0), 'clear'); run(5, { ...GO, boost: true }, [t], () => { if (rider.on) far = Math.min(far, w.z); });
+    expect(heard).toContain('crash'); expect(far).toBeGreaterThan(-22);
+  });
   it('is stopped by a parked car, and only a bump if it was slow', () => {
     const { rider, w, put, run, drivers, heard } = town(); drivers.parked.push({ kind: 'car', color: 0, x: 0, y: 1, z: -4, yaw: Math.PI / 2, pitch: 0, roll: 0, group: 1 });
     rider.mount(w, put('scooter', 0, 0), 'clear'); run(2, GO); expect(heard).not.toContain('crash'); expect(heard).toContain('bump'); expect(w.z).toBeGreaterThan(-3.2);

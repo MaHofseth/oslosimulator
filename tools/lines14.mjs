@@ -144,7 +144,7 @@ export function lines14Ways(index, geo) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { loadOsm, geometry } = await import('./osm.mjs'), { sample, dense } = await import('./heights1m.mjs');
+  const { loadOsm, geometry } = await import('./osm.mjs'), { dense, inParts } = await import('./heights1m.mjs');
   const osm = await loadOsm(), geo = geometry(osm.index), ways = lines14Ways(osm.index, geo).filter((w) => !w.tunnel && !w.bridge);
   const tracks = ways.map((w) => ({ id: w.id, line: dense(w.line, 2) }));
   // The land every 10 m within REACH of the open track.
@@ -155,14 +155,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   for (let z = Math.floor((Math.min(...zs) - REACH) / 10) * 10; z <= Math.max(...zs) + REACH; z += 10) for (let x = Math.floor((Math.min(...xs) - REACH) / 10) * 10; x <= Math.max(...xs) + REACH; x += 10) if (near(x, z)) land.push([x, z]);
   // What was fetched before is not asked for again.
   const old = existsSync(RAW) ? JSON.parse(readFileSync(RAW, 'utf8')) : { tracks: [], land: [] }, id = (x, z) => `${x.toFixed(2)},${z.toFixed(2)}`, had = new Map([...old.tracks.flatMap((t) => t.line.map(([x, z, , h]) => [id(x, z), h])), ...old.land.map(([x, z, h]) => [id(x, z), h])]);
-  const every = [...tracks.flatMap((t) => t.line.map(([x, z]) => [x, z])), ...land], all = every.filter(([x, z]) => !had.has(id(x, z))), PART = `${RAW}.part`, got = existsSync(PART) ? JSON.parse(readFileSync(PART, 'utf8')) : [];
+  const every = [...tracks.flatMap((t) => t.line.map(([x, z]) => [x, z])), ...land], all = every.filter(([x, z]) => !had.has(id(x, z))), PART = `${RAW}.part`;
   console.log(`${every.length - land.length} points on ${tracks.length} ways, ${land.length} on the land, ${all.length} of them new`);
-  // In parts of 2000, kept as they come, so that a lost connection does not lose the rest.
-  for (let k = got.length; k < all.length; k += 2000) {
-    for (let t = 0; ; t++) { try { got.push(...(await sample('dtm1', all.slice(k, k + 2000)))); break; } catch (e) { if (t === 5) throw e; console.log(`retrying at ${k}: ${e.message}`); await new Promise((r) => setTimeout(r, 5000)); } }
-    writeFileSync(PART, JSON.stringify(got)); console.log(`${got.length} of ${all.length}`);
-  }
-  if (got.some((v) => typeof v !== 'number')) throw new Error(`${got.filter((v) => typeof v !== 'number').length} heights missing`);
+  const got = await inParts([['dtm1', all]], PART);
   const r2 = (v) => Math.round(v * 100) / 100;
   all.forEach(([x, z], k) => had.set(id(x, z), got[k]));
   let at = 0; const height = () => { const [x, z] = every[at++]; return r2(had.get(id(x, z))); };

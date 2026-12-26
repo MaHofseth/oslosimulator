@@ -68,13 +68,14 @@ export class Sound {
   private asleep = false;
   muted = false;
   private speech?: AudioBufferSourceNode;
+  /** What say() plays goes through here, so that a pause silences it too. */
+  private talk!: GainNode;
   private turn = 0;
 
   /** Browsers only allow audio after a click or key press, so this runs from the start button. */
   start(): void {
     // What was being said when the last shift was left must not go on in this one.
-    this.turn++;
-    this.speech?.stop(); this.speech = undefined; this.speakers?.hush();
+    this.hush();
     if (this.ctx) { this.van.engine.reset(); this.sleep(false); return; }
     const ctx = (this.ctx = new AudioContext());
     this.out = ctx.createGain();
@@ -120,6 +121,7 @@ export class Sound {
     this.van = new CarSound(ctx, this.out, noise, (level) => this.burst(260, 50, 0.55 * level, 0.22));
     this.bike = new RideSound(ctx, this.out, noise, (level) => this.burst(7500, 4200, 0.05 * level, 0.018));
     this.music = new ShopMusic(ctx, this.out, noise);
+    this.talk = gain(this.out);
     this.speakers = new Speakers(ctx, this.out, this.echo, import.meta.env.BASE_URL);
     this.metro = new MetroSound(ctx, this.ridden.body, this.out, noise, import.meta.env.BASE_URL, this.shelf, this.ridden.knock, this.speakers.ceiling);
     // Nothing is drawn in a hidden tab, so update() would never get to silence it.
@@ -158,12 +160,19 @@ export class Sound {
     const t = this.ctx.currentTime;
     glide(this.train.gain, to === 'train' ? 1 : 0, t, 0.03);
     glide(this.van.bus.gain, to === 'car' && !quiet ? 1 : 0, t, 0.03);
-    if (to !== 'train') glide(this.echo.gain, 0, t, 0.03);
+    glide(this.talk.gain, quiet ? 0 : 1, t, 0.03);
+    if (to !== 'train') { this.blast = undefined; glide(this.echo.gain, 0, t, 0.03); glide(this.hooter.gain, 0, t, 0.03); } // nobody is left to let go of the horn
     if (to !== 'foot') { this.music.update(0, 0); glide(this.bike.bus.gain, 0, t, 0.03); }
     if (to !== 'train' || quiet) this.hooting = false; // a key let go of elsewhere is never heard of here
     if (!quiet) this.quietSince = undefined;
-    else if (t - (this.quietSince ??= t) > 1.5) { this.sleep(true); return false; } // bells have rung out by now
+    else { this.rest(); return !this.asleep; }
     return true;
+  }
+  /** Every frame of a pause, also when nothing is drawn any more: the clock stops once the bells have rung out. */
+  rest(): void {
+    if (!this.ctx || this.asleep) return;
+    const t = this.ctx.currentTime;
+    if (t - (this.quietSince ??= t) > 1.5) this.sleep(true);
   }
 
   /** In the fagleder's car, every frame instead of update(). */
@@ -363,8 +372,8 @@ export class Sound {
 
   /** Over the loudspeakers, on board or to the platform. Without a recording there is only the chime. */
   async call(m: Message): Promise<void> { await this.speakers?.call(m); }
-  /** Not another word: the train has been moved. */
-  hush(): void { this.speakers?.hush(); }
+  /** Not another word, over the loudspeakers or in the shop: whoever listened has been moved. */
+  hush(): void { this.turn++; this.speech?.stop(); this.speech = undefined; this.speakers?.hush(); }
 
   /** Plays a recording from public/voice. It cuts short the one before it. */
   async say(file: string, delay = 0): Promise<void> {
@@ -379,7 +388,7 @@ export class Sound {
       this.speech?.stop();
       const source = (this.speech = ctx.createBufferSource()), gain = ctx.createGain();
       source.buffer = buffer; gain.gain.value = 1.5;
-      source.connect(gain).connect(this.out); source.start(Math.max(at, ctx.currentTime));
+      source.connect(gain).connect(this.talk); source.start(Math.max(at, ctx.currentTime));
     } catch (e) { console.warn(`No recording ${file}:`, e); }
   }
 

@@ -454,7 +454,7 @@ export class Tracks {
 
   private rail(out: Mesher, r: Run): void {
     const e = this.net.edges[r.edge], cut = this.bladed.get(r.edge), n = e.y.length - 1;
-    const skip = Math.min(Math.round(BLADE / this.step[r.edge]), n);
+    const skip = Math.min(Math.floor(BLADE / this.step[r.edge]), n); // it goes in under the end of the blade
     for (const side of [0, 1] as const) {
       let from = r.from, to = r.to;
       if (cut?.a[side]) from = Math.max(from, skip);

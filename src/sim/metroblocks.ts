@@ -10,8 +10,8 @@
  *
  * Between Øraker and Bekkestua the trams of line 13 run on the metro's track, with tracks and platforms of their own beside it at Jar and
  * Bekkestua. There the signals also set the points by the kind of vehicle that comes, and give the track where two ways meet to one at a
- * time: see `Route` and `call`. That trams were led into their stop at Jar while the metro ran past is how it was (per the user, December
- * 2026); how the signals did it is not public, so the rules here are plain ones that do the same.
+ * time: see `Route` and `call`. That trams were led into their stop at Jar while the metro ran past is how it was; how the signals did it
+ * is not public, so the rules here are plain ones that do the same.
  */
 import type { Link } from '../map';
 import { holds } from './berths';
@@ -375,6 +375,25 @@ export class MetroBlocks {
     return false;
   }
 
+  /** Whether another train stands on a train's way to the signal ahead of it, and so comes to that first. */
+  private behind(train: Service, signal: number): boolean {
+    const { tram, path } = train;
+    const way = new Set(path.edgesOn(tram.s, signal - tram.s)); let spans: BlockSpan[] | undefined;
+    for (const t of this.trains.keys()) {
+      if (t === train || t.loose || !alongTrain(t.tram.type.length).some((part) => way.has(t.path.locate(t.tram.s - part * t.tram.type.length).edge))) continue;
+      if (!spans) {
+        spans = [];
+        for (let at = tram.s + 1; ; at = Math.min(signal, at + 5)) {
+          const { edge, s } = path.locate(at), last = spans.at(-1);
+          if (last?.edge === edge) { last.from = Math.min(last.from, s); last.to = Math.max(last.to, s); } else spans.push({ edge, from: s, to: s });
+          if (at >= signal) break;
+        }
+      }
+      if (this.inside(t, spans)) return true;
+    }
+    return false;
+  }
+
   /** All there are, from whoever knows them all (fleet.ts). Those it does not name are gone. */
   watch(trains: readonly Service[]): void {
     if (!this.routes.size) return;
@@ -420,6 +439,8 @@ export class MetroBlocks {
     if (r.onto !== undefined) for (const e of path.edgesOn(next.s, 400)) if (e === r.onto) { own = true; break; }
     const call: Call = before?.index === next.index && before.own === own ? before : { index: next.index, own, spans: [], train, given: false };
     calls.set(train, call);
+    // Never for one behind another that comes to the signal first; it loses what it was given if somebody is put down in front of it.
+    if (this.behind(train, next.s)) { call.given = false; call.berth = undefined; this.bound.delete(train); return undefined; }
     if (call.given) return call.berth;
     const route = own ? r.own! : r.main;
     // By the crossover to the other track, if that is how the points lie for it, else past it.

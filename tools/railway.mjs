@@ -281,7 +281,7 @@ export function buildSignals(edges, chains, stops, index, geo) {
 /**
  * The trams' own track beyond Øraker, by OSM way: through the Øraker tunnel to Kolsåsbanen, their tracks with low platforms beside the metro's at
  * Jar, and the two that end at buffers in the middle of the station at Bekkestua, with the way in and the way out. Mapped as disused since the
- * trams stopped running there in 2024, and laid again (per the user, December 2026). Kolsåsbanen itself is the metro's, with a wire for the
+ * trams stopped running there in 2024, and laid again (December 2026). Kolsåsbanen itself is the metro's, with a wire for the
  * trams between the two (`joinTrams` in tools/metro.mjs joins the tracks where they meet). `stops` are stops there that no line calls at as a
  * rule, with their platforms: track 3 at Bekkestua, for a tram that comes while another stands on track 4.
  */

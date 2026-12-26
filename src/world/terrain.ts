@@ -6,9 +6,11 @@ import { level } from './areas/oslos/plan';
 import { settle } from './areas/vestbanen/plan';
 
 /** One cell of the world grid. Cells the map does not cover are filled in from their neighbours' edges. */
-export interface Cell { key: string; i: number; j: number; n: number; h: Float32Array; data?: ChunkData }
+export interface Cell { key: string; i: number; j: number; n: number; h: Float32Array; data?: ChunkData; /** What failed to load of the chunks it was filled in from. */ lacks?: string[] }
 
 const REACH = 1300; // how far known heights influence the filled-in land, metres
+/** Milliseconds for which a chunk that failed to load is not asked for again. Many ask for what they lack in every picture. */
+export const PAUSE = 20000;
 
 /** Loads chunk files and answers height questions across chunk borders. */
 export class Terrain {
@@ -16,6 +18,8 @@ export class Terrain {
   private readonly known: Set<string>;
   private readonly files = new Map<string, Promise<Cell>>();
   readonly cells = new Map<string, Cell>();
+  /** Until when those that failed to load are left alone. */
+  private readonly failed = new Map<string, number>();
 
   /** `dress` may add to what the map says of a chunk as it is loaded. */
   constructor(net: NetworkData, private readonly base: string, private readonly dress?: (key: string, data: ChunkData) => void) {
@@ -23,17 +27,26 @@ export class Terrain {
     this.known = new Set(net.chunks);
   }
 
+  /** A cell, from the map or filled in. After a failure it is refused at once for PAUSE ms, so whoever needs it may simply ask again. */
   load(key: string): Promise<Cell> {
     let p = this.files.get(key);
+    const cell = this.cells.get(key);
+    if (cell?.lacks?.every((k) => !this.refused(k))) { cell.lacks = undefined; p = undefined; } // filled in without them: once more
     if (!p) {
+      if (this.refused(key)) return Promise.reject(new Error(`chunk ${key}: failed a moment ago`));
       p = this.known.has(key) ? this.fetch(key) : this.fill(key);
       this.files.set(key, p);
-      p.then((c) => { if (this.files.get(key) === p) this.cells.set(key, c); }, () => this.files.delete(key));
+      p.then((c) => { if (this.files.get(key) === p) this.cells.set(key, c); this.failed.delete(key); }, () => {
+        if (this.files.get(key) === p) this.files.delete(key);
+        this.failed.set(key, performance.now() + PAUSE);
+      });
     }
     return p;
   }
 
-  /** Loads a cell and the mapped ones touching it, so heights and slopes are right up to its border. */
+  private refused(key: string): boolean { return performance.now() < (this.failed.get(key) ?? 0); }
+
+  /** Loads a cell and the mapped ones touching it, so heights and slopes are right up to its border. Those that fail are left out: see lacks(). */
   async around(key: string): Promise<Cell> {
     const [i, j] = key.split('_').map(Number), need: Promise<Cell>[] = [];
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
@@ -42,6 +55,13 @@ export class Terrain {
     }
     await Promise.allSettled(need);
     return this.load(key);
+  }
+
+  /** Which mapped chunks are missing round a cell, or among those it was filled in from. */
+  lacks(key: string): string[] {
+    const [i, j] = key.split('_').map(Number), out = new Set(this.cells.get(key)?.lacks);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = `${i + a}_${j + b}`; if ((a || b) && this.known.has(k) && !this.cells.has(k)) out.add(k); }
+    return [...out];
   }
 
   forget(x: number, z: number, beyond: number): void {
@@ -78,13 +98,13 @@ export class Terrain {
   }
 
   private async fill(key: string): Promise<Cell> {
-    const [i, j] = key.split('_').map(Number), { size } = this, near: Promise<Cell>[] = [];
+    const [i, j] = key.split('_').map(Number), { size } = this, near: Promise<Cell>[] = [], asked: string[] = [];
     const r = Math.ceil(REACH / size);
     for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
       const k = `${i + a}_${j + b}`;
-      if (this.known.has(k) && gap(i, j, i + a, j + b) * size < REACH) near.push(this.load(k));
+      if (this.known.has(k) && gap(i, j, i + a, j + b) * size < REACH) { asked.push(k); near.push(this.load(k)); }
     }
-    const cells = (await Promise.allSettled(near)).flatMap((c) => (c.status === 'fulfilled' ? [c.value] : []));
+    const got = await Promise.allSettled(near), cells = got.flatMap((c) => (c.status === 'fulfilled' ? [c.value] : [])), lacks = asked.filter((_, k) => got[k].status === 'rejected');
     const n = cells[0]?.n ?? 50, h = new Float32Array((n + 1) ** 2);
     for (let b = 0, k = 0; b <= n; b++) for (let a = 0; a <= n; a++, k++) {
       const x = (i + a / n) * size, z = (j + b / n) * size;
@@ -99,7 +119,7 @@ export class Terrain {
       h[k] = weight ? sum / weight : 0;
     }
     carve(i, j, n, size, h, false);
-    return { key, i, j, n, h };
+    return { key, i, j, n, h, ...(lacks.length && { lacks }) };
   }
 }
 

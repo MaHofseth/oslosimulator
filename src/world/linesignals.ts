@@ -154,7 +154,7 @@ export function placeLineSignals(network: Network): LineSignal[] {
   return out;
 }
 
-/** What a signal shows while one tram stands on these pieces of track. */
+/** What a signal shows while trams stand on these pieces of track. */
 export function lineAspect(signal: LineSignal, tram: Place[]): LineAspect {
   const on = signal.when.find((w) => w.spans.some((p) => tram.some((t) =>
     t.link.edge === p.link.edge && !(p.before && t.rests) && (!w.sameWay || t.link.dir === p.link.dir) && t.s >= p.from - 0.01 && t.s <= p.to + 0.01)));
@@ -210,20 +210,19 @@ export class LineSignals {
     this.group.add(this.own, this.metro.group);
   }
 
-  private others: Place[] = [];
   private everyone: Place[] = [];
-  /** Call every frame. `tram` lists places along the tram, with `s` from node a, and `others` those along all other trams, which close level crossings too. */
+  /** Call every frame. `tram` lists places along the tram, with `s` from node a, and `others` those along all other trams, which count just as much. */
   update(camera: THREE.Vector3, tram: Place[], others: () => Place[] = () => []): void {
     if (this.tick++ % 15 === 0) {
       const near = this.signals.flatMap((s, i) => (Math.hypot(s.x - camera.x, s.z - camera.z) < RANGE ? [i] : []));
       if (near.join() !== this.near.join()) this.show(near);
     }
     let rounds = 0, bars = 0;
-    if (this.tick % 10 === 1) { this.everyone = others(); this.others = this.near.some((i) => this.signals[i].letter === 'P') ? this.everyone : []; }
-    this.metro.update(camera, [...tram, ...this.everyone]);
-    const all = [...tram, ...this.others];
+    if (this.tick % 10 === 1) this.everyone = others();
+    const all = [...tram, ...this.everyone];
+    this.metro.update(camera, all);
     for (const i of this.near) {
-      const s = this.signals[i], aspect = lineAspect(s, s.letter === 'P' ? all : tram), row = s.lamps.length - 1 - s.lamps.indexOf(aspect);
+      const s = this.signals[i], aspect = lineAspect(s, all), row = s.lamps.length - 1 - s.lamps.indexOf(aspect);
       if (s.letter === 'P') closed.set(s.name, aspect === 'pass');
       at.makeTranslation(0, FOOT + (row + 0.5) * STEP, 0.112).premultiply(this.matrices[i]);
       if (aspect === 'pass') this.bars.setMatrixAt(bars++, at);

@@ -5,10 +5,13 @@
 //   Outlines, floors, shops, cafés, addresses, passages, benches, bins and racks: OpenStreetMap contributors (ODbL).
 //   Colours of the houses in SEEN: as they are on photographs at Wikimedia Commons, looked at by address. Those of all others are a guess within the same range.
 // Downloads what data/raw/lokka lacks: about 9 MB. The names over the shops are made up; what they sell is as OpenStreetMap has it.
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { save } from './files.mjs';
 import { project, unproject } from './geo.mjs';
+import { EDGE, N, SQUARE, picture } from './greenery.mjs';
+import { loadOsm } from './osm.mjs';
 
-const RAW = 'data/raw/lokka', UA = { 'User-Agent': 'osm-data-script/1.0' }, OUT = 'src/world/areas/lokka/quarter.ts', SQUARE = 250, EDGE = 3, N = SQUARE + 2 * EDGE;
+const RAW = 'data/raw/lokka', UA = { 'User-Agent': 'osm-data-script/1.0' }, OUT = 'src/world/areas/lokka/quarter.ts';
 /** From Akerselva to Sofienbergparken and from Nybrua to Schleppegrells gate. */
 const QUARTER = [1455, -20, 1455, -560, 1500, -700, 1490, -1100, 2150, -1120, 2205, -960, 2205, -640, 2260, -480, 2010, -200, 1850, 30, 1700, 110, 1560, 100];
 mkdirSync(RAW, { recursive: true });
@@ -23,27 +26,10 @@ async function details() {
     if (!r.ok) throw new Error(`HTTP ${r.status}`); const j = await r.json(); if (j.remark) throw new Error(j.remark);
     for (const e of j.elements) found.set(e.type + e.id, e); break;
   } catch (e) { if (t > 9) throw e; await new Promise((r) => setTimeout(r, 5000 * (1 + t))); }
-  writeFileSync(`${RAW}/near.json`, JSON.stringify([...found.values()])); return [...found.values()];
-}
-/** A picture of heights: uncompressed 32-bit floats, in strips or tiles. */
-function heights(b) {
-  const at = b.readUInt32LE(4), tag = {};
-  for (let i = 0, n = b.readUInt16LE(at); i < n; i++) { const o = at + 2 + i * 12, kind = b.readUInt16LE(o + 2), count = b.readUInt32LE(o + 4), size = { 3: 2, 4: 4 }[kind]; if (!size) continue; const from = count * size <= 4 ? o + 8 : b.readUInt32LE(o + 8); tag[b.readUInt16LE(o)] = Array.from({ length: count }, (_, k) => (kind === 3 ? b.readUInt16LE(from + k * 2) : b.readUInt32LE(from + k * 4))); }
-  const [w] = tag[256], [h] = tag[257], tiled = !!tag[322], tw = tiled ? tag[322][0] : w, th = tiled ? tag[323][0] : tag[278]?.[0] ?? h, across = Math.ceil(w / tw), out = new Float32Array(w * h);
-  (tag[324] ?? tag[273]).forEach((from, q) => { const x0 = (q % across) * tw, y0 = Math.floor(q / across) * th; for (let y = 0; y < th && y0 + y < h; y++) for (let x = 0; x < tw && x0 + x < w; x++) out[(y0 + y) * w + x0 + x] = b.readFloatLE(from + (y * tw + x) * 4); });
-  return out;
+  save(`${RAW}/near.json`, [...found.values()]); return [...found.values()];
 }
 const pictures = new Map();
-async function picture(i, j) {
-  const name = `${RAW}/${i}_${j}-dom.tif`;
-  if (!existsSync(name)) {
-    const [north, west] = unproject(i * SQUARE - EDGE, j * SQUARE - EDGE), [south, east] = unproject((i + 1) * SQUARE + EDGE, (j + 1) * SQUARE + EDGE);
-    const r = await fetch(`https://wcs.geonorge.no/skwms1/wcs.hoyde-dom-nhm-25832?service=WCS&version=1.0.0&request=GetCoverage&coverage=nhm_dom_topo_25832&crs=EPSG:4326&response_crs=EPSG:4326&bbox=${west},${south},${east},${north}&width=${N}&height=${N}&format=GeoTIFF&interpolation=bilinear`, { headers: UA });
-    if (!r.ok) throw new Error(`heights ${i}_${j}: HTTP ${r.status}`); writeFileSync(name, Buffer.from(await r.arrayBuffer()));
-  }
-  pictures.set(`${i}_${j}`, heights(readFileSync(name)));
-}
-for (let i = 5; i <= 9; i++) for (let j = -5; j <= 0; j++) await picture(i, j);
+for (let i = 5; i <= 9; i++) for (let j = -5; j <= 0; j++) pictures.set(`${i}_${j}`, await picture('dom', i, j, RAW));
 const near = await details();
 const top = (x, z) => { const i = Math.floor(x / SQUARE), j = Math.floor(z / SQUARE); return pictures.get(`${i}_${j}`)?.[Math.min(N - 1, Math.floor(z - j * SQUARE + EDGE)) * N + Math.min(N - 1, Math.floor(x - i * SQUARE + EDGE))]; };
 
@@ -64,13 +50,13 @@ const chunks = new Map(); for (let i = 2; i <= 4; i++) for (let j = -3; j <= 0; 
 const landmarks = JSON.parse(readFileSync('public/map/network.json', 'utf8')).landmarks.map((l) => ({ p: l.p }));
 const ground = (x, z) => { const { n, h } = chunks.get(`${Math.floor(x / 500)}_${Math.floor(z / 500)}`).terrain, fx = ((x - Math.floor(x / 500) * 500) / 500) * n, fz = ((z - Math.floor(z / 500) * 500) / 500) * n, i = Math.min(n - 1, Math.floor(fx)), j = Math.min(n - 1, Math.floor(fz)), u = fx - i, v = fz - j, k = j * (n + 1) + i; return ((h[k] * (1 - u) + h[k + 1] * u) * (1 - v) + (h[k + n + 1] * (1 - u) + h[k + n + 2] * u) * v) / 100; };
 
-const osm = new Map(); for (const f of readdirSync('data/raw/tiles')) for (const e of JSON.parse(readFileSync(`data/raw/tiles/${f}`, 'utf8'))) osm.set(e.type + e.id, e);
-const line = (w) => w.nodes.map((n) => osm.get(`node${n}`)).filter(Boolean).map((n) => project(n.lat, n.lon));
+const osm = (await loadOsm()).index;
+const line = (w) => w.nodes.map((n) => osm.get(`node/${n}`)).filter(Boolean).map((n) => project(n.lat, n.lon));
 const tags = new Map(), streets = [];
 for (const e of osm.values()) {
   if (!e.tags) continue;
   if (e.type === 'way' && e.tags.building) { const [a] = line(e); if (a) tags.set(a.map(r1).join(), e); }
-  if (e.type === 'relation' && e.tags.building) for (const m of e.members ?? []) { const w = m.role === 'outer' && osm.get(`way${m.ref}`); if (w) { const [a] = line(w); if (a && !tags.has(a.map(r1).join())) tags.set(a.map(r1).join(), e); } }
+  if (e.type === 'relation' && e.tags.building) for (const m of e.members ?? []) { const w = m.role === 'outer' && osm.get(`way/${m.ref}`); if (w) { const [a] = line(w); if (a && !tags.has(a.map(r1).join())) tags.set(a.map(r1).join(), e); } }
   if (e.type === 'way' && /^(residential|living_street|tertiary|secondary|primary|unclassified|pedestrian)$/.test(e.tags.highway ?? '') && e.tags.tunnel !== 'yes') { const p = line(e); for (let i = 1; i < p.length; i++) if ([0, 1].some((k) => p[i - k][0] > 1300 && p[i - k][0] < 2420 && p[i - k][1] > -1280 && p[i - k][1] < 270)) streets.push([...p[i - 1], ...p[i]]); }
 }
 const all = [...[...chunks.values()].flatMap((c) => c.buildings), ...landmarks], cells = new Map();

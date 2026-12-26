@@ -224,6 +224,24 @@ describe.skipIf(!hasMap)('line 13 beyond Øraker', () => {
     }
   });
 
+  it('gives the signal out of the metro\'s Jar to the train at it, not to a tram behind that, whoever came first', () => {
+    for (const type of [MX3000, MX6]) for (const late of [false, true]) {
+      network = new Network(net);
+      const metroTrain = train('out', 'Jar', type), tram = lineUp(OUT, 'Øraker'), way = tram.path.laidOut, next = tram.route.findIndex((r) => r.site.name === 'Jar'), all = late ? [tram] : [metroTrain, tram];
+      tram.next = next; tram.relocate(way[0], tram.route[next].s - 220, way);
+      if (!metroTrain.tram.doorsOpen) metroTrain.toggleDoors();
+      const from = metroTrain.tram.s, tail = metroTrain.path.pose(from - type.length);
+      /** The tram keeps its distance to the train, as fleet.ts has it do. */
+      const room = (): number => { const q = tram.path.pose(tram.tram.s), f = (tail.x - q.x) * q.dx + (tail.z - q.z) * q.dz; return all.includes(metroTrain) && metroTrain.tram.s < from + 45 && f > -5 ? Math.max(0, f - 6) : Infinity; };
+      const go = (seconds: number, open: boolean) => { for (let t = 0; t < seconds; t += 1 / 20) { tell(all); autopilot(tram, { room: room(), wait: false }); tram.step(1 / 20); if (all.includes(metroTrain)) { if (!open) autopilot(metroTrain); metroTrain.step(1 / 20); } } };
+      go(3, true); if (late) all.unshift(metroTrain); // put down in front of the tram that has the signal already
+      go(40, true); if (metroTrain.tram.doorsOpen) metroTrain.toggleDoors();
+      go(60, false);
+      expect(metroTrain.tram.s - from, `${type.length} m, ${late}`).toBeGreaterThan(200); expect(metroTrain.redsPassed).toBe(0);
+      go(120, false); expect(tram.redsPassed).toBe(0); expect(tram.tram.s).toBeGreaterThan(tram.route[next].s - 30); // and then the tram
+    }
+  });
+
   it('gives the first tram one of the two tracks at Bekkestua, the next the other, and holds a third at Jar until one of them has left', () => {
     const one = lineUp(OUT, 'Jar'), all = [one], where: number[] = []; let away = 0, third = 0;
     const wrong = run(all, 2000, (t) => {

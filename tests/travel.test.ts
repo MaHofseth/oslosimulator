@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { pointsKey } from '../src/sim/network';
+import { MX3000 } from '../src/sim/drives';
 import { STOP_WINDOW, Service } from '../src/sim/service';
 import { TRAM } from '../src/sim/tram';
-import { fold, nearestStreet, places, search, spotOf, toPlace, toStop } from '../src/sim/travel';
+import { extent, fold, nearestStreet, places, search, spotOf, toPlace, toStop, toTrack } from '../src/sim/travel';
 import { drive, hasMap, jumps, loadMap, toyNetwork } from './sim-shared';
 
 /** Standing still, in order, with the doors beside the platform. */
@@ -206,4 +207,27 @@ describe.skipIf(!hasMap)('in Oslo', () => {
       expect(service.tram.s).toBeGreaterThan(from + 300);
     }
   }, 60_000);
+  it('gives a long train room before the buffers behind it at Bekkestua, on its line and roaming', () => {
+    const length = MX3000.length, tail = (s: Service) => s.tram.s - length - s.path.begin, line = () => new Service(network, { kind: 'line', line: '13', dir: network.data.lines.find((l) => l.id === '13')!.dirs.findIndex((d) => d.from === 'Bekkestua') as 0 | 1 }, 'clear', () => 0.5, MX3000);
+    const service = line(), start = service.tram.s;
+    expect(service.path.blunt).toBe(true); expect(service.route[0].s).toBeLessThan(length); expect(tail(service)).toBeGreaterThan(1);
+    toStop(service, 5); toStop(service, 0);
+    expect(service.tram.s).toBeCloseTo(start); expect(service.atStop).toBe(true); expect(service.current).toBe(service.route[0]);
+    // Off the rails and put back where it stood, with its tail over the buffers.
+    const put = line(), at = (back: number) => put.path.pose(put.route[0].s - back);
+    toTrack(put, at); expect(put.mode.kind).toBe('line'); expect(tail(put)).toBeGreaterThan(1);
+    const short = network.data.stops.filter((q) => q.name === 'Bekkestua' && !new Service(network, { kind: 'free', depot: 'holtet', site: q.id }).path.deadEnd).filter((q) => { const s = new Service(network, { kind: 'free', depot: 'holtet', site: q.id }); return s.path.blunt && s.tram.s - s.path.begin < length; });
+    expect(short.length).toBeGreaterThan(0);
+    for (const site of short) {
+      const roams = new Service(network, { kind: 'free', depot: 'holtet', site: site.id }, 'clear', () => 0.5, MX3000);
+      expect(tail(roams), `begins at ${site.id}`).toBeGreaterThan(1);
+      expect(roams.current?.site.id).toBe(site.id); expect(roams.atStop).toBe(true); // past the marker, but near enough to serve it
+      toPlace(roams, network.data.depots[0]); toPlace(roams, site); expect(roams.atStop).toBe(true);
+      expect(tail(roams), `put at ${site.id}`).toBeGreaterThan(1); expect(roams.path.locate(roams.tram.s - length).edge).toBe(site.edge);
+    }
+  });
+  it('has a map that can be moved to every stop there is', () => {
+    const [x0, z0, x1, z1] = extent(network.data);
+    expect(network.data.stops.filter((s) => { const { x, z } = spotOf(network, s); return x < x0 || x > x1 || z < z0 || z > z1; }).map((s) => s.name)).toEqual([]);
+  });
 });

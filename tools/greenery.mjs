@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { TILE, project, tileOf, unproject } from './geo.mjs';
 import { AREAS } from './places.mjs';
+import { save } from './files.mjs';
 
 /** Oslo inside Ring 2, where the town is on the map from side to side. */
 export const TOWN = AREAS[0].p, inside = (x, z, p) => { let hit = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > z !== p[j][1] > z && x < ((p[j][0] - p[i][0]) * (z - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) hit = !hit; return hit; };
@@ -79,7 +80,7 @@ export async function picture(kind, i, j, keep) {
   const url = `https://wcs.geonorge.no/skwms1/wcs.hoyde-${kind}-nhm-25832?service=WCS&version=1.0.0&request=GetCoverage&coverage=nhm_${kind}_topo_25832&crs=EPSG:4326&response_crs=EPSG:4326&bbox=${west},${south},${east},${north}&width=${px}&height=${px}&format=GeoTIFF&interpolation=bilinear`;
   for (let t = 0; ; t++) try {
     const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60_000) }), b = Buffer.from(await r.arrayBuffer()); if (!r.ok || b.length < px * px * 4) throw new Error(`HTTP ${r.status}, ${b.length} bytes`);
-    if (name) writeFileSync(name, b);
+    if (name) save(name, b);
     return pixels(b);
   } catch (e) { if (t === 4) throw e; await new Promise((r) => setTimeout(r, 3000)); }
 }

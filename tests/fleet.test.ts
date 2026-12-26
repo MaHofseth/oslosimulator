@@ -91,6 +91,31 @@ describe.skipIf(!existsSync('public/map/timetable.json'))('other trams', () => {
     const { key } = other.trip; let still = 0;
     for (let i = 0; i < 3000; i++) { autopilot(me, fleet.ahead(me)); me.step(0.1); fleet.step(0.1, me, eye()); if (me.tram.v === 0 && !me.tram.doorsOpen) still += 0.1; else still = 0; expect(still, key).toBeLessThan(60); }
   });
+  it('open their doors all the way at the end of their trip, and shut them before they drive off', () => {
+    const fleet = new Fleet(network, table, seeded()), me = new Service(network, { kind: 'free', depot: 'holtet' }, 'clear', seeded());
+    fleet.begin(at(15));
+    // Wherever trams end their trips: at the last stops of all lines in turn.
+    const ends = net.lines.flatMap((l) => l.dirs.map((d) => { const s = net.stops[d.stops.at(-1)!]; return network.pose(s.edge, s.s, s.dir); })); let stood = 0, left = 0;
+    for (const eye of ends) for (let i = 0; i < 1800; i++) {
+      const before = new Map(fleet.runners.map((r) => [r, r.service.tram.doors]));
+      fleet.step(0.1, me, eye);
+      for (const r of fleet.runners) {
+        const { doors, v, type } = r.service.tram;
+        if (!r.leaving && r.over > type.doorTime + 0.2) { stood++; expect(doors, r.trip.key).toBe(1); }
+        if (r.leaving && before.get(r)! > 0.5) { left++; expect(v).toBe(0); expect(doors, r.trip.key).toBeGreaterThan(0.5 - 0.1 / type.doorTime); }
+      }
+    }
+    expect(stood).toBeGreaterThan(100); expect(left).toBeGreaterThan(0);
+  }, 60000);
+  it('get a narrow place back that the player held before travelling away', () => {
+    const fleet = new Fleet(network, table, seeded()), me = new Service(network, { kind: 'line', line: '12', dir: 0 }, 'clear', seeded()), eye = () => me.path.pose(me.tram.s);
+    const { narrows } = fleet as unknown as { narrows: { holder?: Service }[] }, held = () => narrows.some((n) => n.holder === me);
+    let last = 0; // the stop before the first narrow place on the way
+    for (let t = 0; t < 3000 && !held() && !me.finished; t += 0.1) { autopilot(me); me.step(0.1); fleet.step(0.1, me, eye()); last = me.next; }
+    expect(held()).toBe(true);
+    toStop(me, Math.max(0, last - 3)); fleet.makeRoom(me);
+    expect(held()).toBe(false);
+  }, 60000);
   it('knows the day and the hour in Oslo, summer and winter', () => {
     expect(inOslo(new Date('2027-01-12T11:00:00Z'))).toEqual({ day: 0, seconds: 12 * 3600 });
     expect(inOslo(new Date('2027-07-17T11:00:00Z'))).toEqual({ day: 1, seconds: 13 * 3600 });

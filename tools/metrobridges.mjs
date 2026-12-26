@@ -7,21 +7,23 @@
 // with dom1 along each road, the height of its surface on the bridge, and for the paths that pass under the track in short tunnels (UNDER).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { GRADES, LEVELS, levelGround, lifted } from './metro.mjs';
-import { sample as once, dense } from './heights1m.mjs';
+import { dense, keepAlong, keepGrid, measure, sample as once } from './heights1m.mjs';
 /**
  * Kartverket's service is at times busy for a minute: then it is asked again. If it stays away, dtm1 heights come from the 5 m grids
- * fetched already, between their points, where one covers every point asked for.
+ * fetched already, between their points, where one covers every point asked for: marked as estimates, and asked for again by the next run.
  */
 async function sample(kind, pts) {
   for (let t = 0; ; t++) {
     try { return await once(kind, pts); } catch (e) {
       const known = kind === 'dtm1' ? pts.map(([x, z]) => fetched(x, z)) : [];
-      if (t === 3 && known.length && known.every((v) => v !== undefined)) { console.log(`  Kartverket away: ${pts.length} heights from the grids fetched already`); return known; }
+      if (t === 3 && known.length && known.every((v) => v !== undefined)) { console.log(`  Kartverket away: ${pts.length} heights from the grids fetched already`); return Object.assign(known, { estimate: true }); }
       if (t === 5) throw e;
       console.log(`  Kartverket busy, asking again in 20 s (${e.message.slice(0, 40)})`); await new Promise((r) => setTimeout(r, 20000));
     }
   }
 }
+/** Asks for heights of one kind, all of them numbers. */
+const ask = (kind) => (pts) => measure(kind, pts, sample);
 /** dtm1 at a point from a grid fetched already, if one covers it. */
 function fetched(x, z) {
   for (const [key, v] of Object.entries(raw.sites)) {
@@ -249,29 +251,21 @@ const unders = UNDER.map((u) => {
 // Heights, fetched once.
 const raw = existsSync(RAW) ? JSON.parse(readFileSync(RAW, 'utf8')) : { source: 'Kartverket hoydedata.no dtm1 (CC BY 4.0)', sites: {} };
 for (const s of sites) {
-  const key = `${s.x0},${s.z0},${s.n}`, have = raw.sites[key];
+  const key = `${s.x0},${s.z0},${s.n}`, have = raw.sites[key] ?? {};
   const pts = [];
   for (let j = 0; j < s.n; j++) for (let i = 0; i < s.n; i++) pts.push([s.x0 + i * 5, s.z0 + j * 5]);
   const along = s.under.flatMap((u) => u.line.map(([x, z]) => [r2(x), r2(z)]));
-  const known = new Map(Object.entries(have?.along ?? {}));
-  const need = along.filter(([x, z]) => !known.has(`${x},${z}`));
-  const grid = have?.grid ?? await sample('dtm1', pts);
-  const got = need.length ? await sample('dtm1', need) : [];
-  need.forEach(([x, z], k) => known.set(`${x},${z}`, got[k]));
-  raw.sites[key] = { grid, along: Object.fromEntries(known) };
-  console.log(`${s.name}: ${s.under.length} ways under, ${need.length + (have ? 0 : pts.length)} heights fetched`);
+  const asked = await keepGrid(have, pts, ask('dtm1')) + await keepAlong(have, 'along', along, ask('dtm1'));
+  raw.sites[key] = have;
+  console.log(`${s.name}: ${s.under.length} ways under, ${asked} heights fetched`);
 }
 // The same for the roads over the track and the paths under it, with dom1 along the roads: their surface on the bridge.
 const deep = (s) => s.nz ?? s.n, keyOf = (s) => `${s.road ? 'over' : 'under'} ${s.x0},${s.z0},${s.n}${s.nz ? `,${s.nz}` : ''}`;
 const grid = (s) => { const pts = []; for (let j = 0; j < deep(s); j++) for (let i = 0; i < s.n; i++) pts.push([s.x0 + i * 5, s.z0 + j * 5]); return pts; };
 for (const s of [...overs, ...unders]) {
   const key = keyOf(s), have = raw.sites[key] ?? {}, line = (s.road ?? s.path).map(([x, z]) => [r2(x), r2(z)]);
-  have.grid ??= await sample('dtm1', grid(s));
-  for (const kind of s.road ? ['dtm1', 'dom1'] : ['dtm1']) {
-    const known = new Map(Object.entries(have[kind] ?? {})), need = line.filter(([x, z]) => !known.has(`${x},${z}`)), got = need.length ? await sample(kind, need) : [];
-    need.forEach(([x, z], k) => known.set(`${x},${z}`, got[k]));
-    have[kind] = Object.fromEntries(known);
-  }
+  await keepGrid(have, grid(s), ask('dtm1'));
+  for (const kind of s.road ? ['dtm1', 'dom1'] : ['dtm1']) await keepAlong(have, kind, line, ask(kind));
   raw.sites[key] = have; writeFileSync(RAW, JSON.stringify(raw));
   console.log(`${s.name}: way ${s.id}, ${line.length} points along`);
 }
@@ -284,18 +278,21 @@ if (raw.froen) { raw.levels['Majorstuen to Frøen'] = raw.froen; delete raw.froe
 for (const place of LEVELS) {
   const [x0, z0, x1, z1] = place.box, nx = (x1 - x0) / 5 + 1, nz = (z1 - z0) / 5 + 1, have = raw.levels[place.name] ?? {}, pts = [];
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) pts.push([x0 + i * 5, z0 + j * 5]);
-  if (have.grid?.length !== pts.length || have.x0 !== x0 || have.z0 !== z0 || have.nx !== nx) Object.assign(have, { x0, z0, nx, grid: (await sample('dtm1', pts)).map(r2) });
+  if (have.grid?.length !== pts.length || have.x0 !== x0 || have.z0 !== z0 || have.nx !== nx) Object.assign(have, { x0, z0, nx, grid: undefined });
+  await keepGrid(have, pts, async (p) => { const h = await ask('dtm1')(p); return Object.assign(h.map(r2), { estimate: h.estimate }); });
   const [a0, b0, a1, b1] = place.rails, far = place.reach + 15, near = ([x, z]) => x > a0 - far && x < a1 + far && z > b0 - far && z < b1 + far;
   have.ways ??= {};
   for (const w of WAYS) {
-    if (w.type !== 'way' || w.tags?.railway !== 'subway' || w.tags.tunnel === 'yes' || have.ways[w.id]) continue;
+    if (w.type !== 'way' || w.tags?.railway !== 'subway' || w.tags.tunnel === 'yes' || (have.ways[w.id] && !have.ways[w.id].estimate)) continue;
     const line = geo.line(w); if (line.length < 2 || !line.some(near)) continue;
-    const kept = dense(line, 1).filter(near).map(([x, z]) => [r2(x), r2(z)]), h = await sample('dtm1', kept);
-    have.ways[w.id] = { bridge: w.tags.bridge === 'yes', line: kept.map(([x, z], k) => [x, z, r2(h[k])]) };
+    const kept = dense(line, 1).filter(near).map(([x, z]) => [r2(x), r2(z)]), h = await ask('dtm1')(kept);
+    have.ways[w.id] = { bridge: w.tags.bridge === 'yes', line: kept.map(([x, z], k) => [x, z, r2(h[k])]), ...(h.estimate && { estimate: true }) };
     console.log(`${place.name}: way ${w.id}, ${kept.length} points along`);
   }
   raw.levels[place.name] = have; writeFileSync(RAW, JSON.stringify(raw));
 }
+const guessed = Object.entries({ ...raw.sites, ...raw.levels }).filter(([, p]) => p.estimates || Object.values(p.ways ?? {}).some((w) => w.estimate)).map(([k]) => k);
+if (guessed.length) console.log(`Estimates at ${guessed.join('; ')}: run this again when Kartverket answers`);
 
 let body = '';
 for (const s of sites) {

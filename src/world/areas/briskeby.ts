@@ -55,6 +55,8 @@ export class Briskeby implements Area {
   private weather: Weather = 'clear';
   private work?: Generator<void>;
   private started = false;
+  /** Kept from one try to the next. */
+  private terrain?: Terrain;
   private readonly near = new Set<number>(); // pieces whose near view is ready
   /** Milliseconds of work so far, and the longest piece of it. */
   readonly took = { all: 0, most: 0 };
@@ -76,10 +78,10 @@ export class Briskeby implements Area {
 
   private async start(): Promise<void> {
     this.started = true;
-    const terrain = new Terrain(this.net, import.meta.env.BASE_URL), keys = new Set<string>();
+    const terrain = this.terrain ??= new Terrain(this.net, import.meta.env.BASE_URL), keys = new Set<string>();
     for (const [x, z] of [...ROUTE, ...this.homes.map((q) => [q.l.p[0], q.l.p[1]] as const)]) for (const a of [-40, 40]) for (const c of [-40, 40]) keys.add(`${Math.floor((x + a) / terrain.size)}_${Math.floor((z + c) / terrain.size)}`);
     try { await Promise.all([...keys].map((k) => terrain.load(k))); await walks.ready(keys); } catch { this.started = false; return; } // tried again on the next frame
-    this.work = this.build(terrain);
+    this.work = this.build(terrain); this.terrain = undefined;
   }
 
   private *build(terrain: Terrain): Generator<void> {

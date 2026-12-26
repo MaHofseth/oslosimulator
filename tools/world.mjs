@@ -156,6 +156,13 @@ function clipRing(ring, x0, z0, x1, z1) {
   }
   return out;
 }
+const LIES = 48; // as in src/world/palette.ts
+/** How slabs lie in a square: the same as `lie` in src/world/ground.ts, which cannot be read from here. */
+export function lie(p) {
+  let u = 0, v = 0;
+  for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length, x = p[j] - p[i], z = p[j + 1] - p[i + 1], a = 4 * Math.atan2(z, x), l = x * x + z * z; u += l * Math.cos(a); v += l * Math.sin(a); }
+  return ((Math.round((Math.atan2(v, u) / 4 / Math.PI) * LIES) % LIES) + LIES) % LIES;
+}
 /** The stretches of a line that pass through the box. */
 function clipLine(pts, x0, z0, x1, z1) {
   const out = [];
@@ -507,7 +514,11 @@ export function buildWorld({ osm: { index, tiles: downloaded }, geo, edges, heig
     const p = clipRing(outer, ...box);
     // The edge of a lawn or a wood needs no corner that is less than half a metre off, which nobody sees on the ground.
     const few = (r) => thin(flat(r), { w: 0.1, p: 0.2 }[kind] ?? 0.5);
-    if (p.length > 2 && area(p) > 1) c.areas.push({ t: kind, p: few(p), o: holes.map((h) => clipRing(h, ...box)).filter((h) => h.length > 2).map(few).filter((h) => h.length > 4) });
+    if (!(p.length > 2 && area(p) > 1)) return;
+    const a = { t: kind, p: few(p), o: holes.map((h) => clipRing(h, ...box)).filter((h) => h.length > 2).map(few).filter((h) => h.length > 4) };
+    // The slabs of a square lie the same way in all its chunks, though the sides of a piece may say something else.
+    if (kind === 'p') { const l = lie(few(outer)); if (l !== lie(a.p)) a.l = l; }
+    c.areas.push(a);
   });
 
   // A tree that stands just inside a kerb stands just behind it. One further out would be run over, and is none.

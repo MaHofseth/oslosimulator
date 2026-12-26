@@ -154,7 +154,7 @@ export class Rider {
 
   private trams(ride: Ride, w: Walker, trams: readonly TramView[]): void {
     for (const { body, dx, dz, v } of trams) {
-      if (Math.hypot(body[0].x - ride.x, body[0].z - ride.z) > 60) continue;
+      if (!body.some((p) => Math.hypot(p.x - ride.x, p.z - ride.z) < 14)) continue; // six cars are 109 m, with up to 18 m between the points
       let deep: Contact | undefined, where = 0;
       for (const f of at(ride.make)) { const hit = inside(ride.x + ride.dx * f, ride.y, ride.z + ride.dz * f, body, HALF_TRAM + BODY.r); if (hit && hit.depth > (deep?.depth ?? 0)) { deep = hit; where = f; } }
       if (!deep) continue;

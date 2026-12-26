@@ -3,7 +3,7 @@
 Everything in the game, every key, and how it is built. For a short start, see the [README](../README.md).
 
 
-Drive an SL18, an SL95 or an SL79 through Oslo in the browser, on real track geometry, terrain and buildings. First choose a vehicle: one of the trams or the fagleder's van. The SL18 also comes as Juletrikken, and the SL79 as Juletrikken or in the blue, cream and grey that the first of them wore when new in 1982. Then pick a line (11, 12, 13, 15, 17, 18 or 19, either way) or roam the whole network, and start at any stop, from the list or the map. Points can be moved everywhere; taking another way than your line turns the trip into free roam. The van goes on any street in the city, from a base or any stop.
+Drive an SL18, an SL95 or an SL79 tram, or the MX3000 metro train, through Oslo in the browser, on real track geometry, terrain and buildings. First choose a vehicle: one of the trams, the metro train with three or six cars, or the fagleder's van. The SL18 also comes as Juletrikken, and the SL79 as Juletrikken or in the blue, cream and grey that the first of them wore when new in 1982. Then pick a tram line (11, 12, 13, 15, 17, 18 or 19) or a metro line (1 to 5), either way, or roam the whole network, and start at any stop or station, from the list or the map. The buttons above the lines show the trams, the metro or both. Settings, at the top of both pages, has the time of day, the weather, the graphics, how far the city is drawn and how wide the view is. Points can be moved everywhere; taking another way than your line turns the trip into free roam. The van goes on any street in the city, from a base or any stop.
 
 | Key | Does |
 |---|---|
@@ -11,11 +11,15 @@ Drive an SL18, an SL95 or an SL79 through Oslo in the browser, on real track geo
 | Shift (hold) | Super boost, up to 200 km/h. With the brake (S) as well: super brake |
 | J | Leave the tracks and drive the tram like a car; J again puts it down on the track it stands over |
 | D | Doors |
+| I, K | The SL79's door switch, up and down |
 | ← → | Set the points ahead |
 | R | Change ends (free roam, standing still) |
 | C, F | Next camera, free camera (W, A, S, D, Q, E, Shift to fly) |
 | G | Fast travel: pick a stop or depot on the map |
-| B, H, Z | Bell, horn, sand |
+| B | Bell. On the metro train a horn in two tones, for as long as you hold it |
+| H, Z | Horn while held, sand |
+| V | Leave the seat, and take it again |
+| E | On foot: use what the hint on the screen says |
 | N | First person or mouse mode |
 | Q | Inventory |
 | U or click | Use what is in your hand (on foot also Space) |
@@ -31,6 +35,21 @@ The other trams follow the real timetable, by the time and day it is in Oslo. On
 A line started from a stop in the middle runs from there to its end, and only those stops count. Line 11 is closed in real life and has no timetable, so nobody else drives it: you start where there is room between the others, and your times allow for the trams ahead.
 
 If you close the doors too early, open them again before you leave and boarding carries on.
+
+## Driving the metro
+
+The MX3000 drives like the trams, with the same keys, at up to 70 km/h. It has a cab at each end and doors on both sides; they open on the side where the platform is. With the MX3000 chosen, the drive page opens on the metro.
+
+- **Lines:** 1 Frognerseteren – Bergkrystallen, 2 Østerås – Ellingsrudåsen, 3 Kolsås – Mortensrud, 4 Bergkrystallen – Vestli and 5 Vestli – Sognsvann, which passes through the tunnel under the centre twice.
+- **Three or six cars:** choose under the train on the first page. Six cars need the metro's own track and long enough platforms. Line 1 always has three, as its platforms are short, and so has the train on tram tracks. If you asked for six and get three, a notice says why.
+- **Platforms:** the screen counts the metres to the marker where the front of the train should stop. A stop counts within 40 m of it, and the closer you are, the more points you get. Six cars nearly fill a platform, so stop close to the marker.
+- **Signals:** a red lamp over a green one beside the track, after platforms, before points and on long stretches between. Red means that a train is on the track ahead, or has been let onto it before you, so stop before the signal and wait. The screen tells you about the next one from 200 m away. If you pass one at red, you lose 50 points and the train brakes to a stop by itself. The autopilot stops at red too.
+- **Level crossings:** those on line 1 close by themselves when a train comes.
+- **Other trains:** they keep to a timetable made for the game, with roughly the real running times and time between trains, but no night trains. They stop for you at red, as you do for them.
+
+You can roam from any metro station as well, set the points yourself, and press R at a standstill to drive from the other end. The MX3000 can also be driven on the trams' tracks, which the real one cannot.
+
+## More about the game
 
 The van can start at its depot, at a tram stop or at a metro station: pick it on the drive page. In the van: W, A, S, D or the arrows drive, Space is the handbrake, L the beacon, H the horn, and R puts you back on the nearest street. It can follow the metro's tracks as well, under every bridge over them. Stop and press E to get out.
 
@@ -63,7 +82,7 @@ Karl Johans gate is modelled from the university to Jernbanetorget: Grand Hotel,
 - Lines 13 and 19 over Ekeberg: the wooded hillside with the view over the fjord and its islands, Holtet with its shops and new blocks, the villas, gardens and hedges from Sørli to Ljabru, and the tram's viaduct over Nordstrandveien at Sæter.
 - Streets are as wide as their lanes, bike lanes and parking make them, with islands, stop lines and setts where the real ones are.
 - Streets with grainy asphalt, wheel tracks, patches, manhole covers and drains, and rails in their own strip with grooves. Zebra crossings, lane lines, stop lines and arrows are sharp up close, worn by traffic and half hidden in snow; lines and arrows come from the lane tags of OpenStreetMap.
-- A start page with the tram network on a simple map of Oslo: fjord, lakes, forest, parks and main streets. `npm run map:backdrop` makes that map anew.
+- A start page with the trams' and the metro's lines on a simple map of Oslo: fjord, lakes, forest, parks and main streets. `npm run map:backdrop` makes that map anew.
 - Gunerius, Oslo City, Folketeaterbygningen and Clarion Hotel The Hub, between Jernbanetorget and Brugata.
 - Akershus festning on its rock by the fjord: drive the van over the bridge and into the castle courtyard, or walk the ramparts, Munks tårn and Prins Carls bastion.
 - Gaustadalléen, where lines 17 and 18 turn: Ring 3 crosses over the stop on its bridge, with cars above, and tram, street and passengers below.
@@ -75,7 +94,7 @@ Karl Johans gate is modelled from the university to Jernbanetorget: Grand Hotel,
 
 Streets in town have raised sidewalks with granite kerbs, lowered at crossings.
 
-The sky has drifting clouds whose shadows pass over the town, windows and water mirror the sky, and rain leaves puddles in the streets. Small or slow devices get a simpler version by themselves. Pick day, evening or night on the start page: in the dark the windows light up and the headlights show the way. After dark there are street lamps, lit stops, shops and landmarks, lights on everything that drives, and wet streets that mirror them.
+The sky has drifting clouds whose shadows pass over the town, windows and water mirror the sky, and rain leaves puddles in the streets. Small or slow devices get a simpler version by themselves. Pick day, evening or night under Settings on the start page: in the dark the windows light up and the headlights show the way. After dark there are street lamps, lit stops, shops and landmarks, lights on everything that drives, and wet streets that mirror them.
 
 The stops on the Ekeberg line have their red wooden waiting houses, each placed and sized as in reality, and you can walk into them.
 
@@ -100,7 +119,7 @@ npm run build    # static site in dist/
 
 ## How it fits together
 
-- `tools/` downloads map data (`npm run map:fetch`) and bakes it into `public/map/` (`npm run map:build`). The downloads, in `data/raw/`, are not in the repository; the baked map is. Line 15 is put together from 12 and 13 in `tools/build-map.mjs`, as OSM has no relation for it.
+- `tools/` downloads map data (`npm run map:fetch`) and bakes it into `public/map/` (`npm run map:build`). The downloads, in `data/raw/`, are not in the repository; the baked map is. After a build, `npm run map:after` lays the metro's bridges, Akerselva and the tunnel mouths by the new map. A build stops if a file of `data/raw/` that it needs is not there, and says which tool makes it. With nothing there: `npm run map:fetch`, `npm run map:survey` (finer heights, trees and hedges), a first map with `npm run map:build -- --partial --out <folder>`, then what is measured on that map (`tools/roadheights.mjs`, `tools/city.mjs measure`, `tools/bridges.mjs measure` and `decks`), and build again. Two files no tool fetches: `akerselva.json` and `structures-west-dtm1.json`, which only `tools/akerselva.mjs` and `tools/structures.mjs` read. Line 15 is put together from 12 and 13 in `tools/build-map.mjs`, as OSM has no relation for it.
 - `npm run timetable` fetches the trams' timetable from Entur: an ordinary Tuesday, Saturday and Sunday. Give it three other dates when the timetable changes.
 - `PIPER=<folder> npm run voice` records what the loudspeakers say, a piece at a time (the stops' names, "Linje 17" and a few sentences: `src/voicefile.ts`), and what people at Big Dipper say (`src/shop/lines.ts`), into `public/voice/`. Names that espeak would say wrong are spelt out in `tools/pronounce.mjs`; `npm run voice -- Solli` says just that one again. What is said and when is in `src/sim/calls.ts`. It is done with three speakers of the [Piper](https://huggingface.co/rhasspy/piper-voices) voice `no_NO-nvcc-medium`. `tools/voice.mjs` says how to set that up (macOS only, for `afconvert`).
 - Every push to `main` is tested, built and published to GitHub Pages by `.github/workflows/pages.yml`.
@@ -115,7 +134,7 @@ Real: track, stop positions, terrain heights, building outlines, street layout, 
 Invented: the cars, the scooters, the look of the fagleder's van, and what happens when you hit them.
 Invented: every record, artist and sleeve in the shop, its prices, its music, its assistant, its boss and his lasskjørerdram.
 
-Estimated: heights and details of the hand-made landmarks, where line signals stand, which shelter some stops have and their sizes, speed limits (street limit combined with curve radius), building heights where no floor count is mapped, façades, signal timing, the timetable you are measured against, the van's engine, the inside of Big Dipper and everything above its ground floor (the front follows a photograph), the seats and fittings inside the tram, floor heights, colours, shops and street furniture in the hand-made streets, and the tram's performance figures.
+Estimated: heights and details of the hand-made landmarks, where line signals stand, which shelter some stops have and their sizes, speed limits (street limit combined with curve radius), building heights where no floor count is mapped, façades, signal timing, the timetable you are measured against, the metro's timetable and where its signals stand, the van's engine, the inside of Big Dipper and everything above its ground floor (the front follows a photograph), the seats and fittings inside the tram, floor heights, colours, shops and street furniture in the hand-made streets, and the tram's performance figures.
 
 ## Data
 

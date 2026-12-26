@@ -261,6 +261,22 @@ export class Tubes {
   }
 
   /**
+   * The same in the open: beside the track, but in a cutting, whose walls stand close to the rails, over the edge of the train as in a tube,
+   * and not under a bridge.
+   */
+  static trackside(way: Way, s: number, at: number, ground: Ground): { s: number; eye: Spot } {
+    const beside = (q: number, side: number, up: number): Spot => { const p = way.pose(q); return { x: p.x - p.dz * side, y: p.y + up, z: p.z + p.dx * side }; };
+    const eye = beside(at, 4.6, 2.2);
+    if ((ground(eye.x, eye.z) ?? -1e3) < eye.y - 0.8) return { s: at, eye };
+    let ahead = at - s;
+    while (ahead > 15 && Tubes.stray(way, s, s + ahead, 0, POST) > 1.8) ahead -= 5;
+    const over = (q: number): boolean => { const e = beside(q, POST, 0); return roof(e.x, e.z, e.y + 1) !== undefined || (ground(e.x, e.z) ?? -1e3) > e.y + 3.6; };
+    for (let d = 0; d <= 60; d += 5) { const free = [ahead - d, ahead + d].find((a) => a > 10 && !over(s + a)); if (free !== undefined) { ahead = free; break; } }
+    const near = beside(s + ahead, POST, 4.4);
+    return { s: s + ahead, eye: { ...near, y: Math.max(near.y, (ground(near.x, near.z) ?? -1e3) + 1.8) } }; // up on the land, if all of it is covered
+  }
+
+  /**
    * The same for a camera at x, y, z that follows somebody `at` a place, as the car or a bicycle: in the tube with them, however high it would
    * be, and still in it when they have come out in front of the portal. Undefined up on the land over a tube.
    */

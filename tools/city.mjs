@@ -5,8 +5,9 @@
 //                  node tools/city.mjs measure <map> <folder to keep the height pictures in> [more folders to look for them in]
 //                                              measures the houses of `plain` in a map that has been built, for the next build: eaves, roof and its form.
 // Sources: OpenStreetMap (ODbL); Kartverket's heights (CC BY 4.0).
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { unlaid } from './bridges.mjs';
+import { save } from './files.mjs';
 import { TILE, tileOf, unproject } from './geo.mjs';
 import { COARSE, EDGE, N, SQUARE, picture } from './greenery.mjs';
 import { KNOWN } from './liabakken.mjs';
@@ -54,7 +55,6 @@ export const cityChunks = (rows = CITY.filter((r) => !r.later)) => new Set(rows.
 export const newChunks = (rows = CITY.filter((r) => !r.later)) => cityChunks(rows.filter((r) => !r.gaps));
 
 const read = (f, or) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : or), wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const save = (f, data) => { writeFileSync(`${f}.tmp`, JSON.stringify(data)); renameSync(`${f}.tmp`, f); };
 
 /** The heights the grid of data/raw/heights.json does not know, put beside those it does, which keep their values. */
 export function moreHeights(H) {
@@ -191,6 +191,7 @@ async function fetchYards() {
     const r = await fetch(OVERPASS[(n + 1) % 2], { method: 'POST', headers: UA, body: new URLSearchParams({ data: query }), signal: AbortSignal.timeout(100_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const json = await r.json(); if (json.remark) throw new Error(json.remark); save(`${RAW}/yards.json`, json.elements); console.log(`${json.elements.length} elements for yards and railways`); return;
   } catch (e) { console.log('yards', e.message); await wait(5000 * (n + 1)); }
+  console.log('no yards: run again'); process.exitCode = 1;
 }
 
 /** The houses in a chunk's `plain`, as rings in map metres (the decoder of the game is src/world/plain.ts). */
@@ -234,10 +235,12 @@ async function fetchAll(name) { // all rows, or the one of that name
   const chunks = [...cityChunks(name ? CITY.filter((r) => r.name === name) : CITY)].map((k) => k.split('_').map(Number)), have = new Set([...readdirSync('data/raw/tiles'), ...readdirSync(`${RAW}/tiles`)].map((f) => f.replace('.json', ''))), keys = new Set();
   for (const [i, j] of chunks) for (let a = 0; a <= 5; a++) for (let b = 0; b <= 5; b++) keys.add(tileOf((i + a / 5) * SIZE, (j + b / 5) * SIZE));
   const missing = [...keys].filter((k) => !have.has(k)); console.log(`${missing.length} tiles to fetch of ${keys.size}: ${missing.join(' ')}`);
+  let without = 0;
   for (const key of missing) {
     const [j, i] = key.split('_').map(Number), box = [j * TILE.lat, i * TILE.lon, (j + 1) * TILE.lat, (i + 1) * TILE.lon].map((v) => v.toFixed(4)).join(',');
     const query = `[out:json][timeout:30][bbox:${box}];(${want.map((w) => `${w};`).join('')});out body;>;out skel qt;`;
-    for (let n = 0; n < 6; n++) {
+    for (let n = 0; ; n++) {
+      if (n === 6) { without++; break; }
       try {
         const r = await fetch(OVERPASS[n % 2], { method: 'POST', headers: UA, body: new URLSearchParams({ data: query }), signal: AbortSignal.timeout(40_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const json = await r.json(); if (json.remark) throw new Error(json.remark); save(`${RAW}/tiles/${key}.json`, json.elements); console.log(key, json.elements.length); break;
@@ -247,17 +250,22 @@ async function fetchAll(name) { // all rows, or the one of that name
   }
   const H = read('data/raw/heights.json'), more = read(`${RAW}/heights.json`, {}), spots = new Set();
   for (const [i, j] of chunks) for (let a = -1; a <= 11; a++) for (let b = -1; b <= 11; b++) { const x = i * SIZE + a * STEP, z = j * SIZE + b * STEP, u = (x - H.x0) / STEP, v = (z - H.z0) / STEP; if (u < 0 || v < 0 || u >= H.nx || v >= H.nz) throw new Error(`outside the grid: ${x}, ${z}`); if (H.grid[v * H.nx + u] == null && more[`${x},${z}`] === undefined) spots.add(`${x},${z}`); }
-  const list = [...spots]; console.log(`${list.length} heights in ${Math.ceil(list.length / 50)} requests`);
+  const list = [...spots]; let done = 0, failed = 0; console.log(`${list.length} heights in ${Math.ceil(list.length / 50)} requests`);
   await Promise.all([0, 1].map(async () => {
     while (list.length) {
       const part = list.splice(0, 50), q = part.map((k) => unproject(...k.split(',').map(Number)).reverse().map((v) => +v.toFixed(6)));
-      for (let n = 0; n < 4; n++) {
-        const r = await fetch(`https://ws.geonorge.no/hoydedata/v1/punkt?koordsys=4258&punkter=${encodeURIComponent(JSON.stringify(q))}`, { headers: UA, signal: AbortSignal.timeout(20_000) }).catch((e) => ({ ok: false, status: e.message }));
-        if (r.ok) { (await r.json()).punkter.forEach((p, k) => { more[part[k]] = p.z; }); break; } console.log('heights', r.status); await wait(2500 * (n + 1));
+      for (let n = 0; ; n++) {
+        if (n === 4) { failed++; break; }
+        try {
+          const r = await fetch(`https://ws.geonorge.no/hoydedata/v1/punkt?koordsys=4258&punkter=${encodeURIComponent(JSON.stringify(q))}`, { headers: UA, signal: AbortSignal.timeout(20_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const { punkter } = await r.json(); if (punkter?.length !== part.length) throw new Error('not the places asked for');
+          punkter.forEach((p, k) => { more[part[k]] = p.z; }); if (++done % 20 === 0) save(`${RAW}/heights.json`, more); break;
+        } catch (e) { console.log('heights', e.message); await wait(2500 * (n + 1)); }
       }
       await wait(150);
     }
   }));
   save(`${RAW}/heights.json`, more); console.log(`${Object.keys(more).length} heights kept, ${Object.values(more).filter((v) => v == null).length} of them unknown (sea)`);
+  if (without || failed) { console.log(`${without} tiles and ${failed} requests for heights failed: run again`); process.exitCode = 1; }
 }
 if (process.argv[1]?.endsWith('city.mjs')) { if (process.argv[2] === 'fetch') await fetchAll(process.argv[3]); else if (process.argv[2] === 'yards') await fetchYards(); else if (process.argv[2] === 'measure') await measureAll(process.argv.slice(3)); }

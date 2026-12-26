@@ -55,6 +55,10 @@ export interface Mover extends Thing {
   shaken?: number;
   /** Making room for the beacon, or finding a way round a van that stands in the way. */
   aside?: 'kerb' | 'round';
+  /** On its way round a van, until that is behind it or has driven off. */
+  round?: boolean;
+  /** Who it waits for, and the one it no longer waits for because each held up the other, for so many seconds. */
+  by?: Mover; past?: Mover; bold?: number;
   /** Ran out of street. */
   gone?: boolean;
 }
@@ -80,6 +84,9 @@ const GRAVITY = 9.8, FUSE = 1.25;
 /** Hit by the van faster than this, m/s, a car goes the way of those the tram meets. Below it there is only a dent. */
 const WRECKED = 12, KNOCKED = 1.2;
 const TOUGH = 3; // shots a car takes
+const BOLD = 5; // seconds a car takes no notice of the one it was stuck with
+/** Whether a car waits for one that, itself or through others, waits for it. */
+const ring = (m: Mover): boolean => { for (let o = m.by, n = 0; o && n < 12; o = o.by, n++) if (o === m) return true; return false; };
 
 export class Drivers {
   readonly movers: Mover[] = [];
@@ -311,6 +318,7 @@ export class Drivers {
     const want = this.speed(m, tram, van), step = m.v * dt;
     m.v = Math.max(0, m.v + Math.max(-7 * dt, Math.min(2.2 * dt, want - m.v)));
     m.stuck = m.v < 0.3 ? m.stuck + dt : 0;
+    if (m.past && (m.bold = (m.bold ?? 0) - dt) <= 0) m.past = undefined;
     if (!step) return;
     m.t += step; m.rolled += step;
     const fade = Math.exp(-step / 5);
@@ -330,7 +338,7 @@ export class Drivers {
     const other = !m.aside && m.street.o && m.street.l?.[0]; // a platform in one lane: there are more
     if (other && this.env.blocked(p.x + p.dx * 4 - p.dz * (side - m.side), p.z + p.dz * 4 + p.dx * (side - m.side))) side = other.find((s) => !this.env.blocked(p.x + p.dx * 4 - p.dz * (s - m.side), p.z + p.dz * 4 + p.dx * (s - m.side))) ?? side;
     while (side > -keep && this.env.blocked(p.x + p.dx * 4 - p.dz * (side - m.side), p.z + p.dz * 4 + p.dx * (side - m.side))) side -= 0.8;
-    const swerve = step * (m.side > keep && keep < wish ? 0.8 : m.aside ? 0.6 : 0.25);
+    const swerve = step * (m.side > keep && keep < wish ? 0.8 : m.aside === 'round' ? 1 : m.aside ? 0.6 : 0.25);
     m.side += Math.max(-swerve, Math.min(swerve, side - m.side));
     this.settle(m, p.x, p.z);
   }
@@ -395,23 +403,32 @@ export class Drivers {
       const ways = this.ways(m, { dx, dz });
       if (ways.length && ways.every((w) => this.closed(m, w))) { barred = true; halt(Math.max(0, left), 1.5); }
     }
-    if (m.stuck < 7 || barred) for (const o of this.movers) if (Math.abs(o.x - m.x) < most && Math.abs(o.z - m.z) < most && o !== m && Math.abs(o.y - m.y) < 2.5 && o.hx * m.hx + o.hz * m.hz > -0.5) halt(gap(o.x, o.z, 1.7, sees), 6.5);
+    // Where cars hold each other up in a ring, one of them loses patience and goes first. Whoever waits for something else, as in a queue, waits on.
+    let nearest = Infinity; m.by = undefined;
+    for (const o of this.movers) if (o !== m && o !== m.past && Math.abs(o.x - m.x) < most && Math.abs(o.z - m.z) < most && Math.abs(o.y - m.y) < 2.5 && o.hx * m.hx + o.hz * m.hz > -0.5) {
+      const f = gap(o.x, o.z, 1.7, sees); halt(f, 6.5); if (f < nearest) { nearest = f; m.by = o; }
+    }
+    if (m.stuck > 7 && !barred && !m.past && m.by && ring(m)) { m.past = m.by; m.bold = BOLD; }
     m.aside = undefined;
     if (van && Math.abs(van.y - m.y) < 2.5) {
       const ox = van.x - m.x, oz = van.z - m.z, f = ox * m.hx + oz * m.hz, across = Math.abs(ox * m.hz - oz * m.hx), same = van.dx * m.hx + van.dz * m.hz;
       const standing = Math.hypot(van.vx, van.vz) < 1;
-      if (m.stuck > 5 && standing && f > 0 && f < 12) m.aside = 'round'; // waited long enough
-      for (const k of HULL.at) halt(gap(van.x + van.dx * k, van.z + van.dz * k, m.aside ? 1.5 : 2.1, 9 + m.v * 1.8), 4.6);
+      if (!standing || f < -4.5 || f > 14) m.round = false;
+      // It has waited long enough: round it, if nobody comes the other way.
+      else if (m.stuck > 5 && !barred && f > 0 && f < 12 && across < 2.4 && !this.movers.some((o) => { const x = o.x - m.x, z = o.z - m.z, on = x * m.hx + z * m.hz; return on > 0 && on < 40 && Math.abs(x * m.hz - z * m.hx) < 6 && o.hx * m.hx + o.hz * m.hz < -0.5; })) m.round = true;
+      if (m.round) m.aside = 'round';
+      for (const k of HULL.at) halt(gap(van.x + van.dx * k, van.z + van.dz * k, m.aside ? 1.5 : 2.1, 9 + m.v * 1.8), standing ? 5.6 : 4.6); // room to turn out, when it stands
       if (m.aside) want = Math.max(want, f < 4.5 && across < 1.9 ? 0 : 1.6);
       else if (van.beacon && f < 0 && f > -45 && same > 0.6 && across < 6) { m.aside = 'kerb'; want = Math.min(want, 2.5); } // let it by
     }
+    else m.round = false;
     if (this.walker && Math.abs(this.walker.y - m.y) < 2.5) halt(gap(this.walker.x, this.walker.z, 1.7, 9 + m.v * 1.8), 4.2);
     for (const t of [tram, ...this.others]) {
       if (Math.abs(t.body[0].x - m.x) > 130 || Math.abs(t.body[0].z - m.z) > 130) continue;
       let on = Infinity, crossing = Infinity;
-      if (Math.abs(t.body[0].y - m.y) > 3.5) continue; // on another level
-      for (const p of t.body) halt(gap(p.x, p.z, 2.6, 10 + m.v * 1.8), 6);
-      for (const p of t.ahead) { on = Math.min(on, Math.hypot(p.x - m.x, p.z - m.z)); crossing = Math.min(crossing, gap(p.x, p.z, 2.4, 9 + m.v * 1.6)); }
+      const level = (p: Readonly<Spot>) => Math.abs(p.y - m.y) <= 3.5; // a long train on a slope may be here with one end only
+      for (const p of t.body) if (level(p)) halt(gap(p.x, p.z, 2.6, 10 + m.v * 1.8), 6);
+      for (const p of t.ahead) if (level(p)) { on = Math.min(on, Math.hypot(p.x - m.x, p.z - m.z)); crossing = Math.min(crossing, gap(p.x, p.z, 2.4, 9 + m.v * 1.6)); }
       if (!m.careful || t.v <= 0.5) continue;
       if (on > 3.2) halt(crossing, 6.5); // give way
       else if (m.hx * t.dx + m.hz * t.dz > 0.7) want = Math.max(want, Math.min(16, t.v + 2)); // the tram is right behind: get going

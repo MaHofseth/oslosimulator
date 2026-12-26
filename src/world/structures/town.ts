@@ -24,17 +24,20 @@ class Group {
   readonly group = new THREE.Group();
   private work?: Generator<void>;
   private ready = false;
+  private loading = false;
   readonly x: number; readonly z: number;
 
   constructor(private readonly cell: Cell, private readonly look: DeckLook, private readonly terrain: Terrain) {
     const all = [...cell.decks.map((d) => middle(d)), ...cell.mouths.map((m) => [m.x, m.z] as const)], at = (a: 0 | 1): number => all.reduce((sum, q) => sum + q[a], 0) / all.length;
     this.x = Math.round(at(0)); this.z = Math.round(at(1)); this.group.visible = false;
   }
+  /** Nothing is made before the ground is there: the walls stand on it. */
+  private async start(): Promise<void> {
+    const { size } = this.terrain; this.loading = true;
+    try { await Promise.all([...new Set(this.cell.decks.flatMap((d) => d.stations.map((q) => `${Math.floor(q.x / size)}_${Math.floor(q.z / size)}`)))].map((k) => this.terrain.load(k))); this.work = this.make(); } catch { /* tried again on the next frame */ }
+    this.loading = false;
+  }
   private *make(): Generator<void> {
-    // Not before the ground is there: the walls stand on it.
-    const { size } = this.terrain; let waiting = true;
-    void Promise.allSettled([...new Set(this.cell.decks.flatMap((d) => d.stations.map((q) => `${Math.floor(q.x / size)}_${Math.floor(q.z / size)}`)))].map((k) => this.terrain.load(k))).then(() => { waiting = false; });
-    while (waiting) yield;
     const works = new Works(this.x, this.z);
     for (const m of this.cell.mouths) drawMouth(works, m);
     for (const d of this.cell.decks) { drawDeck(works, d, (x, z) => this.terrain.drawn(x, z) ?? d.stations[0].y - 6); yield; }
@@ -42,7 +45,10 @@ class Group {
   }
   update(camera: THREE.Vector3, sight: number): void {
     const away = Math.hypot(camera.x - this.x, camera.z - this.z);
-    if (!this.ready && away < afar(NEAR)) { this.work ??= this.make(); if (share(1)) this.ready = !!this.work.next().done; }
+    if (!this.ready && away < afar(NEAR)) {
+      if (!this.work && !this.loading) void this.start(); // without asking for a turn: ground that cannot be had must not make the town look unfinished for ever
+      else if (share(1) && this.work) this.ready = !!this.work.next().done;
+    }
     this.group.visible = away < sight;
   }
 }

@@ -58,7 +58,8 @@ const at = (e: EdgeData, k: number): At => { const a = Math.max(0, k - 1) * 2, b
 
 /**
  * Where the map lays a track in the open over a tunnel with less than the 5 m between their rails that a lid needs, or right through it: no
- * drawing can close a tube there. These are faults of the heights in network.json, and nothing is looked at within 100 m of them.
+ * drawing can close a tube there. There should be none, and the first test names every one. The others look at nothing within 100 m of
+ * one, so that a single fault in the heights is not told as many.
  */
 const AWAY = 100, crossings: { x: number; z: number; up: number }[] = [];
 {
@@ -145,8 +146,8 @@ function cast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: nu
 }
 
 describe('the tunnels', () => {
-  it('are crossed by tracks in the open at a height that leaves room for a roof, but at two places on the map', () => {
-    expect(crossings.map((c) => `${c.x.toFixed()}, ${c.z.toFixed()}: ${c.up.toFixed(1)} m`).slice(2)).toEqual([]);
+  it('are crossed by tracks in the open at a height that leaves room for a roof', () => {
+    expect(crossings.map((c) => `${c.x.toFixed()}, ${c.z.toFixed()}: ${c.up.toFixed(1)} m`)).toEqual([]);
   });
 
   it('leave room for a train: nothing drawn stands in its way on any track through or over them', () => {

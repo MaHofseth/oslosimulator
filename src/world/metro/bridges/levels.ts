@@ -13,6 +13,7 @@ import { out, type Deck, type Spot3 } from '../../decks';
 import { inside } from '../../index2d';
 import { ground as stovner } from '../../areas/undergrounds/stovner/plan';
 import { meet, OVER_PLACES } from './crossings';
+import { FLYOVERS, type Flyover } from './flyovers';
 import { LEVELS, type Level } from './survey';
 
 /** The floor under the rails, below the ballast that tracks.ts lays; a track's bed to either side of its middle; and no wall nearer it than so much. */
@@ -31,6 +32,13 @@ const DECK = 0.9, EARTH = 0.15;
 const INSET = 12;
 /** Stovner's land begins so many columns in, where that of Aasta Hansteens vei (crossings.ts) goes over into the map's, and its cutting there. */
 const WEST: Readonly<Record<string, number>> = { Stovner: 2 };
+
+/** At a flyover the land lies at the rails, and only the track that dives has a cutting: from its tunnel's mouth to where no other track lies more than SHARE over it and no land more than RISE. A stretch of so many points without either ends it. */
+const SHARE = 0.08, RISE = 0.6, OUT = 5;
+/** A step lower than this to the land beside its floor has no wall there: only what shows between the two is closed. */
+const KERB = 0.4;
+/** There the land lies level with a rail that is out of the cuttings and no more than so many metres off along x and along z, so that every square of 5 m that comes within 2 m of the rails does, and goes over into Kartverket's over BLEND more. */
+const LEVEL = 7.3, BLEND = 3;
 
 type P = { x: number; z: number; y: number };
 const points = (l: readonly number[]): P[] => { const o: P[] = []; for (let i = 0; i + 2 < l.length; i += 3) o.push({ x: l[i], z: l[i + 1], y: l[i + 2] }); return o; };
@@ -61,13 +69,13 @@ function mutual(p: P, n: Beside, run: P[]): boolean {
 /** How far from the lower of two tracks `d` apart the wall between them stands. */
 const wallAt = (d: number): number => Math.max(CLEAR, Math.min(HALF, d - CLEAR));
 
-/** The cutting of one run, and which of its sides have a wall. */
-function cutOf(name: string, run: P[], others: readonly P[][], platforms: readonly number[][]): Cut | undefined {
+/** The cutting of one run, and which of its sides have a wall. `dug` is for a flyover: where it goes on into the tunnel, the track running through its end there, and the bare land. */
+function cutOf(name: string, run: P[], others: readonly P[][], platforms: readonly number[][], dug?: { mouth: P; at: (x: number, z: number) => number }): Cut | undefined {
   if (run.length < 3) return undefined;
   let s = 0;
   const along = run.map((p, k) => (s += k ? Math.hypot(p.x - run[k - 1].x, p.z - run[k - 1].z) : 0));
   if (s < 6) return undefined;
-  const half: [number, number, number][] = [], none: [-1 | 1, number, number][] = [], flush: [-1 | 1, number, number][] = [];
+  const mouth = dug?.mouth, half: [number, number, number][] = [], none: [-1 | 1, number, number][] = [], flush: [-1 | 1, number, number][] = [];
   const mark = (list: [-1 | 1, number, number][], side: -1 | 1, k: number): void => {
     const a = k ? (along[k - 1] + along[k]) / 2 : 0, b = k < run.length - 1 ? (along[k] + along[k + 1]) / 2 : s, last = list.filter((r) => r[0] === side).at(-1);
     if (last && Math.abs(last[2] - a) < 0.01) last[2] = b; else list.push([side, a, b]);
@@ -75,6 +83,12 @@ function cutOf(name: string, run: P[], others: readonly P[][], platforms: readon
   run.forEach((p, k) => {
     const a = run[Math.max(0, k - 1)], b = run[Math.min(run.length - 1, k + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
     const w = ([-1, 1] as const).map((side) => {
+      // At a flyover the tracks beside it lie on the land: a wall to that, no nearer either track than a train needs.
+      if (dug) {
+        const n = beside(p, dx, dz, side, others), o = n ? wallAt(n.d) : HALF;
+        if ((n && n.d < LEVEL + HALF ? n.y - FLOOR : dug.at(p.x - dz * (o + 1) * side, p.z + dx * (o + 1) * side)) - p.y < KERB) mark(none, side, k);
+        return o;
+      }
       // CLEAN2: a track at another height that does not find this one beside it too (mutual) has no floor that meets this one's: a wall.
       // Not at the ends of a run, where a bridge goes on from it.
       const found = beside(p, dx, dz, side, others), n = found && found.d >= APART && k > 1 && k < run.length - 2 && !mutual(p, found, run) ? null : found;
@@ -100,16 +114,17 @@ function cutOf(name: string, run: P[], others: readonly P[][], platforms: readon
     half.push([along[k], w[0], w[1]]);
   });
   const line: Spot3[] = run.map((p) => [p.x, p.z, p.y - FLOOR]);
-  return new Cut({ name, kind: 'plain', line, half, covered: [], inner: 1, clear: 5, meets: true, rail: 'bars', none, flush });
+  return new Cut({ name, kind: 'plain', line, half, covered: [], inner: 1, clear: 5, meets: !mouth, rail: 'bars', none, flush, ...(mouth && { low: (x: number, z: number) => (Math.hypot(x - mouth.x, z - mouth.z) < HALF + 1 ? mouth.y - FLOOR : Infinity) }) });
 }
 
 /** Kartverket's land round the tracks, with the ends of the roads' decks that lie on it (crossings.ts) where the road comes down to them. */
 class Levelled extends Site {
-  constructor(l: Level, heights: readonly number[], cuts: readonly Cut[], private readonly decks: readonly Deck[], private readonly tracks: readonly P[][]) {
+  constructor(l: Level, heights: readonly number[], cuts: readonly Cut[], private readonly decks: readonly Deck[], private readonly tracks: readonly P[][], /** A flyover: the land in its cuttings is what lies beside their walls. */ private readonly over: boolean) {
     super(l.x0, l.z0, l.nx, heights.map((y) => Math.round((y - 100) * 100)).join(' '), cuts); this.uncover(tracks);
   }
-  /** The land as if nothing were dug, but in a cutting its floor, and so for a metre beside it where it has no wall. */
+  /** The land as if nothing were dug, but in a cutting its floor, and so for a metre beside it where it has no wall. Not at a flyover, where the track beside the wall has no floor of its own that the land could reach. */
   override surface(x: number, z: number, coarse: number): number {
+    if (this.over) return this.flat(x, z, coarse);
     for (const c of this.cuts) { const f = c.deck.find(x, z); if (f) return f.y; }
     for (const c of this.cuts) { const f = c.deck.find(x, z, 1); if (f && !c.walled(f.side < 0 ? -1 : 1, f.s)) return f.y; }
     let h = super.surface(x, z, coarse);
@@ -118,12 +133,28 @@ class Levelled extends Site {
     let d = 36, y = -Infinity; for (const t of this.tracks) for (const p of t) { const q = (p.x - x) ** 2 + (p.z - z) ** 2; if (q < d) { d = q; y = p.y; } }
     return y - h > FLOOR && y - h < 1.2 ? y - FLOOR : h;
   }
+  /** The land on the two flat triangles that each square of 5 m is drawn with (Site.fine), so that what closes the edges of a cutting meets it. Not by the edges of the box, where it goes over into the map's. */
+  private flat(x: number, z: number, coarse: number): number {
+    const b = this.box, S = FINE_STEP, X = Math.floor(x / S) * S, Z = Math.floor(z / S) * S, u = (x - X) / S, v = (z - Z) / S, at = (a: number, c: number): number => super.surface(X + a * S, Z + c * S, coarse);
+    if (X < b[0] + 2 * S || Z < b[1] + 2 * S || X > b[2] - 3 * S || Z > b[3] - 3 * S || (!u && !v)) return super.surface(x, z, coarse);
+    return u + v < 1 ? at(0, 0) * (1 - u - v) + at(1, 0) * u + at(0, 1) * v : at(1, 1) * (u + v - 1) + at(0, 1) * (1 - u) + at(1, 0) * (1 - v);
+  }
 }
 
 /** One place: its land and the cuttings of its tracks. */
 export interface LevelPlace { level: Level; site: Site; cuts: readonly Cut[]; rails: readonly P[][]; decks: readonly P[][] }
 
-function levelled(all: Level): LevelPlace {
+/** The part of a track that dives at one end, from there to where it is up at the land and the tracks beside it. `at` is the bare land. */
+function dive(run: P[], others: readonly P[][], at: (x: number, z: number) => number): P[] {
+  const down = run[0].y < run[run.length - 1].y, l = down ? run : [...run].reverse(); let end = 0;
+  for (let k = 0; k < l.length && k - end <= OUT; k++) {
+    const p = l[k], a = l[Math.max(0, k - 1)], b = l[Math.min(l.length - 1, k + 1)], n = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / n, dz = (b.z - a.z) / n;
+    if (([-1, 1] as const).some((side) => { const o = beside(p, dx, dz, side, others); return (o && o.y - p.y > SHARE) || at(p.x - dz * 4 * side, p.z + dx * 4 * side) - p.y > RISE; })) end = k;
+  }
+  const kept = l.slice(0, end + 1); return down ? kept : kept.reverse();
+}
+
+function levelled(all: Level | Flyover): LevelPlace {
   const drop = WEST[all.name] ?? 0, l: Level = { ...all, x0: all.x0 + drop * FINE_STEP, nx: all.nx - drop, ground: all.ground.trim().split(/\s+/).filter((_, k) => k % all.nx >= drop).join(' ') };
   const h = l.ground.trim().split(/\s+/).map((v) => 100 + Number(v) / 100), nx = l.nx, nz = h.length / nx;
   const box = [l.x0, l.z0, l.x0 + (nx - 1) * FINE_STEP, l.z0 + (nz - 1) * FINE_STEP] as const;
@@ -165,7 +196,6 @@ function levelled(all: Level): LevelPlace {
       }
     }
   }
-  const cuts = runs.flatMap((r, i) => cutOf(`${l.name}, track ${i + 1}`, r.rails, open.filter((t) => !t.some((q) => r.rails.includes(q))), platforms) ?? []);
   // The land: under a bridge, nearer its deck than any rails on the ground, below the deck; in a cutting, where it has a wall, as the land
   // beyond the wall lies, so that what is left of it meets the wall's top, and where it has none, at its floor.
   const grid = h.map((y, k) => {
@@ -178,10 +208,24 @@ function levelled(all: Level): LevelPlace {
     const fx = Math.max(0, Math.min(nx - 1.001, (x - box[0]) / FINE_STEP)), fz = Math.max(0, Math.min(nz - 1.001, (z - box[1]) / FINE_STEP)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * nx + i;
     return (grid[k] * (1 - u) + grid[k + 1] * u) * (1 - v) + (grid[k + nx] * (1 - u) + grid[k + nx + 1] * u) * v;
   };
+  const low = 'low' in all ? all.low.map(([x, z]) => runs.find((r) => [r.rails[0], r.rails[r.rails.length - 1]].some((q) => Math.hypot(q.x - x, q.z - z) < 1))) : undefined;
+  const cuts = runs.flatMap((r, i) => {
+    const name = `${l.name}, track ${i + 1}`, others = open.filter((t) => !t.some((q) => r.rails.includes(q)));
+    if (!low) return cutOf(name, r.rails, others, platforms) ?? [];
+    if (!low.includes(r)) return [];
+    const run = dive(r.rails, others, at), [a, b] = [run[0], run[run.length - 1]];
+    return cutOf(name, run, others, platforms, { mouth: a.y < b.y ? a : b, at }) ?? [];
+  });
   const floorAt = (x: number, z: number): number | undefined => { for (const c of cuts) { const f = c.deck.find(x, z); if (f) return f.y; } return undefined; };
+  const up = low ? open.flat().filter((p) => floorAt(p.x, p.z) === undefined) : [];
   const shaped = grid.map((y, k) => {
     const x = box[0] + (k % nx) * FINE_STEP, z = box[1] + Math.floor(k / nx) * FINE_STEP, own = stovner(x, z);
     if (own !== undefined) return own;
+    // At a flyover the land goes on from the floor where a cutting begins, away from the tunnel.
+    if (low) for (const c of cuts) { const f = c.deck.find(x, z), begin = c.deck.at(0).y > c.deck.at(c.deck.length).y ? 0 : c.deck.length; if (f && Math.abs(f.s - begin) < FINE_STEP * Math.SQRT2) return f.y; }
+    let d = LEVEL + BLEND, by: number | undefined; for (const p of up) { const o = Math.max(Math.abs(p.x - x), Math.abs(p.z - z)); if (o < d) { d = o; by = p.y - FLOOR; } }
+    if (by !== undefined && d <= LEVEL) return by;
+    if (by !== undefined) y = by + ((y - by) * (d - LEVEL)) / BLEND;
     for (const c of cuts) {
       const f = c.deck.find(x, z); if (!f) continue;
       const side = f.side < 0 ? -1 : 1;
@@ -192,7 +236,7 @@ function levelled(all: Level): LevelPlace {
     return y;
   });
   const lifted = OVER_PLACES.filter((p) => !p.cut && p.road.deck.line.every(([x, z]) => x > box[0] && x < box[2] && z > box[1] && z < box[3])).map((p) => p.deck);
-  return { level: l, site: new Levelled(l, shaped, cuts, lifted, open), cuts, rails: open, decks };
+  return { level: l, site: new Levelled(l, shaped, cuts, lifted, open, !!low), cuts, rails: open, decks };
 }
 
-export const LEVEL_PLACES: readonly LevelPlace[] = LEVELS.map(levelled);
+export const LEVEL_PLACES: readonly LevelPlace[] = [...LEVELS, ...FLYOVERS].map(levelled);

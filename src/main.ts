@@ -290,7 +290,7 @@ async function main(): Promise<void> {
   function prepare(): void {
     if (!home || loading || !choice) return;
     const { x, z } = where(choice);
-    void world.ready(x, z);
+    world.ready(x, z).catch(failed);
   }
   /** Out from behind the menu, once the first picture is there and nothing is missing from it. */
   async function reveal(): Promise<void> {
@@ -327,8 +327,8 @@ async function main(): Promise<void> {
     hud.begin(service);
     const leaves = fleet.begin(inOslo(new Date()), mode.kind === 'line' ? { ...mode, from: startOf(mode, line!.stops.length) } : undefined, service.timetable);
     if (fleet.planned) service.timetable = fleet.planned;
-    if (leaves !== undefined) hud.notice({ text: `You drive the ${new Date(leaves * 1000).toISOString().slice(11, 16)} departure`, tone: 'info' });
     await reveal();
+    if (leaves !== undefined) hud.notice({ text: `You drive the ${new Date(leaves * 1000).toISOString().slice(11, 16)} departure`, tone: 'info' }); // it fades by itself, so not behind the menu
   }
 
   /** A shift for the fagleder: the van is driven, and a tram nearby drives itself. */
@@ -367,9 +367,9 @@ async function main(): Promise<void> {
   }
   async function start(mode: Mode | CarShift): Promise<void> {
     if (loading) return;
-    loading = true;
+    loading = true; document.getElementById('failed')?.remove();
     menu.busy('Loading the streets…'); // or a second click would start all over again
-    try { await (mode.kind === 'car' ? patrol(mode.from, mode.site) : begin(mode)); } finally { loading = false; menu.busy(); }
+    try { await (mode.kind === 'car' ? patrol(mode.from, mode.site) : begin(mode)); } catch (e) { failed(e); } finally { loading = false; menu.busy(); }
   }
 
   /** The tram while it is off its rails. */
@@ -412,7 +412,7 @@ async function main(): Promise<void> {
     stops.overshoot = 0;
     fleet.makeRoom(service);
     for (const approach of network.splits()) world.setPoints(net.edges[approach.edge][approach.dir === 1 ? 'b' : 'a'], network.exits(approach)[service.path.lie(approach)].edge);
-    await world.ready(to.x, to.z);
+    await world.ready(to.x, to.z).catch(failed);
     await ahead.ready();
   }
   /** Everything round the camera is as it will be, before anybody sees it. */
@@ -730,6 +730,7 @@ async function main(): Promise<void> {
   });
   addEventListener('blur', letGo);
   addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && e.target instanceof Element && e.target.matches('button:focus-visible')) return; // it presses the button that Tab has led to
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
     if (plain) down.add(e.code);
     if (running && plain && (CAMERAS[cam] === 'free' ? FLY : walker ? (ridden() ? DRIVE : STROLL) : driving || loose() ? DRIVE : /^$/).test(e.code)) { held.add(e.code); e.preventDefault(); return; }
@@ -1165,8 +1166,8 @@ async function main(): Promise<void> {
     } else {
       if (tram.s > postAt + 45 || tram.s < postAt - 120) { // the tram has gone by: move up the line
         postAt = Math.min(track.end, tram.s + 60);
-        const p = track.pose(postAt), wall = tubes.lineside(track, tram.s, postAt, (x, z) => world.height(x, z)); // in a tube, under its roof
-        if (wall) { postAt = wall.s; post.set(wall.eye.x, wall.eye.y, wall.eye.z); } else post.set(p.x - p.dz * 4.6, p.y + 2.2, p.z + p.dx * 4.6);
+        const ground = (x: number, z: number) => world.height(x, z), { s, eye } = tubes.lineside(track, tram.s, postAt, ground) ?? Tubes.trackside(track, tram.s, postAt, ground); // in a tube, under its roof
+        postAt = s; post.set(eye.x, eye.y, eye.z);
       }
       camera.position.copy(post);
       const f = track.pose(tram.s - 6);
@@ -1255,7 +1256,7 @@ async function main(): Promise<void> {
     const along = (o: Service, rests = rest(o)) => (o.loose ? [] : alongTrain(o.tram.type.length)).map((part) => { const { edge, dir, s } = o.path.locate(o.tram.s - part * o.tram.type.length); return { link: { edge, dir }, s, rests }; });
     lineSignals.update(camera.position, along(service), () => fleet.runners.flatMap((r) => along(r.service)));
     if (walker ?? (driving ? van : undefined)) areas.crossings.bar(surroundings().ground.walls, walker ?? van!.car);
-    pointSignals.update(camera.position, (approach) => service.pointsState(approach));
+    pointSignals.update(camera.position, service.pointsShown(fleet.runners.map((r) => r.service)));
     world.update(camera.position, dt);
     trams.fly(still ? 0 : dt, (x, z, y) => { const h = world.height(x, z); return h === undefined ? h : support(x, y, z, h); }, (p) => traffic.burst(p));
     trams.update(camera.position, (scene.fog as THREE.Fog).far, fleet.runners, still ? 0 : dt, met());
@@ -1329,12 +1330,13 @@ async function main(): Promise<void> {
     opened: letGo,
     drawn: complete,
     moved: async (to) => {
+      sound.hush();
       look = { yaw: 0, pitch: 0 }; postAt = -Infinity;
       if (CAMERAS[cam] === 'free') view(driving ? 1 : 0);
       paused = leaving = false;
       board(); hands.settle();
       if (driving) {
-        await world.ready(to.x, to.z);
+        await world.ready(to.x, to.z).catch(failed);
         van!.park(to);
         trail.yaw = van!.car.yaw;
         return;
@@ -1357,7 +1359,7 @@ async function main(): Promise<void> {
     if (running && !paused && !travel.open) advance(dt);
     // Under the map nothing shows, and in a pause nothing moves unless the player moves it: the last picture stays up meanwhile.
     if (travel.covers) { sound.passes([], true); return sound.update(service.tram, 0, false, true); }
-    if (paused && stir.still(1000)) return;
+    if (paused && stir.still(1000)) return sound.rest();
     draw(dt);
   });
   goHome();
@@ -1403,7 +1405,8 @@ function precipitation() {
   };
 }
 
-main().catch((e) => {
+function failed(e: unknown): void {
   console.error(e);
-  document.body.insertAdjacentHTML('beforeend', '<p id="failed">Could not load Oslo. Reload to try again.</p>');
-});
+  if (!document.getElementById('failed')) document.body.insertAdjacentHTML('beforeend', '<p id="failed">Could not load Oslo. Reload to try again.</p>');
+}
+main().catch(failed);

@@ -34,7 +34,7 @@ export function westWays(index, geo) {
 
 // Heights are kept once fetched: a later run asks only for ways and land not in the file yet.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { loadOsm, geometry } = await import('./osm.mjs'), { sample, dense } = await import('./heights1m.mjs');
+  const { loadOsm, geometry } = await import('./osm.mjs'), { dense, inParts } = await import('./heights1m.mjs');
   const osm = await loadOsm(), geo = geometry(osm.index), mine = westWays(osm.index, geo), old = existsSync(RAW) ? JSON.parse(readFileSync(RAW, 'utf8')) : { ways: [], land: [] };
   const had = new Map(old.ways.map((w) => [w.id, w]));
   const ways = mine.filter(({ w }) => !had.has(w.id)).map(({ w, p, line }) => ({ id: w.id, line, tunnel: w.tags.tunnel === 'yes', bridge: w.tags.bridge === 'yes', layer: Number(w.tags.layer ?? 0), pts: dense(p, 1) }));
@@ -51,18 +51,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (ok) { seen.add(k); land.push([gx, gz]); }
   }
   console.log(`${along.length} points on ${ways.length} ways, ${land.length} on the land still to fetch`);
-  // In parts of up to 2000, kept as they come, so that a lost connection does not lose the rest.
-  const asks = [...along.map((p) => ['dtm1', p]), ...along.map((p) => ['dom1', p]), ...land.map((p) => ['dtm1', p])], PART = `${RAW}.part`;
-  const got = existsSync(PART) ? JSON.parse(readFileSync(PART, 'utf8')) : [];
-  while (got.length < asks.length) {
-    const k = got.length, kind = asks[k][0];
-    let e = k; while (e < asks.length && e < k + 2000 && asks[e][0] === kind) e++; // one kind a part
-    for (let t = 0; ; t++) {
-      try { got.push(...(await sample(kind, asks.slice(k, e).map((q) => q[1])))); break; } catch (err) { if (t === 5) throw err; console.log(`retrying at ${k}: ${err.message}`); await new Promise((r) => setTimeout(r, 5000)); }
-    }
-    writeFileSync(PART, JSON.stringify(got)); console.log(`${got.length} of ${asks.length}`);
-  }
-  if (got.some((v) => typeof v !== 'number')) throw new Error(`${got.filter((v) => typeof v !== 'number').length} heights missing`);
+  const PART = `${RAW}.part`, got = await inParts([['dtm1', along], ['dom1', along], ['dtm1', land]], PART);
   const r2 = (v) => Math.round(v * 100) / 100, n = along.length;
   let at = 0;
   const out = {

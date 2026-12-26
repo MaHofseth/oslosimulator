@@ -1,7 +1,7 @@
 node_modules
 dist
 .DS_Store
-# Raw map downloads, 75 MB: npm run map:fetch gets them again
+# Raw map downloads, some 300 MB: docs/guide.md says how to get them again, and which three files no tool fetches
 data/raw
 .claude
 # Scratch tests and working notes, for one machine only

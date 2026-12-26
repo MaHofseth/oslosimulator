@@ -1,4 +1,4 @@
-import type { DepotData, EdgeData, Link, StopSite } from '../map';
+import type { DepotData, EdgeData, Link, StopSite, NetworkData } from '../map';
 import type { Network } from './network';
 import { RailPath } from './railpath';
 import { STOP_MARGIN, type Service } from './service';
@@ -218,4 +218,11 @@ export function search<T extends { name: string }>(list: readonly T[], query: st
     return text.startsWith(` ${words[0]}`) ? 0 : words.every((w) => text.includes(` ${w}`)) ? 1 : 2;
   };
   return list.map((item) => ({ item, at: rank(item.name) })).filter((r) => r.at < 9).sort((a, b) => a.at - b.at).map((r) => r.item);
+}
+
+/** The square all the track lies in, and some way round it: how far the map can be moved. */
+export function extent({ edges }: NetworkData, round = 400): [x0: number, z0: number, x1: number, z1: number] {
+  const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { p } of edges) for (let i = 0; i < p.length; i += 2) { box[0] = Math.min(box[0], p[i]); box[1] = Math.min(box[1], p[i + 1]); box[2] = Math.max(box[2], p[i]); box[3] = Math.max(box[3], p[i + 1]); }
+  return [box[0] - round, box[1] - round, box[2] + round, box[3] + round];
 }

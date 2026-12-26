@@ -51,6 +51,8 @@ export class OsloS implements Area {
   private runner?: Runner;
   private work?: Generator<void>;
   private started = false;
+  /** Kept from one try to the next. */
+  private terrain?: Terrain;
   private sight = SIGHT.clear;
   /** Milliseconds of work so far, and the longest piece of it. */
   readonly took = { all: 0, most: 0 };
@@ -98,9 +100,9 @@ export class OsloS implements Area {
 
   private async start(): Promise<void> {
     this.started = true;
-    const terrain = new Terrain(this.net, import.meta.env.BASE_URL);
+    const terrain = this.terrain ??= new Terrain(this.net, import.meta.env.BASE_URL);
     try { await Promise.all(CHUNKS.filter((k) => this.net.chunks.includes(k)).map((k) => terrain.load(k))); } catch { this.started = false; return; } // tried again on the next frame
-    this.work = this.build((x, z) => terrain.drawn(x, z) ?? 4);
+    this.work = this.build((x, z) => terrain.drawn(x, z) ?? 4); this.terrain = undefined;
   }
 
   private *build(land: (x: number, z: number) => number): Generator<void> {

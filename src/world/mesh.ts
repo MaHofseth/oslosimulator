@@ -42,12 +42,16 @@ export interface ChunkResult {
   lamps: Float32Array;
   /** How much of the sky houses and trees hide from the street; none beyond the map. */
   nooks?: Nooks;
+  /** Chunks that failed to load and that this one was made without: it is made anew once they are there. */
+  lacks?: string[];
 }
 export interface PaintResult { kind: 'paint'; id: number; key: string; weather: Weather; texture: ImageBitmap }
 export interface TileResult { kind: 'tile'; id: number; key: string; weather: Weather; ground: Part; texture: ImageBitmap }
 export interface WalksResult { kind: 'walks'; id: number; key: string; walks: Footing }
 export interface Failure { kind: 'error'; id: number; key: string; message: string }
-export type Result = ChunkResult | PaintResult | TileResult | WalksResult | Failure;
+/** The worker could not begin at all, so nothing will ever come. */
+export interface Broken { kind: 'broken'; message: string }
+export type Result = ChunkResult | PaintResult | TileResult | WalksResult | Failure | Broken;
 
 export type RGB = readonly [number, number, number];
 const scratch = new THREE.Color();

@@ -263,4 +263,18 @@ describe('in the open', () => {
     });
     expect(over).toBeGreaterThan(500); expect(under).toBeGreaterThan(over);
   });
+  it('the one beside the line stands on the land or over the train, never in the earth behind a wall or under a bridge', () => {
+    const buried: string[] = [], up = new Set<string>(); let cut = 0;
+    for (const l of net.lines) for (const dir of [0, 1] as const) {
+      const way = wayOf(l.id, dir);
+      for (let s = 60; s + 90 < way.end; s += 12) {
+        if (tubes.lineside(way, s, s + 60, height)) continue;
+        const { s: at, eye } = Tubes.trackside(way, s, s + 60, height), ground = height(eye.x, eye.z), p = way.pose(at);
+        if (Math.hypot(eye.x - p.x, eye.z - p.z) < 2) { cut++; if (eye.y > p.y + 5.5) up.add(`${eye.x.toFixed()},${eye.z.toFixed()} ${(eye.y - p.y).toFixed(1)} m`); }
+        if (ground !== undefined && eye.y < ground + 0.3) buried.push(`${l.id}/${dir} ${eye.x.toFixed()},${eye.z.toFixed()} ${(ground - eye.y).toFixed(1)} m`);
+      }
+    }
+    expect(buried).toEqual([]); expect(cut).toBeGreaterThan(100);
+    expect([...up]).toEqual([]); // over the train, and not on top of the hill, from where it is not seen
+  });
 });

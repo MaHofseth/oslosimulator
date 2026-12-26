@@ -96,7 +96,7 @@ export class Lokka implements Area {
   private async start(): Promise<void> {
     this.started = true; if (!this.mat) this.soon ??= this.sketch(); // once, also if the loading has to be tried again
     const size = this.net.chunkSize, keys = new Set([...SPINES.flat(), ...this.houses.flatMap((q) => q.outline.map(([u, v]) => [u, -v] as const))].map(([x, z]) => `${Math.floor(x / size)}_${Math.floor(z / size)}`));
-    const terrain = new Terrain(this.net, import.meta.env.BASE_URL);
+    const terrain = this.terrain ??= new Terrain(this.net, import.meta.env.BASE_URL);
     try { await Promise.all([...keys].map((k) => terrain.load(k))); await walks.ready(keys); } catch { this.started = false; return; } // tried again on the next frame
     this.work = this.build(terrain);
   }

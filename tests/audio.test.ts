@@ -63,6 +63,11 @@ describe('sound', () => {
     play(3);
     expect(running()).toBe(steady);
   });
+  it('lets the horn go when nobody is in the seat any more', () => {
+    const horn = () => (sound as unknown as { hooter: { gain: { value: number } } }).hooter.gain.value;
+    const own = { tram, inside: true, near: true }, walk = () => { for (let i = 0; i < 60; i++) { ctx.currentTime += 1 / 60; sound.walk(50, 'clear', false, own); } };
+    for (const blow of [() => sound.horn(true), () => { (sound as unknown as { blast: unknown }).blast = { at: ctx.currentTime, held: true, short: false }; }]) { play(0.2); blow(); play(0.5, false, blow); expect(horn()).toBeGreaterThan(0.1); walk(); expect(horn()).toBeLessThan(0.01); play(0.3); expect(horn()).toBeLessThan(0.01); }
+  });
   it('beeps twice a second while doors open, six times while they shut, and then is still', () => {
     const run = (s: number) => struck(() => play(s, false, () => tram.step(1 / 60)));
     expect(run(2)).toBe(0);
@@ -166,6 +171,32 @@ describe('sound', () => {
     const said = ctx.sources.at(-1)!;
     sound.start();
     expect(said.to).toBe(0);
+  });
+  it('stops the clock in a pause also when nothing is drawn any more', () => {
+    play(1); play(1.1, true); // the picture is drawn for a second after the last key
+    expect(ctx.state).toBe('running');
+    for (let i = 0; i < 60; i++) { if (ctx.state === 'running') ctx.currentTime += 1 / 60; sound.rest(); }
+    expect(ctx.state).toBe('suspended');
+    play(0.1); expect(ctx.state).toBe('running');
+    play(1.1, true); play(0.1); for (let i = 0; i < 60; i++) { ctx.currentTime += 1 / 60; sound.rest(); }
+    expect(ctx.state).toBe('running'); // the time is counted anew in each pause
+  });
+  it('silences the assistant in the shop in a pause, and for good when the player is moved', async () => {
+    let answer = (): void => {};
+    const reply = () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) });
+    vi.stubGlobal('fetch', vi.fn(async () => reply()));
+    const foot = (quiet: boolean) => { ctx.currentTime += 1 / 60; sound.walk(50, 'clear', quiet); };
+    foot(false); await sound.say('hei.m4a');
+    const said = ctx.sources.at(-1)!;
+    expect(said.level()).toBeGreaterThan(0.5);
+    foot(true); expect(said.level()).toBe(0);
+    foot(false); expect(said.level()).toBeGreaterThan(0.5);
+    expect(said.to).toBe(Infinity); sound.hush(); expect(said.to).toBe(0);
+    // One that is still on its way is not said either.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((done) => { answer = () => done(reply()); })));
+    const n = ctx.sources.length, late = sound.say('takk.m4a');
+    sound.hush(); answer(); await late;
+    expect(ctx.sources.length).toBe(n);
   });
 });
 

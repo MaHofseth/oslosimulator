@@ -3,7 +3,7 @@
 // model of the bare ground (dtm1) along each track, which has the floor of the real cuttings and the tops of the real banks, and the land
 // beside them is Kartverket's every 10 m. It is asked once, every 2 m along each track in the open and every 10 m within REACH of them, into
 // data/raw/eastmetro-dtm1.json. Heights: Kartverket, hoydedata.no (CC BY 4.0). Fetch from the root: node tools/eastmetro.mjs
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { unlinkSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { ground } from './kept.mjs';
 
@@ -45,7 +45,7 @@ export function eastWays(index, geo) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { loadOsm, geometry } = await import('./osm.mjs'), { sample, dense } = await import('./heights1m.mjs');
+  const { loadOsm, geometry } = await import('./osm.mjs'), { dense, inParts } = await import('./heights1m.mjs');
   const osm = await loadOsm(), geo = geometry(osm.index), ways = eastWays(osm.index, geo).filter((w) => !w.tunnel && !w.bridge);
   const tracks = ways.map((w) => ({ id: w.id, line: dense(w.line, 2) }));
   // The land every 10 m within REACH of the open track.
@@ -54,14 +54,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const near = (x, z) => { for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) for (const p of cells.get(key(x + a * 50, z + b * 50)) ?? []) if (Math.hypot(p[0] - x, p[1] - z) < REACH) return true; return false; };
   const xs = mid.map((p) => p[0]), zs = mid.map((p) => p[1]), land = [];
   for (let z = Math.floor((Math.min(...zs) - REACH) / 10) * 10; z <= Math.max(...zs) + REACH; z += 10) for (let x = Math.floor((Math.min(...xs) - REACH) / 10) * 10; x <= Math.max(...xs) + REACH; x += 10) if (near(x, z)) land.push([x, z]);
-  const all = [...tracks.flatMap((t) => t.line.map(([x, z]) => [x, z])), ...land], PART = `${RAW}.part`, got = existsSync(PART) ? JSON.parse(readFileSync(PART, 'utf8')) : [];
+  const all = [...tracks.flatMap((t) => t.line.map(([x, z]) => [x, z])), ...land], PART = `${RAW}.part`;
   console.log(`${all.length - land.length} points on ${tracks.length} ways, ${land.length} on the land`);
-  // In parts of 2000, kept as they come, so that a lost connection does not lose the rest.
-  for (let k = got.length; k < all.length; k += 2000) {
-    for (let t = 0; ; t++) { try { got.push(...(await sample('dtm1', all.slice(k, k + 2000)))); break; } catch (e) { if (t === 5) throw e; console.log(`retrying at ${k}: ${e.message}`); await new Promise((r) => setTimeout(r, 5000)); } }
-    writeFileSync(PART, JSON.stringify(got)); console.log(`${got.length} of ${all.length}`);
-  }
-  if (got.some((v) => typeof v !== 'number')) throw new Error(`${got.filter((v) => typeof v !== 'number').length} heights missing`);
+  const got = await inParts([['dtm1', all]], PART);
   const r2 = (v) => Math.round(v * 100) / 100;
   let at = 0;
   const out = {

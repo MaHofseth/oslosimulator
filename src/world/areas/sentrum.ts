@@ -66,6 +66,8 @@ export class Sentrum implements Area {
   private weather: Weather = 'clear';
   private work?: Generator<void>;
   private started = false;
+  /** Kept from one try to the next. */
+  private terrain?: Terrain;
   /** Milliseconds of work so far, and the longest piece of it. */
   readonly took = { all: 0, most: 0 };
 
@@ -79,9 +81,9 @@ export class Sentrum implements Area {
 
   private async start(): Promise<void> {
     this.started = true;
-    const size = this.net.chunkSize, keys = new Set(this.lots.flatMap((q) => q.outline.map(([u, v]) => `${Math.floor(u / size)}_${Math.floor(-v / size)}`))), terrain = new Terrain(this.net, import.meta.env.BASE_URL);
+    const size = this.net.chunkSize, keys = new Set(this.lots.flatMap((q) => q.outline.map(([u, v]) => `${Math.floor(u / size)}_${Math.floor(-v / size)}`))), terrain = this.terrain ??= new Terrain(this.net, import.meta.env.BASE_URL);
     try { await Promise.all([...keys].map((k) => terrain.load(k))); } catch { this.started = false; return; } // tried again on the next frame
-    this.work = this.build(terrain);
+    this.work = this.build(terrain); this.terrain = undefined;
   }
 
   private *build(terrain: Terrain): Generator<void> {

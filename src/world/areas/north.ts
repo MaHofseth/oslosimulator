@@ -36,7 +36,7 @@ const outlines = (net: NetworkData): ((id: number, straight?: number) => Plan) =
 /** All that is drawn of one building. Without graphics, so that it can be tested. */
 export function draft(net: NetworkData, y: Height, build: Build, walls: 'buff' | 'plaster' = 'plaster'): { b: Works; steps: Generator<void> } { const b = new Works(walls); return { b, steps: build({ b, y, outline: outlines(net) }) }; }
 
-interface Part { group: THREE.Group; place: (typeof PLACES)[number]; work?: Generator<void>; started: boolean; tops?: THREE.Mesh }
+interface Part { group: THREE.Group; place: (typeof PLACES)[number]; work?: Generator<void>; started: boolean; tops?: THREE.Mesh; /** Kept from one try to the next. */ terrain?: Terrain }
 
 /**
  * What one steers by on the way north from Birkelunden, where the houses of the map are not enough: Marcus Thranes hus, Sandaker senter with the
@@ -76,10 +76,10 @@ export class North implements Area {
 
   private async start(p: Part): Promise<void> {
     p.started = true;
-    const terrain = new Terrain(this.net, import.meta.env.BASE_URL), [x, z, reach] = p.place.at, size = this.net.chunkSize, keys = new Set<string>();
+    const terrain = p.terrain ??= new Terrain(this.net, import.meta.env.BASE_URL), [x, z, reach] = p.place.at, size = this.net.chunkSize, keys = new Set<string>();
     for (const dx of [-reach, 0, reach]) for (const dz of [-reach, 0, reach]) keys.add(`${Math.floor((x + dx) / size)}_${Math.floor((z + dz) / size)}`);
     try { await Promise.all([...keys].map((k) => terrain.load(k))); } catch { p.started = false; return; } // tried again on the next frame
-    p.work = this.build(p, terrain);
+    p.work = this.build(p, terrain); p.terrain = undefined;
   }
 
   private *build(p: Part, terrain: Terrain): Generator<void> {

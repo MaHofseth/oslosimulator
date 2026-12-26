@@ -2,7 +2,8 @@
 // every 50 m, up to 9 m too high, and laid the rails under it at gentler grades than the real line's: the cutting came out 7 to 12 m deep,
 // where the real one is some 4 to 6 m. Kartverket's model of the bare ground (dtm1) has the floor of the cutting along the tracks, and the
 // real ground beside it; it is asked once, every metre along each track, across the cutting every 4 m and over the land every 10 m, into
-// data/raw/roabanen-dtm1.json. Heights: Kartverket, hoydedata.no (CC BY 4.0). Fetch from the root, after the map is built: node tools/roabanen.mjs
+// data/raw/roabanen-dtm1.json. Heights: Kartverket, hoydedata.no (CC BY 4.0). Fetch from the root, after the map is built, all three
+// in this order, as the first writes the file anew: node tools/roabanen.mjs, then node tools/roabanen.mjs dom, then node tools/roabanen.mjs cross
 import { even } from './track.mjs';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -17,20 +18,16 @@ const ACROSS = 20, REACH = 260;
 // With `dom`, the surface with the bridges and buildings on it (dom1) along the tracks and across, added to the same file: over the track
 // that is the road on a bridge, where Kartverket's bare ground has none.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === 'dom') {
-  const { sample } = await import('./heights1m.mjs'), raw = JSON.parse(readFileSync(RAW, 'utf8')), A = raw.across, across = [];
+  const { inParts } = await import('./heights1m.mjs'), raw = JSON.parse(readFileSync(RAW, 'utf8')), A = raw.across, across = [];
   for (let r = 0; r < A.h.length; r++) {
     const k = r * A.every, a = raw.mid[Math.max(0, k - 1)], b = raw.mid[Math.min(raw.mid.length - 1, k + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l;
     for (let o = A.from; o <= -A.from; o++) across.push([raw.mid[k][0] + nx * o, raw.mid[k][1] + nz * o]);
   }
-  const all = [...raw.tracks.flat().map(([x, z]) => [x, z]), ...across], got = [];
-  for (let k = 0; k < all.length; k += 2000) {
-    for (let t = 0; ; t++) { try { got.push(...(await sample('dom1', all.slice(k, k + 2000)))); break; } catch (e) { if (t === 5) throw e; console.log(`retrying at ${k}: ${e.message}`); await new Promise((r) => setTimeout(r, 5000)); } }
-    console.log(`${got.length} of ${all.length}`);
-  }
+  const all = [...raw.tracks.flat().map(([x, z]) => [x, z]), ...across], PART = `${RAW}.dom.part`, got = await inParts([['dom1', all]], PART);
   const r2 = (v) => Math.round(v * 100) / 100, w = 2 * -A.from + 1;
   let at = 0;
   raw.dom = { source: 'Kartverket hoydedata.no dom1 (CC BY 4.0), December 2026', tracks: raw.tracks.map((t) => t.map(() => r2(got[at++]))), across: A.h.map(() => got.slice(at, (at += w)).map(r2)) };
-  writeFileSync(RAW, JSON.stringify(raw));
+  writeFileSync(RAW, JSON.stringify(raw)); if (existsSync(PART)) unlinkSync(PART);
   console.log(`dom1 added to ${RAW}, ${(JSON.stringify(raw).length / 1e6).toFixed(2)} MB`);
 } else if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === 'cross') {
   // With `cross`, where OpenStreetMap's roads and paths cross over the line: on a bridge, or over a short tunnel of the track (Smestad).
@@ -47,7 +44,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href &
   raw.cross = raw.cross.filter(([v]) => v > -5 && v < raw.mid.at(-1)[2]).sort((a, b) => a[0] - b[0]);
   writeFileSync(RAW, JSON.stringify(raw)); console.log(raw.cross.map((c) => c.join(':')).join(' '));
 } else if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { loadOsm, geometry } = await import('./osm.mjs'), { sample, dense } = await import('./heights1m.mjs');
+  const { loadOsm, geometry } = await import('./osm.mjs'), { dense, inParts } = await import('./heights1m.mjs');
   const osm = await loadOsm(), geo = geometry(osm.index), net = JSON.parse(readFileSync('public/map/network.json', 'utf8'));
   const pieces = CUTTING.ways.map((id) => geo.line(osm.index.get(`way/${id}`))), line = pieces.flat().filter((p, i, all) => !i || Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) > 0.01);
   const mid = dense(line, 2), portal = mid.find((p) => Math.hypot(p[0] - pieces[0].at(-1)[0], p[1] - pieces[0].at(-1)[1]) < 1.5)[2];
@@ -72,13 +69,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href &
   const nx = Math.ceil((Math.max(...xs) + REACH - x0) / 10) + 1, nz = Math.ceil((Math.max(...zs) + REACH - z0) / 10) + 1, land = [], coarse = wanted.filter((_, k) => k % 5 === 0);
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = x0 + i * 10, z = z0 + j * 10; if (coarse.some((p) => Math.abs(p[0] - x) < REACH + 10 && Math.abs(p[1] - z) < REACH + 10 && Math.hypot(p[0] - x, p[1] - z) < REACH + 10)) land.push([x, z]); }
   console.log(`${tracks.reduce((n, t) => n + t.length, 0)} points on ${tracks.length} tracks, ${across.length} across, ${land.length} on the land`);
-  // In parts of 2000, kept as they come, so that a lost connection does not lose the rest.
-  const all = [...tracks.flat(), ...across, ...land], PART = `${RAW}.part`, got = existsSync(PART) ? JSON.parse(readFileSync(PART, 'utf8')) : [];
-  for (let k = got.length; k < all.length; k += 2000) {
-    for (let t = 0; ; t++) { try { got.push(...(await sample('dtm1', all.slice(k, k + 2000)))); break; } catch (e) { if (t === 5) throw e; console.log(`retrying at ${k}: ${e.message}`); await new Promise((r) => setTimeout(r, 5000)); } }
-    writeFileSync(PART, JSON.stringify(got)); console.log(`${got.length} of ${all.length}`);
-  }
-  if (got.some((v) => typeof v !== 'number')) throw new Error(`${got.filter((v) => typeof v !== 'number').length} heights missing`);
+  const all = [...tracks.flat(), ...across, ...land], PART = `${RAW}.part`, got = await inParts([['dtm1', all]], PART);
   const r2 = (v) => Math.round(v * 100) / 100;
   let at = 0;
   const out = {
@@ -89,12 +80,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href &
     land: land.map(([x, z], k) => [x, z, r2(got[at + across.length + k])]),
   };
   writeFileSync(RAW, JSON.stringify(out)); unlinkSync(PART);
-  console.log(`written to ${RAW}, ${(JSON.stringify(out).length / 1e6).toFixed(2)} MB`);
+  console.log(`written to ${RAW}, ${(JSON.stringify(out).length / 1e6).toFixed(2)} MB: now run it with dom and with cross`);
 }
 
 export const roaRaw = () => (existsSync(RAW) ? JSON.parse(readFileSync(RAW, 'utf8')) : undefined);
 
-const raw = roaRaw();
 /** How far either way of each metre the floor is opened (the bridges' humps taken out, as Kartverket fills the ground under a deck from its ends), and then averaged (the ballast and ditches). */
 const OPEN = 30, MEAN = 5;
 /** Over the land: the real ground counts fully within this many metres of the line, and fades into the map's over the next FADE. */
@@ -146,8 +136,9 @@ function floors(tracks) {
  * the portal at Volvat (the median of the tracks there), `beside(s)` the real ground just outside the walls, the lower side's, and `land` puts
  * the real ground under the map's heights: undefined where there is no data.
  */
-export function roabanen() {
+export function roabanen(raw = roaRaw()) {
   if (!raw) return undefined;
+  for (const step of ['dom', 'cross']) if (!raw[step]) throw new Error(`${RAW} has no ${step} yet: run node tools/roabanen.mjs ${step}`);
   const locate = frame(raw.mid), clean = floors(raw.tracks), STEP = 2, s0 = raw.mid[0][2], n = Math.ceil((raw.mid.at(-1)[2] - s0) / STEP) + 1;
   // The floor by 2 m along the line: the median of the tracks within 12 m of it.
   const bins = Array.from({ length: n }, () => []);

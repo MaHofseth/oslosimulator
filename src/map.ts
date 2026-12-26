@@ -157,7 +157,7 @@ export interface ChunkData {
     bays?: number[];
   };
   /** w water, g grass or park, f forest, s sports or play, p paved, a a tilled field, m a meadow, e a golf green. */
-  areas: { t: 'w' | 'g' | 'f' | 's' | 'p' | 'a' | 'm' | 'e'; p: number[]; o: number[][] }[];
+  areas: { t: 'w' | 'g' | 'f' | 's' | 'p' | 'a' | 'm' | 'e'; p: number[]; o: number[][]; /** How the slabs of a square lie (see `lie` in src/world/ground.ts), where it is cut at the edge of the chunk and the sides of this piece would say something else. */ l?: number }[];
   /** Sea polygons clipped to the chunk. */
   sea: number[][];
   trees: number[];

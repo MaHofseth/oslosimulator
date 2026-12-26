@@ -8,6 +8,7 @@ import type { NetworkData } from '../src/map';
 import { anyOf, along, board, drive, HOME, metroOf, bothOf, metroLineOf, metroLines, modeOf, nearest, onMetro, pickAny, pickStop, railOf, restore, roam, siteOf, startIndex, startsOf, step, take, tramLines, turn, type Start } from '../src/pick';
 import { festive, nameOf, typeOf, vehicleOf, VEHICLES } from '../src/livery';
 import { farther } from '../src/camera/outside';
+import { Menu } from '../src/menu';
 import { frame } from '../src/showroom';
 import { MX3000, MX6, SL79, SL95 } from '../src/sim/drives';
 import { TRAM } from '../src/sim/tram';
@@ -416,5 +417,24 @@ describe('the Christmas lights', () => {
       }
     }
     for (const s of stickers) { p.copy(s.at(0, 0)); expect(Math.abs(p.x)).toBeLessThan(half + 0.06); expect(p.y).toBeGreaterThan(0.35); expect(p.y).toBeLessThan(1.65); expect(Number.isFinite(p.z)).toBe(true); }
+  });
+});
+
+describe('while a drive loads', () => {
+  /** Only what is needed of the page: a whole menu cannot be made without one. */
+  const closed: string[] = [], dialog = (name: string) => ({ close: () => { closed.push(name); } });
+  const parts = { root: { hidden: false }, form: { inert: false }, list: dialog('controls'), prefs: dialog('settings'), label: () => {} };
+  const menu = Object.assign(Object.create(Menu.prototype), parts) as Menu;
+  it('lets nobody change the settings or go back until it is done', () => {
+    menu.busy('Loading the streets…'); expect(parts.form.inert).toBe(true);
+    menu.busy(); expect(parts.form.inert).toBe(false);
+  });
+  it('closes an open dialog before the menu goes, or the page behind could not be clicked', () => {
+    menu.hide();
+    expect(parts.root.hidden).toBe(true); expect(closed.sort()).toEqual(['controls', 'settings']);
+  });
+  it('is locked as a whole: the settings, the controls and the way back are all in the form', () => {
+    const markup = readFileSync('src/menu.ts', 'utf8'), form = markup.slice(markup.indexOf('<form class="trip"'), markup.indexOf('<dialog class="sheet prefs"'));
+    expect(form).toContain('class="back quiet"'); expect(form).toContain('${tools}');
   });
 });

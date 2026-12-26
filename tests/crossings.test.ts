@@ -89,6 +89,20 @@ describe('level crossings', () => {
     const over = s.when[0].spans.at(-1)!; lights.update(eye, [{ link: over.link, s: (over.from + over.to) / 2, rests: true }]); expect(closed.get('439')).toBe(true); // it stands on the crossing
     lights.update(eye, tram); expect(closed.get('439')).toBe(true); vi.unstubAllGlobals(); closed.clear();
   });
+  it('has main signals beside it that show stop for any tram in their block, not the player\'s only', () => {
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => ({}), set: () => true }) }) });
+    const lights = new LineSignals(new Network(net)), { round } = lights as unknown as { round: THREE.InstancedMesh }, m = new THREE.Matrix4(), c = new THREE.Color();
+    /** The colour lit at a signal. */
+    const lit = (s: { x: number; z: number }): string | undefined => { for (let i = 0; i < round.count; i++) { round.getMatrixAt(i, m); if (Math.hypot(m.elements[12] - s.x, m.elements[14] - s.z) < 0.5) { round.getColorAt(i, c); return `#${c.getHexString()}`; } } return undefined; };
+    const main = lights.signals.filter((s) => s.letter !== 'P'); expect(main.map((s) => s.letter).sort().join('')).toBe('SSSSSV');
+    for (const s of main) {
+      const [span] = s.when[0].spans, other = [{ link: span.link, s: (span.from + span.to) / 2 }], eye = new THREE.Vector3(s.x, 5, s.z), show = (mine: typeof other, others: typeof other) => { for (let i = 0; i < 30; i++) lights.update(eye, mine, () => others); return lit(s); };
+      const free = show([], []), taken = show(other, []);
+      expect(taken, s.name).not.toBe(free); if (s.letter === 'S') expect(taken, s.name).toBe('#ff2a1c');
+      expect(show([], other), s.name).toBe(taken); expect(show([], []), s.name).toBe(free);
+    }
+    vi.unstubAllGlobals(); closed.clear();
+  });
   it('is in the way of the van and of people on foot while it is down, but never of a tram, nor of whoever stands between the arms', () => {
     const c = new Crossings(net), walls = new Walls(), i = CROSSINGS.findIndex((q) => q.of[0] === '439'), q = CROSSINGS[i], l = Math.hypot(q.dx, q.dz), eye = new THREE.Vector3(q.x, 5, q.z);
     const g = c.gates.find((o) => o.crossing === i && !o.out)!, before = { x: g.x - g.dx * 3 + g.dz * g.side, z: g.z - g.dz * 3 - g.dx * g.side }, after = { x: g.x + g.dx * 0.6 + g.dz * g.side, z: g.z + g.dz * 0.6 - g.dx * g.side };

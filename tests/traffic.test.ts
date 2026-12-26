@@ -7,7 +7,7 @@ import { Network } from '../src/sim/network';
 import { Service } from '../src/sim/service';
 import { TRAM } from '../src/sim/tram';
 import { Traffic } from '../src/world/traffic';
-import type { Street, TramView } from '../src/world/traffic/drivers';
+import { Drivers, type Street, type TramView, type VanView } from '../src/world/traffic/drivers';
 
 const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8')), network = new Network(net);
 const streets = new Map<string, Street[]>(net.chunks.map((k) => [k, (JSON.parse(readFileSync(`public/map/chunks/${k}.json`, 'utf8')) as ChunkData).roads.filter(driven)]));
@@ -40,6 +40,60 @@ function trip(line: string, seconds: number, busy: boolean) {
 }
 
 describe('traffic', () => {
+  /** Cars on streets of our own, with nobody else about. */
+  const only = (streets: { w: number; p: number[] }[]) => {
+    const drivers = new Drivers({ streets: () => streets, height: () => 0, blocked: () => false, barriers: [], tracks: [] } as never, () => 0.5), away: TramView = { body: [{ x: 9999, y: 0, z: 9999 }], ahead: [], dx: 1, dz: 0, v: 0 };
+    (drivers as unknown as { populate(): void }).populate = () => {};
+    const add = (street: { w: number; p: number[] }, t: number, dir: 1 | -1 = 1, v = 8) => {
+      const [ax, az, bx, bz] = street.p, l = Math.hypot(bx - ax, bz - az), hx = ((bx - ax) / l) * dir, hz = ((bz - az) / l) * dir, x = (dir === 1 ? ax : bx) + hx * t - hz * 1.75, z = (dir === 1 ? az : bz) + hz * t + hx * 1.75;
+      drivers.movers.push({ kind: 'car', color: 0.5, x, y: 0, z, yaw: Math.atan2(-hx, -hz), pitch: 0, roll: 0, street, seg: 0, t, dir, side: 1.75, ex: 0, ez: 0, rx: x - hx * 2.6, rz: z - hz * 2.6, hx, hz, v, cruise: 9, careful: false, stuck: 0, rolled: 0 } as never);
+      return drivers.movers.at(-1)!;
+    };
+    return { drivers, away, add };
+  };
+  it('goes round a van that stands in its lane, one after another, and not into those that come the other way', () => {
+    for (const z of [1.2, 1.75, 2.3]) {
+    const street = { w: 7, p: [0, 0, 600, 0] }, { drivers, away, add } = only([street]), van = { x: 150, y: 0, z, dx: 1, dz: 0, vx: 0, vz: 0, shove: () => 0, beacon: false } as unknown as VanView;
+    drivers.step(1 / 60, van, away, van);
+    const cars = [add(street, 110), add(street, 96), add(street, 82)], other = add(street, 380, -1, 5), past: number[] = []; let close = 9, met = 99, apart = 99;
+    for (let t = 0; t < 90; t += 1 / 60) {
+      drivers.step(1 / 60, van, away, van);
+      cars.forEach((c, i) => {
+        if (c.x > 156 && past[i] === undefined) past[i] = t;
+        for (const a of [-1.4, 0, 1.4]) for (const b of [-1.9, 0, 1.9]) close = Math.min(close, Math.hypot(c.x + a * c.hx - van.x - b, c.z + a * c.hz - van.z) - 1.8);
+        if (drivers.movers.includes(other)) met = Math.min(met, Math.hypot(c.x - other.x, c.z - other.z));
+        for (const o of cars) if (o !== c && o.hx * c.hx + o.hz * c.hz > 0) apart = Math.min(apart, Math.hypot(c.x - o.x, c.z - o.z));
+      });
+    }
+    expect(past.length).toBe(3); expect(past[0]).toBeLessThan(35); expect(past[2]).toBeLessThan(80);
+    expect(close).toBeGreaterThan(0.2); // metres between the two
+    expect(met).toBeGreaterThan(2.5); expect(apart).toBeGreaterThan(4.5);
+    }
+  });
+  it('comes out of a jam where two hold each other up, but does not drive into a queue', () => {
+    const a = { w: 7, p: [0, 0, 300, 0] }, b = { w: 7, p: [0, 5, 300, 0.1] }, { drivers, away, add } = only([a, b]), eye = { x: 100, y: 0, z: 0 };
+    drivers.step(1 / 60, eye, away);
+    const two = [add(a, 100, 1, 0), add(b, 100, 1, 0)];
+    two[0].by = two[1]; two[1].by = two[0]; for (const c of two) c.stuck = 8;
+    two[1].x = two[0].x + 4; two[0].z = two[1].z; // side by side, each in the other's way
+    for (let t = 0; t < 30; t += 1 / 60) drivers.step(1 / 60, eye, away);
+    expect(Math.max(...two.map((c) => c.x))).toBeGreaterThan(130);
+    // Behind one that waits for somebody on foot they wait as long as it takes.
+    const q = only([a]), first = q.add(a, 60), rest = [q.add(a, 48), q.add(a, 36)]; q.drivers.walker = { x: 90, y: 0, z: 1.75 }; q.drivers.step(1 / 60, eye, q.away); q.drivers.movers.push(...[first, ...rest].filter((c) => !q.drivers.movers.includes(c)));
+    for (let t = 0; t < 60; t += 1 / 60) q.drivers.step(1 / 60, eye, q.away);
+    expect(first.x).toBeLessThan(88); expect(first.x - rest[0].x).toBeGreaterThan(4.5); expect(rest[0].x - rest[1].x).toBeGreaterThan(4.5);
+  });
+  it('stops for the rear of a long train whose front is on another level', () => {
+    // Up a slope across the street: the front is 7 m above it, or below, by the time the last car stands there.
+    for (const up of [7, -7]) for (const [there, near] of [[0, true], [20, false]] as const) {
+      const { drivers, add } = only([{ w: 7, p: [0, 0, 300, 0] }]), train: TramView = { body: Array.from({ length: 73 }, (_, i) => ({ x: 150, y: there + up * (1 - Math.min(1, i / 50)), z: -90 + i * 1.5 })), ahead: [], dx: 0, dz: -1, v: 0 }, eye = { x: 120, y: 0, z: 0 };
+      drivers.step(1 / 60, eye, train);
+      const car = add({ w: 7, p: [0, 0, 300, 0] }, 90); let far = 0;
+      for (let t = 0; t < 15; t += 1 / 60) { drivers.step(1 / 60, eye, train); if (drivers.movers.includes(car)) far = Math.max(far, car.x); }
+      expect(drivers.movers).toContain(car); // it was not hit
+      if (near) { expect(far).toBeLessThan(147); expect(far).toBeGreaterThan(130); } else expect(far).toBeGreaterThan(160);
+    }
+  });
   it('lets a rider down gently', () => {
     const { drivers } = new Traffic(net, { height: () => 0, streets: () => [] });
     const spot = { x: 5000, y: 0, z: 5000 }, tram: TramView = { body: [spot], ahead: [], dx: 1, dz: 0, v: 10 };

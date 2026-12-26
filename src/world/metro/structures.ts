@@ -39,28 +39,28 @@ const PAIR = 9;
 /** A storey, and the width of a bay of windows, as buildings.ts has them. */
 const STOREY = 3.3, BAY = 3.1;
 
-const CONCRETE = rgb('#9b978f'), COPING = rgb('#b6b3ab'), DARK = rgb('#77746e'), GLASS = rgb('#3d4a52'), ROOF = rgb('#5a5653'), SOFFIT = rgb('#6f6c67');
+const CONCRETE = rgb('#9b978f'), COPING = rgb('#b6b3ab'), DARK = rgb('#77746e'), GLASS = rgb('#3d4a52'), ROOF = rgb('#5a5653'), SOFFIT = rgb('#6f6c67'), FILL = rgb('#5f564d');
 /** Wall colours as buildings.ts picks them, so that a house keeps the colour it had. */
 const HOMES = ['#d9c7a3', '#e3d6b8', '#cfae84', '#c98f6b', '#b87a5c', '#d8cdbd', '#c5b59c', '#e0c48f', '#a9604a', '#cbb9b0', '#b9b4a6', '#dcb9a0'];
 const OFFICES = ['#b9b6b0', '#c9c7c2', '#9fa3a6', '#a67a63', '#d4d0c8', '#8f9599'];
 const VILLAS = ['#eceae4', '#e6e2d8', '#f0ede6', '#d9b968', '#e2cf9a', '#8c3f33', '#9d4a3a', '#7d8a86', '#c9c3b4', '#b9a27c', '#5f6f66', '#dfdcd3'];
 
 /** The end of a bridge, or of the two side by side: where the deck begins, the way into the span, how far it reaches to either side of (x, z), and the rails. */
-export interface Abutment { x: number; z: number; y: number; dx: number; dz: number; left: number; right: number; edges: number[]; /** Whether it has a wing wall on its left and right (both). */ wings?: [boolean, boolean] }
+export interface Abutment { x: number; z: number; y: number; dx: number; dz: number; left: number; right: number; edges: number[]; /** Metres its rails climb a metre towards the span. */ climb: number; /** Whether it has a wing wall on its left and right (both). */ wings?: [boolean, boolean] }
 
 /** A track sample of the metro: where, which way, how high its rails, and whether in a tunnel. */
 interface Sample { x: number; z: number; y: number; dx: number; dz: number; tunnel: boolean }
 
 /** The ends of the metro's bridges that meet track on the ground, those of two tracks side by side taken together. The scenery's own (Forskningsparken) are left to it. */
 export function abutments(net: Pick<NetworkData, 'edges'> & Partial<Pick<NetworkData, 'stops'>>): Abutment[] {
-  const ends: { x: number; z: number; y: number; dx: number; dz: number; edge: number }[] = [];
+  const ends: { x: number; z: number; y: number; dx: number; dz: number; climb: number; edge: number }[] = [];
   net.edges.forEach((e, edge) => {
     if (!e.third || !e.bridge || e.own) return;
     const n = e.y.length - 1;
     for (const [end, k, o] of [['a', 0, 1], ['b', n, n - 1]] as const) {
       if (e.next[end].some((l) => net.edges[l.edge].bridge)) continue; // the bridge goes on
       const dx = e.p[o * 2] - e.p[k * 2], dz = e.p[o * 2 + 1] - e.p[k * 2 + 1], l = Math.hypot(dx, dz) || 1;
-      ends.push({ x: e.p[k * 2], z: e.p[k * 2 + 1], y: e.y[k], dx: dx / l, dz: dz / l, edge });
+      ends.push({ x: e.p[k * 2], z: e.p[k * 2 + 1], y: e.y[k], dx: dx / l, dz: dz / l, climb: (e.y[o] - e.y[k]) / l, edge });
     }
   });
   const out: Abutment[] = [], used = new Set<number>(), track: { x: number; z: number; edge: number }[] = [];
@@ -73,7 +73,7 @@ export function abutments(net: Pick<NetworkData, 'edges'> & Partial<Pick<Network
     // Across the first, to its right: where each lies, and along it, where the deck begins.
     const across = group.map((q) => (q.x - a.x) * -a.dz + (q.z - a.z) * a.dx), along = group.map((q) => (q.x - a.x) * a.dx + (q.z - a.z) * a.dz);
     const lo = Math.min(...across), hi = Math.max(...across), mid = (lo + hi) / 2, back = Math.max(...along); // under both decks
-    const b: Abutment = { x: a.x - a.dz * mid + a.dx * back, z: a.z + a.dx * mid + a.dz * back, y: Math.max(...group.map((q) => q.y)), dx: a.dx, dz: a.dz, left: (hi - lo) / 2 + SIDE, right: (hi - lo) / 2 + SIDE, edges: group.map((q) => q.edge) };
+    const b: Abutment = { x: a.x - a.dz * mid + a.dx * back, z: a.z + a.dx * mid + a.dz * back, y: Math.max(...group.map((q) => q.y)), dx: a.dx, dz: a.dz, left: (hi - lo) / 2 + SIDE, right: (hi - lo) / 2 + SIDE, edges: group.map((q) => q.edge), climb: a.climb };
     // No nearer another track beside it, where it runs under the deck or close by below it (at Frøen), than a train needs.
     for (const s of track) {
       if (b.edges.includes(s.edge) || Math.abs(s.x - b.x) > 14 || Math.abs(s.z - b.z) > 14) continue;
@@ -160,6 +160,13 @@ export function drawAbutment(to: Works, b: Abutment, ground: (x: number, z: numb
     const s0 = -b.left + ((b.left + b.right) * i) / n, s1 = -b.left + ((b.left + b.right) * (i + 1)) / n;
     const y0 = Math.min(top, land(s0, 0.3) - 0.5), y1 = Math.min(top, land(s1, 0.3) - 0.5);
     face(to.stone, at(s0, 0, y0), at(s1, 0, y1), at(s1, 0, top), at(s0, 0, top), CONCRETE, front);
+  }
+  // Behind it the bed goes on over the land. Where that has fallen away already, as the 10 m grid has it at Bryn, it is filled up to just under the ballast.
+  const bed = (along: number): number => b.y + b.climb * along - 0.3;
+  for (let i = 0; i < n * 2; i++) for (let a = 0; a > -WING; a--) {
+    const s0 = -b.left + ((b.left + b.right) * i) / (n * 2), s1 = -b.left + ((b.left + b.right) * (i + 1)) / (n * 2);
+    if (![s0, s1].some((s) => [a, a - 1].some((q) => land(s, q) < bed(q) - 0.1))) continue;
+    face(to.stone, at(s0, a, bed(a)), at(s1, a, bed(a)), at(s1, a - 1, bed(a - 1)), at(s0, a - 1, bed(a - 1)), FILL, [0, 1, 0]);
   }
   for (const side of [-1, 1] as const) {
     if (b.wings && !b.wings[side < 0 ? 0 : 1]) continue;
@@ -314,10 +321,13 @@ export class MetroStructures implements Area {
   private async make(s: Site): Promise<void> {
     s.making = true;
     const size = this.net.chunkSize, keys = new Set<string>();
-    for (const a of [-1, 1]) for (const b of [-1, 1]) keys.add(`${Math.floor((s.x + a * (s.r + 15)) / size)}_${Math.floor((s.z + b * (s.r + 15)) / size)}`);
+    // All that its square touches: a wide one may have its corners in the chunks around its own.
+    const at = (v: number, side: number): number => Math.floor((v + side * (s.r + 15)) / size);
+    for (let i = at(s.x, -1); i <= at(s.x, 1); i++) for (let j = at(s.z, -1); j <= at(s.z, 1); j++) keys.add(`${i}_${j}`);
     try { await Promise.all([...keys].map((k) => this.terrain.load(k))); } catch { s.making = false; return; } // tried again on the next frame
-    const to = new Works(Math.round(s.x), Math.round(s.z)), inner = new Mesher(to.x0, to.z0);
-    s.draw(to, (x, z) => land(x, z, this.terrain.drawn(x, z) ?? 0), inner);
+    const to = new Works(Math.round(s.x), Math.round(s.z)), inner = new Mesher(to.x0, to.z0); let bare: string | undefined;
+    s.draw(to, (x, z) => { const y = this.terrain.drawn(x, z); if (y === undefined) bare ??= `${Math.round(x)}, ${Math.round(z)}`; return land(x, z, y ?? 0); }, inner);
+    if (bare) console.warn(`Metro structure at ${to.x0}, ${to.z0}: no land known at ${bare}`);
     const g = new THREE.Group(), meshes = this.look.meshes(to), stone = meshes.find((m) => m.material === this.look.mats.stone), dark = inner.part();
     if (meshes.length) g.add(...meshes); // a site may have nothing to show
     if (dark) { const m = new THREE.Mesh(geometry(dark), this.inside); m.position.set(to.x0, 0, to.z0); m.receiveShadow = true; m.updateMatrix(); m.matrixAutoUpdate = false; g.add(m); }

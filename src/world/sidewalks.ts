@@ -5,7 +5,7 @@
  */
 import type { NetworkData } from '../map';
 import { bare, sill } from './sidewalks/places';
-import { FALL, type Strip } from './sidewalks/walks';
+import { FALL, OVER, type Strip } from './sidewalks/walks';
 import { plainOf } from './plain';
 import type { Platform, Tracks as Rails } from './stops/layout';
 import { carried } from './decks';
@@ -33,7 +33,7 @@ interface Sample { x: number; z: number; nx: number; nz: number; s: number; r0: 
 type Seg = [ax: number, az: number, bx: number, bz: number, ...rest: number[]];
 interface Crossing { s: number; half: number; drive: boolean }
 /** What the painter needs: ground that turns into street, and the line of the kerb with how raised it is. */
-export interface Laid { /** Places between two streets so close to each other that asphalt goes on from one to the other. */ seams: [number, number][]; strips: Strip[]; street: number[][]; kerbs: number[][]; /** Zebra crossings, from kerb to kerb. */ zebra: number[][] }
+export interface Laid { /** Places between two streets so close to each other that asphalt goes on from one to the other. */ seams: [number, number][]; strips: Strip[]; street: number[][]; kerbs: number[][]; /** Pieces of the neighbours' strips by the border, which may reach over it. */ over: Strip[]; /** Zebra crossings, from kerb to kerb. */ zebra: number[][] }
 
 /** Line segments by the squares they run through. */
 class Net {
@@ -187,7 +187,7 @@ export function plots(net: NetworkData, platforms: readonly Pick<Platform, 'runs
 }
 
 export function sidewalks(key: string, t: Town): Laid {
-  const [ci, cj] = key.split('_').map(Number), { size } = t, x0 = ci * size, z0 = cj * size, streets: Seg[] = [], ways: Seg[] = [], walls: Seg[] = [], out: Laid = { seams: [], strips: [], street: [], kerbs: [], zebra: [] };
+  const [ci, cj] = key.split('_').map(Number), { size } = t, x0 = ci * size, z0 = cj * size, streets: Seg[] = [], ways: Seg[] = [], walls: Seg[] = [], out: Laid = { seams: [], strips: [], street: [], kerbs: [], over: [], zebra: [] };
   const close = (ax: number, az: number, bx: number, bz: number, by = HALO): boolean => Math.max(ax, bx) > x0 - by && Math.min(ax, bx) < x0 + size + by && Math.max(az, bz) > z0 - by && Math.min(az, bz) < z0 + size + by;
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     const c = t.cells.get(`${ci + a}_${cj + b}`);
@@ -472,6 +472,7 @@ export function sidewalks(key: string, t: Town): Laid {
           if (q && (p.r0 > 0.05 || q.r0 > 0.05 || q.tip) && close(p.x, p.z, q.x, q.z, 10)) out.street.push([p.x, p.z, ...(q.tip ?? []), q.x, q.z, q.x + q.nx * q.r0, q.z + q.nz * q.r0, p.x + p.nx * p.r0, p.z + p.nz * p.r0]);
           const here = q && mine((p.x + q.x) / 2, (p.z + q.z) / 2);
           if (here) { if (!run) { run = { p: [], from: k === 0 && !shut, to: false }; push(run, p); } push(run, q); if (k === all.length - 2) run.to = !shut; }
+          if (q && !here && close(p.x, p.z, q.x, q.z, OVER)) { const piece: Strip = { p: [], from: k === 0 && !shut, to: k === all.length - 2 && !shut }; push(piece, p); push(piece, q); out.over.push(piece); }
           if (run && (!here || k === all.length - 2)) { out.strips.push(run); run = undefined; }
         }
         if (paint.length) out.kerbs.push(paint);

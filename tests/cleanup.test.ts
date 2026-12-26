@@ -59,4 +59,18 @@ describe('what was built', () => {
     }
     expect(platforms.filter((p) => p.metro && fenced(p)).map((p) => p.site.name)).toEqual([]);
   });
+  it('leaves no gap between the blade of a set of points and the rail it leads to', () => {
+    const tracks = new Tracks(net) as unknown as { bladed: Map<number, unknown>; step: number[]; rail(out: unknown, r: { edge: number; from: number; to: number }): void; ribbon(out: unknown, poses: { x: number; z: number }[]): void; pose(edge: number, s: number, dir: 1 | -1): { x: number; z: number } };
+    const gaps: string[] = []; let ends = 0, drawn: { x: number; z: number }[][] = [];
+    tracks.ribbon = (_, poses) => { drawn.push(poses); };
+    for (const [edge, cut] of tracks.bladed as Map<number, { a: boolean[]; b: boolean[] }>) {
+      const e = net.edges[edge], n = e.y.length - 1; drawn = []; tracks.rail(undefined, { edge, from: 0, to: n });
+      for (const [k, dir] of [['a', 1], ['b', -1]] as const) if (cut[k].some(Boolean)) {
+        ends++;
+        const start = tracks.pose(edge, dir === 1 ? 0 : e.length, dir), first = Math.max(...drawn.map((d) => { const p = dir === 1 ? d[0] : d[d.length - 1]; return Math.hypot(p.x - start.x, p.z - start.z); }));
+        if (drawn.length === 2 && first > 7.01) gaps.push(`edge ${edge} ${k}: ${first.toFixed(2)}`);
+      }
+    }
+    expect(gaps).toEqual([]); expect(ends).toBeGreaterThan(300);
+  });
 });

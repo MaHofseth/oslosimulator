@@ -561,4 +561,14 @@ describe('super boost', () => {
     for (let i = 0; i < 60; i++) service.step(1 / 60);
     expect(service.speeding).toBeGreaterThan(0.5);
   });
+  it.each([1, 3])('counts speed again once the driver keeps it with notch %i', (notch) => {
+    const service = shift(), { tram } = service;
+    tram.setNotch(0); tram.boost = true;
+    until(service, () => tram.kmh > 65);
+    expect(service.speeding).toBe(0);
+    tram.boost = false; tram.setNotch(notch);
+    for (let i = 0; i < 240; i++) service.step(1 / 60);
+    expect(tram.kmh).toBeGreaterThan(service.limit + 4);
+    expect(service.speeding).toBeGreaterThan(3.5); expect(service.score).toBeLessThan(0);
+  });
 });

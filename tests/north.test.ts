@@ -88,7 +88,7 @@ it('puts chimneys only where there is a ridge to carry them', () => {
   expect(loose).toEqual([]); expect(n).toBeGreaterThan(40);
 });
 
-// The tiles load only near the player, so the whole map may grow with the metro and the city (the user raised it from 13 MB);
+// The tiles load only near the player, so the whole map may grow with the metro and the city;
 // network.json is fetched before the game starts, so it has a tighter limit of its own.
 it('keeps the whole map under 48 MB', () => {
   const sum = (d: URL): number => readdirSync(d, { withFileTypes: true }).reduce((s, f) => s + (f.isDirectory() ? sum(new URL(`${f.name}/`, d)) : statSync(new URL(f.name, d)).size), 0); expect(sum(dir)).toBeLessThan(48e6);

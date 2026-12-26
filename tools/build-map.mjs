@@ -5,7 +5,8 @@ import { area, geometry, inside, loadOsm } from './osm.mjs';
 import { ahead, buildChains, buildGraph, smoothHeights, smoothPlan } from './track.mjs';
 import { DEPOT_WAYS, JAR, SIDINGS, TRAMLINE, addLimits, buildDepots, buildSignals, buildStops, depotSites } from './railway.mjs';
 import { CUTTING, beneath, beside, bridgesOver, cutting, grades, joinUp, metroDirections, metroStops, metroWays, ownRanges, platformLines, roadland, scenery } from './metro.mjs';
-import { copyFileSync, existsSync, readFileSync } from 'node:fs'; // BUILDCACHE: copyFileSync, existsSync
+import { copyFileSync, existsSync, readFileSync, statSync } from 'node:fs'; // BUILDCACHE: copyFileSync, existsSync, statSync
+import { missing } from './files.mjs';
 import { AREAS, PLACES, rows } from './places.mjs';
 import { underBridges } from './underbridge.mjs';
 import { roadHeights } from './roadheights.mjs';
@@ -45,7 +46,18 @@ const save = async (file, data) => { // readers never see half a file
   return text.length;
 };
 // BUILDCACHE: --out <dir> (or MAP_OUT) writes the map there instead of public/map, to build and test it privately (MAP_DIR=<dir> for the tests).
-const OUT = (process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : process.env.MAP_OUT) || 'public/map';
+// --partial builds with what there is of data/raw, for the first map that some of the rest is measured on.
+let out = process.env.MAP_OUT, partial = false;
+for (let i = 2; i < process.argv.length; i++) {
+  if (process.argv[i] === '--partial') partial = true;
+  else if (process.argv[i] === '--out' && process.argv[i + 1] && !process.argv[i + 1].startsWith('--')) out = process.argv[++i];
+  else { console.error(`${process.argv[i]}: usage: node tools/build-map.mjs [--out <folder>] [--partial]    (npm run map:build -- --out <folder>)`); process.exit(2); }
+}
+const OUT = out || 'public/map', lacking = missing();
+if (lacking.length) {
+  console.error(`Not on disk, and the map is worse without:\n  ${lacking.join('\n  ')}`);
+  if (!partial) { console.error('Nothing is built. --partial builds without them.'); process.exit(1); }
+}
 
 // Round Røabanen from the portal at Volvat to Hovseter the land and the rails are Kartverket's (tools/roabanen.mjs).
 const roa = roabanen(), roaland = roa ? roa.land : (h) => h;
@@ -67,14 +79,14 @@ const stray = osm.index.get('way/539864795'); if (stray) stray.nodes = stray.nod
 
 // Where the OSM route relations (March 2026) no longer match the service. A fresh fetch keeps these.
 const CORRECTIONS = [
-  // Lines 17 and 18 end at Gaustadalléen (per the user, December 2026); the relations say Rikshospitalet but stop at Universitetet Blindern.
+  // Lines 17 and 18 end at Gaustadalléen (December 2026); the relations say Rikshospitalet but stop at Universitetet Blindern.
   { routes: [3259479, 1071153], to: 'Gaustadalléen', ways: [988746157, 988746155], stops: [1334088009, 739929954] },
   { routes: [2921904, 2921903], from: 'Gaustadalléen', ways: [988746154, 988746156], stops: [1334087987, 450943347] },
-  // Line 13 goes on by Øraker and Jar to Bekkestua, as it did until 2024 (per the user, December 2026); the relations turn in the loop at
+  // Line 13 goes on by Øraker and Jar to Bekkestua, as it did until 2024 (December 2026); the relations turn in the loop at
   // Lilleaker, which is now tagged disused. Its ways beyond Øraker are found once the metro's track is joined (tools/bekkestua.mjs).
   { routes: [TRAMLINE.out], to: 'Bekkestua', ways: [988450215, 237581816, 1577653346], stops: [1256054289, ...TRAMLINE.stops.out] },
   { routes: [TRAMLINE.home], from: 'Bekkestua', drop: [988450216, 136441883], ways: [67829520, 988450214], stops: [...TRAMLINE.stops.home, 262560129] },
-  // Jomfrubråten is served towards the city only (per the user, December 2026); the relations leave it out.
+  // Jomfrubråten is served towards the city only (December 2026); the relations leave it out.
   { routes: [3449391, 1071169], stops: [1242392676], after: 'Sportsplassen' },
 ];
 osm.routes = osm.routes.map((route) => CORRECTIONS.filter((c) => c.routes.includes(route.id)).reduce((r, fix) => {
@@ -342,7 +354,8 @@ for (const s of stops) {
   land.learn(moreHeights(H), (x, z) => spots.has(`${Math.floor(x / 50)}_${Math.floor(z / 50)}`));
 }
 const city = cityChunks(), all = withTiles(osm), wide = new Map(ways); { const g = geometry(all.index); for (const [id, w] of roadways({ index: all.index, geo: g })) if (!wide.has(id)) wide.set(id, w); }
-const world = buildWorld({ roadHeights: roadHeights(), osm: all, geo: geometry(all.index), city, more: newChunks(), edges, heights: lialand(bogland(heights)), ways: wide, low, skip: new Set([...DEPOT_WAYS, ...PARTS, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }], houses: landmarks.map(({ shape }) => shape.outer) });
+const surveyed = roadHeights(), world = buildWorld({ roadHeights: surveyed, osm: all, geo: geometry(all.index), city, more: newChunks(), edges, heights: lialand(bogland(heights)), ways: wide, low, skip: new Set([...DEPOT_WAYS, ...PARTS, ...LANDMARKS.map((l) => l.relation ?? l.way)]), yards: sites.flatMap((d) => (d.ring ? [d.ring] : [])), cellars: [{ y: 12.6, ring: shopFloor }], houses: landmarks.map(({ shape }) => shape.outer) });
+if (surveyed?.unknown.size) log(`${surveyed.unknown.size} roads lie on the coarse land, as their heights are not known or their length has changed (ways ${[...surveyed.unknown].slice(0, 8).join(', ')}${surveyed.unknown.size > 8 ? ' ...' : ''}): build with ROAD_LINES=lines.json, then node tools/roadheights.mjs lines.json`);
 log(`the ground round the bridges in the town away from the lines: ${bridgeland(world.chunks, world.chunkSize)} points`); // CITY
 gardens(world.chunks, world.chunkSize);
 westgardens(world.chunks, world.chunkSize);
@@ -392,7 +405,7 @@ const size = await save(`${OUT}/network.json`, network);
 for (const f of await readdir(`${OUT}/chunks`)) if (!world.chunks.has(f.replace('.json', ''))) await unlink(`${OUT}/chunks/${f}`); // left over from an earlier build
 log(`network.json ${(size / 1e6).toFixed(2)} MB, ${network.chunks.length} chunks, ${(bytes / 1e6).toFixed(1)} MB, largest ${(largest / 1e3).toFixed(0)} kB`);
 // BUILDCACHE: a private map is whole, with the files other tools bake (the menu's backdrop, the timetable) as public/map has them.
-if (OUT !== 'public/map') for (const f of ['backdrop.json', 'timetable.json']) if (!existsSync(`${OUT}/${f}`) && existsSync(`public/map/${f}`)) copyFileSync(`public/map/${f}`, `${OUT}/${f}`);
+if (OUT !== 'public/map') for (const f of ['backdrop.json', 'timetable.json']) if (existsSync(`public/map/${f}`) && (!existsSync(`${OUT}/${f}`) || statSync(`${OUT}/${f}`).mtimeMs < statSync(`public/map/${f}`).mtimeMs)) copyFileSync(`public/map/${f}`, `${OUT}/${f}`);
 // Ruter's timetable for line 13 ends at Øraker: its trips go on to Bekkestua here (tools/bekkestua.mjs).
 if (existsSync(`${OUT}/timetable.json`)) {
   const table = JSON.parse(readFileSync(`${OUT}/timetable.json`, 'utf8')), n = timetableBeyond(table, network);

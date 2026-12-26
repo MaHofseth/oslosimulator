@@ -3,7 +3,7 @@ import { Walker } from '../src/car/walker';
 import { KERB, LOW, RAILS, TRAM, type Laid } from '../src/world/sidewalks';
 import { ORIGIN, toMap } from '../src/world/areas/bigdipper/place';
 import { bare } from '../src/world/sidewalks/places';
-import { STRIDE, Walks, footing, mesh, walked } from '../src/world/sidewalks/walks';
+import { FALL, OVER, STRIDE, Walks, footing, mesh, walked } from '../src/world/sidewalks/walks';
 import { drawn, laid, net, platforms, rails, town } from './sidewalks.town';
 
 const SIZE = net.chunkSize, LOKKA = '3_-2';
@@ -98,8 +98,23 @@ describe('sidewalks', () => {
 
   it('hold people up at their own height and tell where one is', () => {
     const walks = standing(LOKKA), y = walked((x, z) => ground(x, z)); let on = 0, found = 0;
-    for (const p of byChunk(LOKKA).filter((q) => q.w > 1.2)) { const x = p.x + p.nx * 0.5, z = p.z + p.nz * 0.5, up = walks.rise(x, z); if (Math.floor(x / SIZE) !== 3 || Math.floor(z / SIZE) !== -2) continue; expect(up).toBeGreaterThan(0.01); expect(up).toBeLessThan(KERB + 0.001); on++; if (walks.at(x, z)) found++; }
+    for (const p of byChunk(LOKKA).filter((q) => q.w > 1.2)) { const x = p.x + p.nx * 0.5, z = p.z + p.nz * 0.5, up = walks.rise(x, z); expect(up).toBeGreaterThan(0.01); expect(up).toBeLessThan(KERB + 0.001); on++; if (walks.at(x, z)) found++; }
     expect(on).toBeGreaterThan(500); expect(found / on).toBeGreaterThan(0.98); expect(y(1745.6, -520) - ground(1745.6, -520)).toBe(0); expect(walks.at(1745.6, -520)).toBeUndefined();
+  });
+
+  it('hold people up where they reach over the border of a chunk, too', () => {
+    const walks = new Walks(), hedged = new Map<string, Walks>(), square = (x: number, z: number): string => `${Math.floor(x / SIZE)}_${Math.floor(z / SIZE)}`; walks.open(SIZE, () => {});
+    for (const [key, l] of all) { const [i, j] = key.split('_').map(Number), w = new Walks(); walks.add(key, footing(l.strips, i * SIZE, j * SIZE, SIZE)); w.open(SIZE, () => {}); w.add(key, footing([...l.strips, ...l.over], i * SIZE, j * SIZE, SIZE)); hedged.set(key, w); }
+    let over = 0, told = 0, far = 0, seen = 0, deep = 0; const bad: string[] = [];
+    for (const p of places) {
+      const [i, j] = p.key.split('_').map(Number), r = p.w + FALL, bx = p.x + p.nx * r, bz = p.z + p.nz * r; far = Math.max(far, i * SIZE - bx, bx - (i + 1) * SIZE, j * SIZE - bz, bz - (j + 1) * SIZE);
+      const x = p.x + (p.nx * p.w) / 2, z = p.z + (p.nz * p.w) / 2, to = square(x, z); if (to === p.key) continue;
+      over++; const near = [0, 0.01, -0.01].map((o) => [x - p.nz * o, z + p.nx * o] as const); // a place where two strips meet may lie a hair outside both
+      if (near.some((q) => walks.at(...q))) told++; if (near.every((q) => walks.rise(...q) < 0.01)) bad.push(`${x.toFixed(1)} ${z.toFixed(1)}`);
+      // What is planted in the chunk beside is told of it by a likeness of its own.
+      if (square(x - 0.1, z - 0.1) === to && square(x + 0.1, z + 0.1) === to && square(x - 0.1, z + 0.1) === to && square(x + 0.1, z - 0.1) === to) { deep++; if (hedged.get(to)!.rise(x, z) > 0) seen++; }
+    }
+    expect(over).toBeGreaterThan(1000); expect(told / over).toBeGreaterThan(0.98); expect(far).toBeGreaterThan(4); expect(far).toBeLessThan(OVER); expect(bad).toEqual([]); expect(seen / deep).toBeGreaterThan(0.98);
   });
 
   it('leave no tips and scraps of ground in a junction, where rails are too near for a kerb', () => {
@@ -125,4 +140,7 @@ function placesIn(x0: number, x1: number, z0: number, z1: number): Place[] {
   return found.sort((a, b) => a - b).map((n) => places[n]);
 }
 function byChunk(key: string): Place[] { let l = sorted.get(key); if (!l) sorted.set(key, l = places.filter((p) => p.key === key)); return l; }
-function standing(key: string): Walks { const w = new Walks(), [i, j] = key.split('_').map(Number); w.open(SIZE, () => {}); w.add(key, footing(all.get(key)!.strips, i * SIZE, j * SIZE, SIZE)); return w; }
+function standing(key: string): Walks { const w = new Walks(), [i, j] = key.split('_').map(Number); w.open(SIZE, () => {});
+  for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) { const l = all.get(`${a}_${b}`); if (l) w.add(`${a}_${b}`, footing(l.strips, a * SIZE, b * SIZE, SIZE)); } // with those beside it, whose strips reach in
+  return w;
+}

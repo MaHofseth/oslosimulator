@@ -9,6 +9,7 @@ const ours = (f) => f === 'network.json' || (f.startsWith('chunks') && f.endsWit
 const [a, b] = process.argv.slice(2);
 if (!a || !b) { console.log('usage: node tools/verify-map.mjs <map a> <map b>'); process.exit(2); }
 const fa = files(a).filter(ours), fb = files(b).filter(ours), bad = [];
+for (const [dir, list] of [[a, fa], [b, fb]]) if (!list.includes('network.json') || list.length < 2) { console.log(`${dir} is no map: it has ${list.includes('network.json') ? 'no chunks' : 'no network.json'}`); process.exit(2); }
 for (const f of new Set([...fa, ...fb])) {
   if (!existsSync(join(a, f)) || !existsSync(join(b, f))) bad.push(`${f}: only in ${existsSync(join(a, f)) ? a : b}`);
   else if (!readFileSync(join(a, f)).equals(readFileSync(join(b, f)))) bad.push(`${f}: differs`);

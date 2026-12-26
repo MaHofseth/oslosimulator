@@ -5,7 +5,7 @@ import type { Request } from './chunk.worker';
 import { Materials, paved } from './materials';
 import { COARSE, TILE, type ChunkResult, type Forest, type Part, type Result, type SignalPost, type Switch } from './mesh';
 import { height as fortress } from './areas/akershus/ground';
-import { bilinear, faceted } from './terrain';
+import { bilinear, faceted, PAUSE } from './terrain';
 import { exact } from './areas/majorstuen/plan';
 import { harbour, onPaving } from './areas/vestbanen/plan';
 import { digging, land } from './land';
@@ -34,6 +34,10 @@ interface Chunk {
   res: number;
   walk?: THREE.Object3D; mark?: THREE.Object3D;
   points?: { mesh: THREE.Mesh; open: Float32Array; closed: Float32Array; switches: Switch[] };
+  /** Made without these, which failed to load: it is asked for again once they are here, but not before `after`. */
+  lacks?: { keys: string[]; after: number };
+  /** The one made without them, in the picture until all of this one is. */
+  old?: Chunk;
 }
 interface Tile { mesh: GroundMesh; weather: Weather | typeof LOST; waiting: boolean }
 
@@ -51,6 +55,11 @@ export const READY = 1700;
 /** Chunks let go of at most in one prune, every eighth picture: a jump across town at Very far is done within a second or so. */
 const DROPS = 12, /** Milliseconds of a picture for it. */ DROPPING = 1.2;
 const BYTES_PER_FRAME = 1.5e6, IN_FLIGHT = 3;
+/** Seconds. The camera may stay further from the place than one can tell: high above it, or flying freely. */
+const ARRIVE = 5;
+
+/** Lets go of a picture of the ground, and of what it was made from, which an upload would have closed. */
+const free = (map: THREE.Texture | null): void => { (map?.image as ImageBitmap | undefined)?.close?.(); map?.dispose(); };
 
 /** The streamed city: ground, houses, trees, and everything along the rails except platforms and depots. */
 export class World {
@@ -86,8 +95,10 @@ export class World {
   private readonly speed = new THREE.Vector2();
   private readonly forgot = new THREE.Vector2(Infinity, 0);
   private focus: { x: number; z: number }[] = [];
-  /** A place being prepared by ready(). Kept loaded until the camera has arrived. */
-  private anchor: { x: number; z: number } | undefined;
+  /** A place being prepared by ready(). Kept loaded until the camera has arrived, or has had ARRIVE seconds for it since all was there (`since`). */
+  private anchor: { x: number; z: number; since?: number } | undefined;
+  /** Why the worker can make nothing at all. */
+  private broken: Error | undefined;
   private calls = 0;
   private tick = 0;
   private readonly chosen = new Map<number, number>();
@@ -109,6 +120,8 @@ export class World {
     this.materials = new Materials(opts.anisotropy);
     this.send({ type: 'init', net, base: new URL(opts.baseUrl, document.baseURI).href });
     this.worker.onmessage = (e: MessageEvent<Result>) => { const t0 = performance.now(), r = e.data; this.receive(r); this.received += performance.now() - t0; };
+    const broken = (why: string): void => this.receive({ kind: 'broken', message: why });
+    this.worker.onerror = (e) => broken(e.message || 'the worker did not start'); this.worker.onmessageerror = () => broken('an answer could not be read');
     for (const e of net.edges) for (let i = 0; i < e.p.length; i += 20) {
       for (const [dx, dz] of [[0, 0], [45, 0], [-45, 0], [0, 45], [0, -45]]) this.nearTrack.add(`${Math.floor((e.p[i] + dx) / TILE)}_${Math.floor((e.p[i + 1] + dz) / TILE)}`);
     }
@@ -168,7 +181,8 @@ export class World {
     this.last.copy(camera);
     const ahead = Math.min(3, Math.max(250, this.speed.length() * 3) / (this.speed.length() + 1)); // load a little more in the direction of travel, and as many seconds of it for a van on boost
     this.focus = [{ x: camera.x, z: camera.z }, { x: camera.x + this.speed.x * ahead, z: camera.z + this.speed.y * ahead }];
-    if (this.anchor && Math.hypot(this.anchor.x - camera.x, this.anchor.z - camera.z) < 150) this.anchor = undefined;
+    if (this.anchor?.since !== undefined) this.anchor.since += dt;
+    if (this.anchor && (Math.hypot(this.anchor.x - camera.x, this.anchor.z - camera.z) < 150 || this.anchor.since! > ARRIVE)) this.anchor = undefined;
     for (const o of this.drawn) o.frustumCulled = true;
     if (this.warm && ++this.pictures > 4) { this.warm.removeFromParent(); this.warm = undefined; }
     this.stream();
@@ -180,9 +194,9 @@ export class World {
       if (moved > 2 || this.tick % 8 === 0) for (const o of c.group.children) if (o !== c.walk && o !== c.mark) o.visible = this.drawn.includes(o) || (away < (o.userData.to ?? Infinity) && away >= (o.userData.from ?? 0) && !gone(o as THREE.Mesh, c.group.position, camera, this.fog));
     }
     if (this.tick % 15 === 0) this.posts = [...this.chunks.values()].flatMap((c) => c.signals.filter((s) => Math.hypot(s.x - camera.x, s.z - camera.z) < SIGNAL_RANGE)).slice(0, MAX_LAMPS);
-    if (Math.hypot(camera.x - this.forgot.x, camera.z - this.forgot.y) > 400) {
+    if (!this.anchor && Math.hypot(camera.x - this.forgot.x, camera.z - this.forgot.y) > 400) { // it takes one place only
       this.forgot.set(camera.x, camera.z);
-      if (!this.anchor) this.send({ type: 'forget', x: camera.x, z: camera.z, beyond: this.far.forget });
+      this.send({ type: 'forget', x: camera.x, z: camera.z, beyond: this.far.forget });
     }
     this.cost = performance.now() - t0 + this.received;
     this.received = 0;
@@ -190,12 +204,13 @@ export class World {
 
   /**
    * Resolves once everything the fog does not hide around a point is in the scene, or once another place is asked for.
-   * Works without update() being called, as behind the menu.
+   * Works without update() being called, as behind the menu. Fails if the worker cannot make anything.
    */
   async ready(x: number, z: number): Promise<void> {
-    const here = { x, z }, call = ++this.calls;
+    const here: NonNullable<World['anchor']> = { x, z }, call = ++this.calls;
     this.anchor = here;
-    while (!this.complete(here)) {
+    while (this.broken || !this.complete(here)) {
+      if (this.broken) throw this.broken;
       const before = this.tick;
       await new Promise((r) => setTimeout(r, 30));
       if (call !== this.calls) return;
@@ -203,6 +218,9 @@ export class World {
       this.focus = [here]; // nobody is looking, so wherever the camera was does not matter. Never empty: with no place to be near, everything would be dropped
       this.stream(Infinity); // nor can a picture be held up
     }
+    here.since = 0;
+    // In the menu nothing else tells the worker what it need not keep.
+    if (Math.hypot(x - this.forgot.x, z - this.forgot.y) > 400) { this.forgot.set(x, z); this.send({ type: 'forget', x, z, beyond: this.far.forget }); }
   }
 
   /** Lights the symbol each nearby signal shows. Call every frame. */
@@ -285,6 +303,7 @@ export class World {
     for (const [key, d] of close) {
       const c = this.chunks.get(key), res = this.resAt(key, d);
       if (!c) add('chunk', key, d);
+      else if (c.lacks && now > c.lacks.after && c.lacks.keys.every((k) => this.chunks.has(k))) add('chunk', key, d + 100);
       else if (c.weather !== this.weather || c.res < res) add('paint', key, d + 50); // or come near
       else if (c.res > res && d > FINE + 300) add('paint', key, d + 400); // gone far off, when there is nothing else to do
     }
@@ -338,6 +357,7 @@ export class World {
 
   private prune(): void {
     const far = (key: string, size: number, range: number) => { const [i, j] = key.split('_').map(Number); return this.points().every((p) => this.away(i, j, size, p) > range); };
+    for (const c of this.chunks.values()) if (c.old && !c.waiting && c.ground.layers.mask) { this.clear(c.old); c.old = undefined; } // its ground may be kept out of sight for a moment (src/ahead.ts)
     // A few at a time, so that a smaller radius after a change of weather or draw distance costs no picture much.
     const until = performance.now() + DROPPING; let left = DROPS;
     for (const key of [...this.chunks.keys()]) if (left > 0 && performance.now() < until && far(key, this.size, this.far.drop)) { this.dropChunk(key); left--; }
@@ -345,16 +365,17 @@ export class World {
   }
 
   private receive(r: Result): void {
+    if (r.kind === 'broken') { this.broken ??= new Error(`World: ${r.message}`); return; }
     if (r.kind === 'walks') return walks.add(r.key, r.walks);
     if (r.kind === 'error' && !r.id) return walks.add(r.key);
     const was = this.asked.get(r.id), res = was?.res ?? COARSE;
     this.asked.delete(r.id);
     if (r.kind === 'error') {
       console.warn(`World: ${r.message}`);
-      this.failed.set((was?.kind ?? 'chunk') + r.key, performance.now() + 20000); // try again later
+      this.failed.set((was?.kind ?? 'chunk') + r.key, performance.now() + PAUSE); // try again later
       return;
     }
-    if (r.kind === 'chunk') { if (this.chunks.has(r.key)) r.texture.close(); else this.addChunk(r, res); return; }
+    if (r.kind === 'chunk') { if (this.chunks.has(r.key) && !this.chunks.get(r.key)!.lacks) r.texture.close(); else this.addChunk(r, res); return; }
     if (r.kind === 'tile') return this.addTile(r.key, r.ground, r.texture, r.weather);
     const c = this.chunks.get(r.key);
     if (!c) return r.texture.close();
@@ -363,7 +384,7 @@ export class World {
     c.waiting++;
     this.queue.push({ bytes: 4e6 * (res / COARSE) ** 2, chunk: c, show: () => {
       if (this.chunks.get(c.key) !== c) map.dispose(), r.texture.close();
-      else { c.ground.material.map?.dispose(); c.ground.material.map = map; }
+      else { free(c.ground.material.map); c.ground.material.map = map; }
       return c.ground;
     } });
   }
@@ -384,6 +405,13 @@ export class World {
     // Sharp tiles share the chunk's exact triangles; the offset makes them win cleanly.
     const ground: GroundMesh = new THREE.Mesh(geometry(r.ground), street(paved({ map: this.texture(r.texture), roughness: 1, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 })));
     const c: Chunk = { key: r.key, group, n: r.n, heights: r.heights, streets: r.streets, roads: r.quiet?.length ? [...r.streets, ...r.quiet] : r.streets, bikes: r.bikes, signals: r.signals, solids: [], waiting: 0, ground, weather: r.weather, res };
+    if (r.lacks) c.lacks = { keys: r.lacks, after: performance.now() + PAUSE };
+    const old = this.chunks.get(r.key);
+    if (old) { // it was made while others were missing, and so were its tiles
+      if (old.old) this.clear(old.old);
+      old.old = undefined; c.old = old;
+      for (const [k, t] of this.tiles) if (this.chunkOf(k) === r.key) t.weather = LOST;
+    }
     this.chunks.set(r.key, c);
     walks.add(r.key, r.walks); lamps.set(r.key, r.lamps);
     if (r.nooks) nookMap.set(r.key, i * this.size, j * this.size, r.nooks, (u, v) => bilinear(r.heights, r.n, this.size, u, v));
@@ -445,11 +473,17 @@ export class World {
   private dropChunk(key: string): void {
     const c = this.chunks.get(key)!;
     this.chunks.delete(key); lamps.drop(key); nookMap.drop(key);
+    if (c.old) this.clear(c.old);
+    this.clear(c);
+  }
+  /** Takes the things of a chunk out of the scene that is no longer among the chunks. */
+  private clear(c: Chunk): void {
     const left = this.queue.filter((q) => q.chunk === c);
     for (const q of left) q.show(); // adds it, so that the loop below can dispose of it
     for (const q of left) this.queue.splice(this.queue.indexOf(q), 1);
     this.litter.push(...c.group.children);
-    c.ground.material.map?.dispose(); c.ground.material.dispose();
+    free(c.ground.material.map); c.ground.material.dispose();
+    this.fresh = this.fresh.filter((o) => o.parent !== c.group);
     c.group.removeFromParent();
     for (const s of c.solids) { const k = this.solids.indexOf(s); if (k >= 0) this.solids.splice(k, 1); }
   }
@@ -471,7 +505,8 @@ export class World {
 
   private dropTile(key: string): void {
     const { mesh } = this.tiles.get(key)!;
-    mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose();
+    mesh.geometry.dispose(); free(mesh.material.map); mesh.material.dispose();
+    this.fresh = this.fresh.filter((o) => o !== mesh);
     mesh.removeFromParent();
     this.tiles.delete(key);
   }

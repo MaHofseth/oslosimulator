@@ -46,6 +46,8 @@ export class Basin {
   private readonly painted = paint({ roughness: 0.6 });
   private weather: Weather = 'clear';
   private started = false;
+  /** Kept from one try to the next. */
+  private terrain?: Terrain;
   private work?: Generator<void>;
   /** Milliseconds of work so far, and the longest piece of it. */
   readonly took = { all: 0, most: 0 };
@@ -62,9 +64,9 @@ export class Basin {
 
   private async start(): Promise<void> {
     this.started = true;
-    const terrain = new Terrain(this.net, import.meta.env.BASE_URL);
+    const terrain = this.terrain ??= new Terrain(this.net, import.meta.env.BASE_URL);
     try { await Promise.all(['-1_1', '0_1', '0_2', '-1_2'].map((k) => terrain.load(k))); } catch { this.started = false; return; } // tried again on the next frame
-    this.work = this.build(terrain);
+    this.work = this.build(terrain); this.terrain = undefined;
   }
 
   private *build(terrain: Terrain): Generator<void> {

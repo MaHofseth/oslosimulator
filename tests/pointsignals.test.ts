@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { NetworkData } from '../src/map';
 import { Network } from '../src/sim/network';
+import { Service } from '../src/sim/service';
 import { placePointSignals } from '../src/world/pointsignals';
+import { toyNetwork } from './sim-shared';
 
 const net: NetworkData = JSON.parse(readFileSync('public/map/network.json', 'utf8'));
 const network = new Network(net), signals = placePointSignals(network);
@@ -28,5 +30,17 @@ describe('signals at points', () => {
       if (gap < 1.7 || away > 22) tight.push(`${s.approach.edge}/${s.approach.dir}${net.edges[s.approach.edge].depot ? ' depot' : ''}: gap ${gap.toFixed(2)}, ${away.toFixed(1)} m before`);
     }
     expect(tight).toEqual([]);
+  });
+  it('show how the points lie for whoever is about to pass, the player before the others', () => {
+    const toy = toyNetwork(), make = () => new Service(toy, { kind: 'free', depot: 'holtet' }), me = make(), other = make(), approach = { edge: 0, dir: 1 as const };
+    const f = other.path.facing[0], own = me.pointsState(approach).right, shown = () => me.pointsShown([other])(approach);
+    other.path.choose(f, 1 - other.path.chosen(f), other.tram.s);
+    const put = (s: Service, before: number, v: number) => { s.tram.s = f.s - before; s.tram.v = v; };
+    put(me, 300, 8); put(other, 60, 8); expect(shown()).toEqual({ right: own, locked: false }); // still too far off
+    put(other, 40, 8); expect(shown()).toEqual({ right: !own, locked: false });
+    put(other, 10, 8); expect(shown()).toEqual({ right: !own, locked: true });
+    put(other, -20, 8); expect(shown()).toEqual({ right: !own, locked: true }); // its tail is still on them
+    put(other, 40, 0); expect(shown().right).toBe(own); // it stands
+    put(other, 20, 8); put(me, 44, 8); expect(shown().right).toBe(own);
   });
 });

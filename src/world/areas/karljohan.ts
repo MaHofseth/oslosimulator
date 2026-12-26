@@ -47,10 +47,13 @@ export class KarlJohan implements Area {
   private carpets: THREE.Mesh[] = [];
   private summer: THREE.Object3D[] = []; // hidden in snow
   private weather: Weather = 'clear';
-  /** Settles when the things that need the height of the ground are in place. */
+  /** Settles when the things that need the height of the ground are in place, or when it could not be had. */
   readonly ready: Promise<void>;
+  private terrain?: Terrain;
+  /** The ground failed to load, so it is asked for again. */
+  private missing = false;
 
-  constructor(net: NetworkData) {
+  constructor(private readonly net: NetworkData) {
     // Both sides of walls are drawn, so that hairline gaps show more wall, not sky. Only their far sides cast shadows.
     const make = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, ...o });
     const wall = (map: THREE.Texture) => make({ map, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), smooth = plaster();
@@ -100,8 +103,9 @@ export class KarlJohan implements Area {
 
   /** Statues, lamps and paving stand on the ground, so they wait for the map to say how high it is. */
   private async settle(net: NetworkData): Promise<void> {
-    const terrain = new Terrain(net, import.meta.env.BASE_URL);
-    try { await Promise.all(['-1_0', '0_0', '1_0'].map((k) => terrain.load(k))); } catch { return; } // the buildings do without
+    const terrain = this.terrain ??= new Terrain(net, import.meta.env.BASE_URL); this.missing = false;
+    try { await Promise.all(['-1_0', '0_0', '1_0'].map((k) => terrain.load(k))); } catch { this.missing = true; return; } // the buildings do without until then
+    this.terrain = undefined;
     const at = { x: 0, z: 0, turn: 0 }, height = (x: number, z: number): number => terrain.height(x, z) ?? 0;
     this.carpets = carpets(terrain);
     this.summer = [...this.carpets, ...this.draw([{ at, works: blooms(height) }], SMALL).children];
@@ -121,6 +125,7 @@ export class KarlJohan implements Area {
   }
 
   update(camera: THREE.Vector3): void {
+    if (this.missing) void this.settle(this.net);
     for (const p of this.parts) p.group.visible = camera.distanceTo(p.sphere.center) < Math.min(p.sight, afar(SIGHT[this.weather])) + p.sphere.radius;
   }
 }

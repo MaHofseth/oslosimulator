@@ -44,6 +44,8 @@ export class Frogner implements Area {
   private weather: Weather = 'clear';
   private work?: Generator<void>;
   private started = false;
+  /** Kept from one try to the next. */
+  private terrain?: Terrain;
   /** Milliseconds of work so far, and the longest piece of it. */
   readonly took = { all: 0, most: 0 };
 
@@ -64,11 +66,11 @@ export class Frogner implements Area {
 
   private async start(): Promise<void> {
     this.started = true;
-    const terrain = new Terrain(this.net, import.meta.env.BASE_URL), keys = new Set<string>(), want = (x: number, z: number): void => { for (const a of [-30, 30]) for (const c of [-30, 30]) keys.add(`${Math.floor((x + a) / terrain.size)}_${Math.floor((z + c) / terrain.size)}`); };
+    const terrain = this.terrain ??= new Terrain(this.net, import.meta.env.BASE_URL), keys = new Set<string>(), want = (x: number, z: number): void => { for (const a of [-30, 30]) for (const c of [-30, 30]) keys.add(`${Math.floor((x + a) / terrain.size)}_${Math.floor((z + c) / terrain.size)}`); };
     for (const { l } of this.homes) want(l.p[0], l.p[1]);
     want(SOLLI.basin.x, SOLLI.basin.z); want(...SOLLI.key);
     try { await Promise.all([...keys].map((k) => terrain.load(k))); } catch { this.started = false; return; } // tried again on the next frame
-    this.work = this.build(terrain);
+    this.work = this.build(terrain); this.terrain = undefined;
   }
 
   private *build(terrain: Terrain): Generator<void> {

@@ -2,8 +2,9 @@
 // on it 3 to 7 m too high: the line climbs to Jar in a cutting, and under the square at Jar. Kartverket's model of the bare ground (dtm1) has
 // the floor of the cutting, and so the rails; it is asked once, every metre along both tracks and every 10 m beside them, into
 // data/raw/jar-dtm1.json. Heights: Kartverket, hoydedata.no (CC BY 4.0). Fetch from the root: node tools/jar.mjs
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { ground } from './kept.mjs';
 import { layer } from './survey.mjs';
 
 const RAW = 'data/raw/jar-dtm1.json';
@@ -13,7 +14,7 @@ const TRACKS = [[1463653675, 136449999, 136450007, 257333434], [1577653347, 1364
 const REACH = 170;
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { loadOsm, geometry } = await import('./osm.mjs'), { sample, dense } = await import('./heights1m.mjs');
+  const { loadOsm, geometry } = await import('./osm.mjs'), { dense, measure } = await import('./heights1m.mjs');
   const osm = await loadOsm(), geo = geometry(osm.index);
   const line = (ids) => { // one line through the ways, each turned to follow on from the last
     let out = [];
@@ -30,13 +31,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const ends = [0, -1].map((k) => geo.line(osm.index.get(`way/${id}`)).at(k)), s = ends.map(([x, z]) => along[t].reduce((b, p) => (Math.hypot(p[0] - x, p[1] - z) < Math.hypot(b[0] - x, b[1] - z) ? p : b))[2]);
     return [Math.min(...s), Math.max(...s)];
   }));
-  const heights = await Promise.all(along.map((l) => sample('dtm1', l.map(([x, z]) => [x, z]))));
+  const heights = await Promise.all(along.map((l) => measure('dtm1', l.map(([x, z]) => [x, z]))));
   // The land beside: every 10 m within REACH of the first track.
   const mid = dense(lines[0], 5), xs = mid.map((p) => p[0]), zs = mid.map((p) => p[1]);
   const x0 = Math.floor((Math.min(...xs) - REACH) / 10) * 10, z0 = Math.floor((Math.min(...zs) - REACH) / 10) * 10;
   const nx = Math.ceil((Math.max(...xs) + REACH - x0) / 10) + 1, nz = Math.ceil((Math.max(...zs) + REACH - z0) / 10) + 1, ask = [];
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = x0 + i * 10, z = z0 + j * 10; if (mid.some((p) => Math.hypot(p[0] - x, p[1] - z) < REACH)) ask.push([x, z]); }
-  const got = await sample('dtm1', ask);
+  const got = await measure('dtm1', ask);
   const round = (v) => Math.round(v * 100) / 100;
   writeFileSync(RAW, JSON.stringify({
     source: 'Kartverket hoydedata.no dtm1 (CC BY 4.0), December 2026',
@@ -47,7 +48,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log(`${along[0].length + along[1].length} points on the tracks, ${ask.length} beside them, written to ${RAW}`);
 }
 
-const raw = existsSync(RAW) ? JSON.parse(readFileSync(RAW, 'utf8')) : undefined;
+const raw = ground('jar-dtm1.json');
 
 /** The steepest the rails may be: Kolsåsbanen is a metro line. */
 const GRADE = 0.042;
@@ -105,7 +106,7 @@ const hidden = (x, z) => x > BY_HAND[0] + 10 && x < BY_HAND[2] - 10 && z > BY_HA
  * the land already (west.mjs, round Øraker), that one counts.
  */
 export function jarland(heights) {
-  if (!raw) return heights;
+  if (!raw?.land.length) return heights; // what is kept for the tests has none
   const byRow = new Map();
   for (const [x, z, h] of raw.land) { if (!byRow.has(z)) byRow.set(z, []); byRow.get(z).push([x, Math.round(h * 10)]); }
   const rows = [];

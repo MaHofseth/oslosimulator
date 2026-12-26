@@ -5,7 +5,7 @@ import { switchFor, type DoorMode } from './doors';
 import { isMX, MX6 } from './drives';
 import { metroBlocks, type MetroAspect } from './metroblocks';
 import { startingAt } from './berths';
-import { same, type Network } from './network';
+import { key, same, type Network } from './network';
 import { RailPath, type Facing } from './railpath';
 import { SHUNTING, Tram, TRAM, type Drive, type Weather } from './tram';
 import type { Mode, PointsAhead, Pose, StopAhead } from './types';
@@ -79,7 +79,7 @@ export class Service {
 
   private schedule?: number[];
   private speedingFor = 0;
-  /** From a super boost or brake until the tram is back under the limit, nobody counts speeding or rough driving. */
+  /** From a super boost or brake until the tram is back under the limit, or gets power to keep its speed, nobody counts speeding or rough driving. */
   private boosted = false;
   private roughCooldown = 0;
   private served = false;
@@ -134,15 +134,15 @@ export class Service {
     this.route.splice(0, from); // what lies before was never part of this trip
     this.tram = new Tram(this.path, weather, type);
     this.tram.doorSwitch = switchFor(type);
-    this.tram.s = route ? this.room(this.route[0].s) : front;
-    if (!route) { this.doneTo = front - 1; this.place(front); } // a stop just behind is not the one it stands at
+    this.tram.s = this.room(route ? this.route[0].s : front);
+    if (!route) this.stands(front, this.tram.s);
     // Whoever is on board by now: people have got on and off at every stop before, as they will from here on.
     for (let i = 0; i < from; i++) this.tram.passengers = Math.min(type.capacity, Math.round(this.tram.passengers * (1 - this.whoGetsOff().share)) + this.crowd());
     this.alighting = this.whoGetsOff();
   }
 
   /** Where a train that is to stand at `at` really stands: further on where the track behind it ends at buffers before its tail (the MX3000 at Bekkestua). */
-  private room(at: number): number { const { path, tram } = this, short = tram.type.length + 1.5 - (at - path.begin); return short > 0 && path.blunt ? at + short : at; }
+  private room(at: number): number { const { path, tram } = this, short = tram.type.length + 1.5 - (at - path.begin); return short > 0 && path.blunt ? Math.max(at, Math.min(at + short, path.end)) : at; }
 
   /** Scheduled arrival at each stop of the route, seconds from the start. Worked out when first asked for, for the weather then. */
   get timetable(): number[] { return this.schedule ??= buildTimetable(this.network, this.mode, this.tram.weather, undefined, this.tram.type); }
@@ -239,6 +239,15 @@ export class Service {
     const f = path.facing.find((x) => x.s > tram.s - tram.type.length && same(path.arriving(x), approach));
     return f ? { right: path.chosen(f) > 0, locked: this.locks(f) } : { right: path.lie(approach) > 0, locked: false };
   }
+  /** What the signals before points show, by the track that leads there: as `pointsState` of whoever is about to pass or still on them, this tram before the `others`. The rest show how this one has them. */
+  pointsShown(others: readonly Service[], reach = 45): (approach: Link) => { right: boolean; locked: boolean } {
+    const by = new Map<number, Service>();
+    for (const o of [...others.filter((x) => x.tram.v > 0), this]) for (const f of o.path.facing) {
+      if (f.s >= o.tram.s + reach) break;
+      if (f.s > o.tram.s - o.tram.type.length) by.set(key(o.path.arriving(f)), o);
+    }
+    return (approach) => (by.get(key(approach)) ?? this).pointsState(approach);
+  }
   nudgePoints(by: -1 | 1): void {
     const now = this.points;
     if (now) this.setPoints(now.chosen + by);
@@ -266,22 +275,24 @@ export class Service {
     if (far && way !== this.path.chosen(far)) this.path.choose(far, way!, this.tram.s);
   }
 
-  /** Fast travel (travel.ts): the tram now stands with its front at `front` on a path laid out afresh, doors shut. */
+  /** Fast travel (travel.ts): the tram now stands with its front at `front` on a path laid out afresh, or further on if its tail needs the room, doors shut. */
   relocate(start: Link, front: number, route?: Link[]): void {
     const { tram } = this;
     if (tram.doorsOpen) { tram.doorsOpen = false; this.onDoors(false); }
     this.loose = undefined;
     this.path.place(start, front, route);
-    tram.park(front);
+    const at = this.room(front);
+    tram.park(at);
     this.called.clear(); this.seen.clear();
     this.halt = undefined;
     this.boarding = this.speedingFor = 0;
     this.roughCooldown = 5;
     this.served = this.boosted = this.stopRequested = false;
     this.alighting = this.whoGetsOff();
-    this.doneTo = front - 1; // a stop just behind is not the one it stands at
-    this.place(front);
+    this.stands(front, at);
   }
+  /** Put down with its front `at` a place, though it was meant to be at `front`: that stop counts if it is near enough, but not one just behind it. */
+  private stands(front: number, at: number): void { this.doneTo = (at - front <= STOP_MARGIN ? front : at) - 1; this.place(at); }
 
   /** Off the rails, with the doors shut. `relocate` puts it back. */
   derail(loose: NonNullable<Service['loose']>): void {
@@ -460,7 +471,7 @@ export class Service {
     const { limit } = this;
     this.roughCooldown -= dt;
     if (tram.boost || tram.superbrake) this.boosted = true;
-    else if (tram.kmh <= limit + 4) this.boosted = false;
+    else if (tram.kmh <= limit + 4 || tram.notch > 0) this.boosted = false;
     if (this.boosted) { this.speedingFor = 0; return; }
     if (tram.kmh > limit + 4) {
       this.speeding += dt;

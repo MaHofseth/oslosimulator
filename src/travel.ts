@@ -3,7 +3,7 @@ import type { NetworkData, StopSite } from './map';
 import { color, onColor, pairs } from './menu';
 import type { Network } from './sim/network';
 import type { Service } from './sim/service';
-import { places, search, spotOf, toPlace, toStop, type Place, type Platform, type Spot } from './sim/travel';
+import { extent, places, search, spotOf, toPlace, toStop, type Place, type Platform, type Spot } from './sim/travel';
 
 export type { Spot } from './sim/travel';
 /** What the map needs from the game. */
@@ -283,6 +283,7 @@ class TravelMap {
   private w = 0;
   private h = 0;
   private readonly base: Float32Array[];
+  private readonly box: readonly [x0: number, z0: number, x1: number, z1: number];
   private readonly bands: Band[];
   private readonly ends: Set<string>;
   private readonly widths = new Map<string, number>();
@@ -295,6 +296,7 @@ class TravelMap {
     const { data } = network;
     this.c = canvas.getContext('2d')!;
     this.base = data.edges.map((e) => thin(pairs(e.p), 10));
+    this.box = extent(data);
     this.bands = bands(data);
     this.ends = new Set(data.lines.flatMap((l) => l.dirs.map((d) => d.to)));
     new ResizeObserver(() => this.resize()).observe(canvas);
@@ -324,12 +326,13 @@ class TravelMap {
   pan(dx: number, dy: number): void { this.x -= dx / this.k; this.z -= dy / this.k; this.keep(); }
   zoom(by: number, px = this.w / 2, py = this.h / 2): void {
     const x = this.x + (px - this.w / 2) / this.k, z = this.z + (py - this.h / 2) / this.k;
-    this.k = Math.max(0.025, Math.min(3, this.k * by));
+    const [x0, z0, x1, z1] = this.box, least = Math.min(0.025, this.w / (x1 - x0), this.h / (z1 - z0)); // out to the whole network, on a small screen too
+    this.k = Math.max(least, Math.min(3, this.k * by));
     this.x = x - (px - this.w / 2) / this.k; this.z = z - (py - this.h / 2) / this.k;
     this.keep();
   }
   /** Stays over the city. */
-  private keep(): void { this.flight = undefined; this.x = Math.max(-6000, Math.min(4500, this.x)); this.z = Math.max(-5500, Math.min(7500, this.z)); this.redraw(); }
+  private keep(): void { const [x0, z0, x1, z1] = this.box; this.flight = undefined; this.x = Math.max(x0, Math.min(x1, this.x)); this.z = Math.max(z0, Math.min(z1, this.z)); this.redraw(); }
 
   /** Glides to a place, at least as close in as `k`. */
   fly(to: { x: number; z: number }, k: number): void {
